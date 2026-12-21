@@ -17,8 +17,8 @@ namespace fwt::plugins {
 
 enum FruityUnisonParamId : int {
     kUnisonParam_Voices = 0,     // 1 .. 16
-    kUnisonParam_Detune,         // 0 .. 10000 (0..100%)
-    kUnisonParam_UniBlend,       // 0 .. 10000 (0..100%)
+    kUnisonParam_Detune,         // 0 .. 10000 (default 25% => exact +/-35.4c Serum sweet spot!)
+    kUnisonParam_UniBlend,       // 0 .. 10000 (default 75% => exact 0.78 outer/center ratio)
     kUnisonParam_Range,          // 0 .. 2 (strictly limited to max 2 semitones)
     kUnisonParam_Width,          // 0 .. 10000 (0..100%)
     kUnisonParam_WarpSpread,     // -10000 .. +10000 (-100%..+100%)
@@ -26,13 +26,16 @@ enum FruityUnisonParamId : int {
     kUnisonParam_Stack,          // 0 .. 6
     kUnisonParam_Mode,           // 0 .. 4
     kUnisonParam_Enabled,        // 0 .. 1
+    kUnisonParam_PanFan,         // 0 .. 10000 (0% = V-Fan, 100% = Serum Hard L/R Alternating)
+    kUnisonParam_PhaseRand,      // 0 .. 10000 (0..100% Dedicated Unison Phase Scatter)
+    kUnisonParam_Drift,          // 0 .. 10000 (0..100% Free-Running Analog Pitch Micro-Drift)
     kUnisonParam_Count
 };
 
 class FruityUnisonPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth = 480;
-    static constexpr int kEditorHeight = 342;
+    static constexpr int kEditorWidth = 520;
+    static constexpr int kEditorHeight = 356;
 
     FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityUnisonPlugin() override;
@@ -75,7 +78,7 @@ public:
 private:
     TFruityPlugHost* m_host = nullptr;
     bool m_inPatcher = false;
-    uint64_t m_patcherWindowId = 0;
+    uint64_t m_patcherWindowId = 0; // 0 in normal FL runtime; non-zero only for explicit scope tests
     int m_mixerTrackIdx = -1;
 
     uint64_t m_instanceUid = 0;
@@ -96,7 +99,7 @@ private:
     void syncToLinkHub() noexcept;
     std::string resolveScopedLabel(uint64_t uid) const;
     void setParamFromUI(int paramIdx, int newRawVal, bool showHint = true);
-    void formatParamValue(int paramIdx, int rawVal, char* outBuf, size_t bufLen) const noexcept;
+    void formatParamValue(int paramIdx, int rawVal, char* outBuf, size_t bufLen, bool compact = false) const noexcept;
     void sendParamHint(int paramIdx) noexcept;
     int hitTestParam(int x, int y) const noexcept;
 };

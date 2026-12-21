@@ -93,6 +93,7 @@ struct ActivePolyVoice {
 
     std::array<float, kMaxUnisonVoices> subPhases{};
     std::array<float, kMaxUnisonVoices> subModPhases{};
+    std::array<float, kMaxUnisonVoices> subDriftPhases{};
     std::array<float, kMaxUnisonVoices> subPrevOut1{};
     std::array<float, kMaxUnisonVoices> subPrevOut2{};
     std::array<float, kMaxUnisonVoices> subModPrevOut1{};
@@ -112,7 +113,8 @@ public:
     int triggerVoice(intptr_t flHostTag, const void* flVoiceParamsPtr,
                      float initPitchCents, float initVol, float initPan,
                      float initModX, float initModY,
-                     const OscCoreParams& core) noexcept;
+                     const OscCoreParams& core,
+                     const UnisonParams& unison = {}) noexcept;
 
     void releaseVoice(int slotIdx) noexcept;
     void killVoice(int slotIdx) noexcept;

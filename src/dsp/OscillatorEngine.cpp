@@ -8,7 +8,10 @@ namespace {
 constexpr double kReferenceC5Hz = 261.6255653005986;
 constexpr double kCentsToOctave = 1.0 / 1200.0;
 constexpr float kPi = 3.14159265358979323846f;
+constexpr float kTwoPi = 6.28318530717958647692f;
 constexpr float kQuarterPi = 0.7853981633974483f;
+// Clean synth headroom (-4.7 dB) matching Serum's single-note RMS so polyphonic supersaw chords never clip FL's Master bus
+constexpr float kSynthHeadroom = 0.58f;
 } // namespace
 
 PolyWavetableEngine::PolyWavetableEngine()
@@ -44,7 +47,8 @@ int PolyWavetableEngine::triggerVoice(
     float initPan,
     float initModX,
     float initModY,
-    const OscCoreParams& core) noexcept
+    const OscCoreParams& core,
+    const UnisonParams& unison) noexcept
 {
     int chosen = -1;
     for (int i = 0; i < kMaxPolyNotes; ++i) {
@@ -88,17 +92,35 @@ int PolyWavetableEngine::triggerVoice(
     m_rngState += 0x9E3779B9u;
     v.randomSeed = m_rngState;
 
-    float basePhase = wrapPhase01(core.phaseOffset);
-    float randAmt = std::clamp(core.randPhase, 0.0f, 1.0f);
-    float noteRotation = nextRand01();
+    const float basePhase = wrapPhase01(core.phaseOffset);
+    const float singleRandAmt = std::clamp(core.randPhase, 0.0f, 1.0f);
+    const float unisonRandAmt = std::clamp(unison.phaseRand, 0.0f, 1.0f);
+    const bool unisonActive = (unison.enabled && unison.voices > 1);
 
-    // Stratified golden-ratio + organic jitter so 16 unison sub-voices are guaranteed
-    // uniformly uncorrelated across [0, 1) at Note-On (zero coherent +12dB spike, zero laser sweep!)
+    // Fisher-Yates shuffled stratified uniform bins across [0, 1):
+    // 1. Guarantees 100% uniform phase balance around the unit circle on every Note-On (rock-steady RMS, zero dip/surge!).
+    // 2. Completely randomizes the phase relationship between adjacent detuned voices (u, u+1) on every note,
+    //    reproducing 16 independent free-running Serum/hardware oscillators!
+    std::array<float, kMaxUnisonVoices> bins{};
+    const float invBins = 1.0f / static_cast<float>(kMaxUnisonVoices);
     for (int u = 0; u < kMaxUnisonVoices; ++u) {
-        float strat = wrapPhase01(noteRotation + static_cast<float>(u) * 0.61803398875f + (nextRand01() - 0.5f) * 0.18f);
-        float jitter = (randAmt < 1e-4f) ? 0.0f : (strat * randAmt);
+        bins[u] = (static_cast<float>(u) + nextRand01()) * invBins;
+    }
+    for (int u = kMaxUnisonVoices - 1; u > 0; --u) {
+        int swapIdx = static_cast<int>(nextRand01() * static_cast<float>(u + 1));
+        if (swapIdx > u) swapIdx = u;
+        std::swap(bins[u], bins[swapIdx]);
+    }
+
+    for (int u = 0; u < kMaxUnisonVoices; ++u) {
+        // When Unison is active, Fruity Unison's dedicated RAND knob controls unison phase scatter directly
+        // (immune to legacy saved Wavetable RAND=0 states!). Even when starting at 1 voice, pre-scatter
+        // voices 1..15 so increasing VOICES mid-note enters smoothly without phase-locking!
+        float effRand = unisonActive ? unisonRandAmt : ((u == 0) ? singleRandAmt : unisonRandAmt);
+        float jitter = (effRand < 1e-4f) ? 0.0f : (bins[u] * effRand);
         v.subPhases[u] = wrapPhase01(basePhase + jitter);
-        v.subModPhases[u] = wrapPhase01(jitter * 0.73f + 0.17f * nextRand01() * randAmt);
+        v.subModPhases[u] = wrapPhase01(jitter * 0.79f + 0.21f * nextRand01() * effRand);
+        v.subDriftPhases[u] = nextRand01();
         v.subPrevOut1[u] = 0.0f;
         v.subPrevOut2[u] = 0.0f;
         v.subModPrevOut1[u] = 0.0f;
@@ -224,17 +246,29 @@ void PolyWavetableEngine::renderBlock(
         std::array<WarpParams, kMaxUnisonVoices> subWarp{};
 
         const float noteBaseCents = v.voicePitchCents + voicePitchModCents;
+        const float blockDurationSec = static_cast<float>(numFrames) * m_invSampleRate;
+        const float driftDepthCents = (voiceUnison.enabled && numSub > 1)
+            ? (std::clamp(voiceUnison.drift, 0.0f, 1.0f) * 3.2f)
+            : 0.0f;
 
         for (int u = 0; u < numSub; ++u) {
             const auto& ud = dist.voices[u];
-            double totalCents = static_cast<double>(noteBaseCents + basePitchOffsetCents) +
+            float driftCents = 0.0f;
+            if (driftDepthCents > 1e-4f) {
+                // Incommensurate slow per-voice LFO rates (0.17 .. 0.76 Hz) for organic analog drift
+                const float driftRateHz = 0.17f + 0.039f * static_cast<float>((u * 7 + 3) & 15);
+                v.subDriftPhases[u] = wrapPhase01(v.subDriftPhases[u] + driftRateHz * blockDurationSec);
+                driftCents = driftDepthCents * std::sin(kTwoPi * v.subDriftPhases[u]);
+            }
+
+            double totalCents = static_cast<double>(noteBaseCents + basePitchOffsetCents + driftCents) +
                                 static_cast<double>(ud.pitchOffsetSemitones) * 100.0;
             double freqHz = kReferenceC5Hz * std::exp2(totalCents * kCentsToOctave);
             freqHz = std::clamp(freqHz, 1.0, static_cast<double>(m_sampleRate) * 0.48);
             subPhaseInc[u] = static_cast<float>(freqHz) * m_invSampleRate;
 
             if (hasValidExtMod) {
-                double modCents = static_cast<double>(noteBaseCents + extPitchOffsetCents) +
+                double modCents = static_cast<double>(noteBaseCents + extPitchOffsetCents + driftCents) +
                                   static_cast<double>(ud.pitchOffsetSemitones) * 100.0;
                 double modHz = kReferenceC5Hz * std::exp2(modCents * kCentsToOctave);
                 modHz = std::clamp(modHz, 1.0, static_cast<double>(m_sampleRate) * 0.48);
@@ -246,7 +280,7 @@ void PolyWavetableEngine::renderBlock(
 
         float combinedPan = std::clamp(v.voicePan + core.pan, -1.0f, 1.0f);
         float panAngle = (combinedPan + 1.0f) * kQuarterPi;
-        float baseAmp = v.voiceVol * core.level;
+        float baseAmp = v.voiceVol * core.level * kSynthHeadroom;
         float targetGainL = baseAmp * std::cos(panAngle) * 1.41421356f;
         float targetGainR = baseAmp * std::sin(panAngle) * 1.41421356f;
         float targetBaseWtPos = std::clamp(core.wtPos + voiceWtOffset, 0.0f, 1.0f);

@@ -1,6 +1,6 @@
 # Fruity Wavetable Suite - One-Command Terminal Installer (Windows PowerShell 5.1 & PowerShell 7+)
 # Usage:
-#   irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
+#   irm https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install.ps1 | iex
 
 function Invoke-FruityWavetableInstall {
     $ErrorActionPreference = "Stop"
@@ -27,7 +27,7 @@ function Invoke-FruityWavetableInstall {
     }
 
     Write-Host ""
-    Write-Host "=== Fruity Wavetable Suite - One-Command Installer ===" -ForegroundColor Cyan
+    Write-Host "=== Fruity Wavetable Suite v0.1.3 beta - One-Command Installer ===" -ForegroundColor Cyan
     Write-Host "Detected FL Studio: $TargetFL" -ForegroundColor Gray
 
     $StagingDir = Join-Path $env:TEMP ("FruityWavetableSuite_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))

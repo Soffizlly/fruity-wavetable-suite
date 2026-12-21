@@ -110,7 +110,7 @@ FruityWavetablePlugin::FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost
     }
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
-    m_patcherWindowId = core::DetectFrontmostPatcherWindowId();
+    m_patcherWindowId = 0;
     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
 
     m_currentWt = dsp::WavetableData::CreateDefaultBasicShapes();
@@ -159,8 +159,7 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
                 m_window.detach();
                 EditorHandle = 0;
             } else {
-                if (m_patcherWindowId == 0) {
-                    m_patcherWindowId = core::DetectFrontmostPatcherWindowId();
+                if (m_mixerTrackIdx < 0) {
                     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
                     link::FruityLinkHub::Instance().updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
                 }
@@ -500,6 +499,11 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
 
 TVoiceHandle _stdcall FruityWavetablePlugin::TriggerVoice(PVoiceParams VoiceParams, intptr_t SetTag) {
     if (!VoiceParams) return FVH_Null;
+    dsp::UnisonParams liveUni{};
+    if (!link::FruityLinkHub::Instance().queryLinkedUnison(m_instanceUid, liveUni)) {
+        liveUni.enabled = false;
+        liveUni.voices = 1;
+    }
     int slot = m_engine.triggerVoice(
         SetTag,
         VoiceParams,
@@ -508,7 +512,8 @@ TVoiceHandle _stdcall FruityWavetablePlugin::TriggerVoice(PVoiceParams VoicePara
         std::clamp(VoiceParams->FinalLevels.Pan, -1.0f, 1.0f),
         std::clamp(VoiceParams->FinalLevels.FCut, -1.0f, 1.0f),
         std::clamp(VoiceParams->FinalLevels.FRes, -1.0f, 1.0f),
-        buildCoreParams());
+        buildCoreParams(),
+        liveUni);
     if (slot < 0) return FVH_Null;
     return static_cast<TVoiceHandle>(slot + 100);
 }
@@ -702,7 +707,7 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     drawLinkPill(Layout::kWrapPill, "Wrap", m_uiHasWrap.load());
     drawLinkPill(Layout::kUnisonPill, "Unison", m_uiHasUnison.load());
 
-    ui::FLWidgets::DrawFLTab(c, Layout::kTab2D, "2D Wave", !m_view3D, ui::FLTheme::kFLCyan);
+    ui::FLWidgets::DrawFLTab(c, Layout::kTab2D, "2D Wave", !m_view3D, ui::FLTheme::kFLAmber);
     ui::FLWidgets::DrawFLTab(c, Layout::kTab3D, "3D Table", m_view3D, ui::FLTheme::kFLAmber);
 
     // 2. FL Studio Toolbar Strip (#2E343A — exact VFX Envelope Color/Low/High/MODE strip!)
@@ -800,6 +805,9 @@ void FruityWavetablePlugin::onTimerTick() {
 
 void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
     if (!m_inPatcher) return;
+    if (m_hubSlot >= 0) {
+        link::FruityLinkHub::Instance().touchWavetable(m_hubSlot);
+    }
 
     int pid = hitTestParam(x, y);
 
@@ -834,6 +842,31 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
     }
     if (Layout::kTab3D.contains(x, y)) {
         m_view3D = true;
+        m_window.requestRepaint();
+        return;
+    }
+
+    if (Layout::kWrapPill.contains(x, y)) {
+        bool claimed = link::FruityLinkHub::Instance().claimModuleForWavetable(m_instanceUid, link::LinkRole::Wrap);
+        if (m_host) {
+            char msg[128]{};
+            std::snprintf(msg, sizeof(msg), "%s",
+                          claimed ? "Linked Fruity Wrap to this Wavetable" : "Add Fruity Wrap inside Patcher to link");
+            m_host->OnHint(HostTag, msg);
+        }
+        Idle_Public();
+        m_window.requestRepaint();
+        return;
+    }
+    if (Layout::kUnisonPill.contains(x, y)) {
+        bool claimed = link::FruityLinkHub::Instance().claimModuleForWavetable(m_instanceUid, link::LinkRole::Unison);
+        if (m_host) {
+            char msg[128]{};
+            std::snprintf(msg, sizeof(msg), "%s",
+                          claimed ? "Linked Fruity Unison to this Wavetable" : "Add Fruity Unison inside Patcher to link");
+            m_host->OnHint(HostTag, msg);
+        }
+        Idle_Public();
         m_window.requestRepaint();
         return;
     }

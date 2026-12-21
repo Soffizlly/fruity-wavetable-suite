@@ -152,54 +152,71 @@ void testZeroClickAttackReleaseAndKill() {
     float jumpOnHardKill = std::fabs(tailBuf[0].ch[0] - lastBeforeKill);
     CHECK(jumpOnHardKill < 0.025f, "Hard Voice_Kill must decay smoothly via de-click tail");
 
-    // Verify 16-Voice Supersaw at default RAND=100%, Detune=33%, Blend=75%, Width=100%:
-    // Must have ZERO click on sample 0, NO coherent +12dB laser spike (crest < 3.5), and WIDE stereo (|corr| < 0.20)!
-    fwt::dsp::PolyWavetableEngine sawEng;
-    sawEng.setSampleRate(48000.0f);
-    sawEng.setWavetable(fwt::dsp::WavetableData::CreateDefaultSaw());
-    fwt::dsp::OscCoreParams sawCore{};
-    sawCore.randPhase = 1.0f; // Default 100%
-    sawCore.level = 0.80f;
-    fwt::dsp::UnisonParams sawUni{};
-    sawUni.voices = 16;
-    sawUni.detune = 0.33f;
-    sawUni.uniBlend = 0.75f;
-    sawUni.rangeSemitones = 2;
-    sawUni.width = 1.0f;
-    sawUni.mode = fwt::dsp::UnisonMode::Linear;
-    sawUni.enabled = true;
+    // Verify exact Serum 16-Voice Supersaw math & audio even when legacy Wavetable core.randPhase == 0.0f!
+    {
+        fwt::dsp::UnisonParams serumDef{};
+        serumDef.voices = 16;
+        serumDef.detune = 0.25f;
+        serumDef.uniBlend = 0.75f;
+        serumDef.rangeSemitones = 2;
+        serumDef.width = 1.0f;
+        serumDef.panFan = 1.0f;
+        serumDef.phaseRand = 1.0f;
+        serumDef.drift = 0.10f;
+        serumDef.mode = fwt::dsp::UnisonMode::Linear;
+        serumDef.enabled = true;
 
-    sawEng.triggerVoice(2, nullptr, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, sawCore);
-    std::vector<StereoFrame> sawBuf(120000); // 2.5s at 48 kHz (spans full beat cycle of inner center pair!)
-    sawEng.renderBlock(reinterpret_cast<PWAV32FS>(sawBuf.data()), 120000, sawCore, {}, sawUni, nullptr, killed, killedCount);
+        const auto dist = fwt::dsp::ComputeUnisonDistribution(serumDef, 2026u);
+        CHECK(std::fabs(dist.maxDetuneCents - 35.355f) < 0.08f, "Default 25% Detune at Range=2 must match Serum +/-35.36 cents");
+        CHECK(std::fabs(dist.voices[0].rawGain - 0.78f) < 0.01f && std::fabs(dist.voices[7].rawGain - 1.0f) < 0.01f,
+              "Default 75% Uni Blend must match Serum 0.78 outer/center amplitude ratio");
+        int hardLeft = 0, hardRight = 0;
+        for (int i = 0; i < 16; ++i) {
+            if (dist.voices[i].pan <= -0.99f) ++hardLeft;
+            if (dist.voices[i].pan >= +0.99f) ++hardRight;
+        }
+        CHECK(hardLeft == 8 && hardRight == 8, "16-Voice Width=100% PanFan=100% must place exact 8 Hard-L and 8 Hard-R voices");
 
-    CHECK(std::fabs(sawBuf[0].ch[0]) < 1e-5f && std::fabs(sawBuf[0].ch[1]) < 1e-5f,
-          "16-Voice RAND=100% Supersaw Sample 0 must STILL be 0.0000 (zero click!)");
+        fwt::dsp::PolyWavetableEngine sawEng;
+        sawEng.setSampleRate(48000.0f);
+        sawEng.setWavetable(fwt::dsp::WavetableData::CreateDefaultSaw());
+        fwt::dsp::OscCoreParams sawCore{};
+        sawCore.randPhase = 0.0f; // Intentionally 0% (simulating old saved FLP) — Unison's own RAND=100% must still scatter!
+        sawCore.level = 0.80f;
 
-    float earlyPeak = 0.0f;
-    for (int i = 0; i < 2400; ++i) {
-        earlyPeak = std::max({earlyPeak, std::fabs(sawBuf[i].ch[0]), std::fabs(sawBuf[i].ch[1])});
+        sawEng.triggerVoice(2, nullptr, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, sawCore, serumDef);
+        std::vector<StereoFrame> sawBuf(120000); // 2.5s at 48 kHz
+        sawEng.renderBlock(reinterpret_cast<PWAV32FS>(sawBuf.data()), 120000, sawCore, {}, serumDef, nullptr, killed, killedCount);
+
+        CHECK(std::fabs(sawBuf[0].ch[0]) < 1e-5f && std::fabs(sawBuf[0].ch[1]) < 1e-5f,
+              "16-Voice Supersaw Sample 0 must STILL be 0.0000 (zero click!)");
+
+        float earlyPeak = 0.0f;
+        for (int i = 0; i < 2400; ++i) {
+            earlyPeak = std::max({earlyPeak, std::fabs(sawBuf[i].ch[0]), std::fabs(sawBuf[i].ch[1])});
+        }
+        double sumSq = 0.0, sumL = 0.0, sumR = 0.0, sumLL = 0.0, sumRR = 0.0, sumLR = 0.0;
+        const int nSteady = 96000;
+        for (int i = 24000; i < 120000; ++i) {
+            double l = sawBuf[i].ch[0];
+            double r = sawBuf[i].ch[1];
+            sumSq += 0.5 * (l * l + r * r);
+            sumL += l; sumR += r;
+            sumLL += l * l; sumRR += r * r; sumLR += l * r;
+        }
+        float steadyRms = static_cast<float>(std::sqrt(sumSq / nSteady));
+        float crest = earlyPeak / std::max(1e-6f, steadyRms);
+        double covLR = (sumLR / nSteady) - (sumL / nSteady) * (sumR / nSteady);
+        double varL  = (sumLL / nSteady) - (sumL / nSteady) * (sumL / nSteady);
+        double varR  = (sumRR / nSteady) - (sumR / nSteady) * (sumR / nSteady);
+        double corrLR = covLR / std::max(1e-9, std::sqrt(varL * varR));
+
+        std::cout << "  -> Rebuilt 16-Voice Serum Saw: earlyPeak=" << earlyPeak << ", steadyRms=" << steadyRms
+                  << ", crest=" << crest << ", L/R_corr=" << corrLR << std::endl;
+        CHECK(earlyPeak < 0.85f, "Single-note 16-Voice Saw must have clean synth headroom (< 0.85 peak)");
+        CHECK(crest < 3.6f, "16-Voice Saw must NOT have a phase-locked coherent spike / laser sweep at Note-On");
+        CHECK(std::fabs(corrLR) < 0.20, "16-Voice Saw at Width=100% must have wide stereo decorrelation (< 0.20)");
     }
-    double sumSq = 0.0, sumL = 0.0, sumR = 0.0, sumLL = 0.0, sumRR = 0.0, sumLR = 0.0;
-    const int nSteady = 96000;
-    for (int i = 24000; i < 120000; ++i) {
-        double l = sawBuf[i].ch[0];
-        double r = sawBuf[i].ch[1];
-        sumSq += 0.5 * (l * l + r * r);
-        sumL += l; sumR += r;
-        sumLL += l * l; sumRR += r * r; sumLR += l * r;
-    }
-    float steadyRms = static_cast<float>(std::sqrt(sumSq / nSteady));
-    float crest = earlyPeak / std::max(1e-6f, steadyRms);
-    double covLR = (sumLR / nSteady) - (sumL / nSteady) * (sumR / nSteady);
-    double varL  = (sumLL / nSteady) - (sumL / nSteady) * (sumL / nSteady);
-    double varR  = (sumRR / nSteady) - (sumR / nSteady) * (sumR / nSteady);
-    double corrLR = covLR / std::max(1e-9, std::sqrt(varL * varR));
-
-    std::cout << "  -> 16-Voice Saw: earlyPeak=" << earlyPeak << ", steadyRms=" << steadyRms
-              << ", crest=" << crest << ", L/R_corr=" << corrLR << std::endl;
-    CHECK(crest < 3.6f, "16-Voice Saw must NOT have a phase-locked coherent spike / laser sweep at Note-On");
-    CHECK(std::fabs(corrLR) < 0.22, "16-Voice Saw at Width=100% must have wide stereo decorrelation (< 0.22)");
 }
 
 void testDropdownLinkingAndNeverFailFallback() {
@@ -245,7 +262,25 @@ void testDropdownLinkingAndNeverFailFallback() {
         wrap4.setModFromUid(wt4_B.instanceUid());
         CHECK(wrap4.isFromModAvailable(), "Selecting WT 2 in Mod From enables FM/AM/RM From");
     }
-    std::cout << "  -> Never-Fail Fallback & Multi-Patcher Window Scope 100% verified!" << std::endl;
+    // Part C: Smart Unclaimed Multi-Patcher Runtime Auto-Link (even when explicit scope ID == 0!):
+    // Patcher A has WT 1 + Unison 1. User opens Patcher B and adds WT 2 + Unison 2 -> Unison 2 MUST auto-link to unclaimed WT 2!
+    {
+        MockFruityHost ha1, hu1, ha2, hu2;
+        fwt::plugins::FruityWavetablePlugin p1Wt(0, &ha1);
+        fwt::plugins::FruityUnisonPlugin    p1Uni(0, &hu1);
+        CHECK(p1Uni.linkedTargetUid() == p1Wt.instanceUid(), "Patcher A's Unison 1 must claim WT 1");
+
+        fwt::plugins::FruityWavetablePlugin p2Wt(0, &ha2);
+        fwt::plugins::FruityUnisonPlugin    p2Uni(0, &hu2);
+        CHECK(p2Uni.linkedTargetUid() == p2Wt.instanceUid(), "Patcher B's Unison 2 must automatically claim unclaimed WT 2!");
+
+        auto runtimeList = fwt::link::FruityLinkHub::Instance().listScopedWavetables(0, -1);
+        CHECK(runtimeList.size() == 2 &&
+              runtimeList[0].displayName.find("WT 1 - ") == 0 &&
+              runtimeList[1].displayName.find("WT 2 - ") == 0,
+              "Runtime dropdown must show globally unique 'WT 1 - Preset' and 'WT 2 - Preset' labels");
+    }
+    std::cout << "  -> Unclaimed Smart Auto-Link, Rich Preset Labels & Multi-Patcher Scope 100% verified!" << std::endl;
 }
 
 void testAll278WavetablesAndCrossDll() {
@@ -349,10 +384,13 @@ void renderNativeFLStudioScreenshots() {
     unison.Dispatcher(FPD_PreferredNumIO, 0, 0);
     unison.setLinkedTargetUid(wt1.instanceUid());
     unison.ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
-    unison.ProcessParam(fwt::plugins::kUnisonParam_Detune, 3300, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
     unison.ProcessParam(fwt::plugins::kUnisonParam_UniBlend, 7500, REC_UpdateValue);
     unison.ProcessParam(fwt::plugins::kUnisonParam_Range, 2, REC_UpdateValue);
     unison.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_PanFan, 10000, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_PhaseRand, 10000, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Drift, 1000, REC_UpdateValue);
     unison.ProcessParam(fwt::plugins::kUnisonParam_WarpSpread, 0, REC_UpdateValue);
     unison.ProcessParam(fwt::plugins::kUnisonParam_WtPosSpread, 0, REC_UpdateValue);
     unison.ProcessParam(fwt::plugins::kUnisonParam_Stack, 0, REC_UpdateValue);
@@ -391,6 +429,30 @@ void renderNativeFLStudioScreenshots() {
     fwt::ui::VectorCanvas cUnison(unison.preferredWidth(), unison.preferredHeight());
     unison.onRender(cUnison);
     CHECK(cUnison.saveToBmp((outDir / "v2_fruity_unison.bmp").string()), "Save v2 Unison");
+
+    auto verifyZeroGreenOrCyan = [](const fwt::ui::VectorCanvas& canvas, const char* label) {
+        const uint32_t* px = canvas.pixels();
+        const int total = canvas.width() * canvas.height();
+        int greenOrCyanPixels = 0;
+        for (int i = 0; i < total; ++i) {
+            uint32_t c = px[i];
+            int r = static_cast<int>((c >> 16) & 0xFF);
+            int g = static_cast<int>((c >> 8) & 0xFF);
+            int b = static_cast<int>(c & 0xFF);
+            if ((g - r) > 20 || (b - r) > 28) {
+                ++greenOrCyanPixels;
+            }
+        }
+        if (greenOrCyanPixels > 0) {
+            std::cerr << "  [COLOR FAIL] " << label << " had " << greenOrCyanPixels << " green/cyan pixels!" << std::endl;
+        }
+        CHECK(greenOrCyanPixels == 0, std::string(label) + " must have 100% FL Orange / Slate coherence (0 green/cyan pixels)");
+    };
+
+    verifyZeroGreenOrCyan(cWt2d, "Fruity Wavetable 2D");
+    verifyZeroGreenOrCyan(cWt3d, "Fruity Wavetable 3D");
+    verifyZeroGreenOrCyan(cWrapDual, "Fruity Wrap Dual");
+    verifyZeroGreenOrCyan(cUnison, "Fruity Unison");
 
     // Also render Monster 4 [SL] in 3D Table at Frame 1 if present in ~/Music/Wavetables!
     if (home && home[0]) {

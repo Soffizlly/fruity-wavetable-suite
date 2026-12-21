@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 2.0.0 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.3 LANGUAGES CXX)
 
 if(APPLE)
     if(NOT CMAKE_OSX_ARCHITECTURES)

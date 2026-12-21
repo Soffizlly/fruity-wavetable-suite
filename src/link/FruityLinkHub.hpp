@@ -15,7 +15,12 @@
 namespace fwt::link {
 
 constexpr int kMaxLinkedInstances = 64;
-constexpr uint64_t kHubAbiMagic = 0x4657544855423036ULL; // "FWTHUB06" (Instant 60+ FPS Live Cross-Plugin UI Repaint!)
+constexpr uint64_t kHubAbiMagic = 0x4657544855423037ULL; // "FWTHUB07" (Global WT N + Preset Labels + Unclaimed Smart Auto-Link)
+
+enum class LinkRole : int {
+    Wrap = 0,
+    Unison = 1
+};
 
 struct SharedWavetableBlob {
     std::atomic<int32_t> refCount{1};
@@ -38,21 +43,24 @@ struct SharedWavetableBlob {
 
 struct WavetableSlotInfo {
     uint64_t uid = 0;
-    int localNumber = 1;
-    std::string displayName;
+    int globalNumber = 1;
+    std::string shortLabel;  // e.g. "WT 1"
+    std::string displayName; // e.g. "WT 1 - Monster 4 [SL]"
 };
 
 struct alignas(64) SharedWavetableSlot {
     std::atomic<uint32_t> active{0};
     std::atomic<uint64_t> uid{0};
-    std::atomic<uint64_t> patcherWindowId{0}; // Frontmost Patcher HWND hint (0 if unknown)
+    std::atomic<uint64_t> explicitScopeId{0}; // 0 in normal FL runtime; non-zero only when explicitly isolated
     std::atomic<int32_t>  mixerTrackIndex{-1};
     std::atomic<uint64_t> creationOrder{0};
+    std::atomic<uint64_t> lastTouchOrder{0};
     std::atomic<uint32_t> customRenamed{0};
-    std::atomic<intptr_t> editorHwnd{0}; // Live Win32 HWND for 0ms cross-plugin InvalidateRect!
+    std::atomic<intptr_t> editorHwnd{0};
     std::atomic<uint32_t> seqLock{0};
-    int32_t localNumber = 1;
+    int32_t globalNumber = 1;
     char label[32]{};
+    char presetName[48]{};
     dsp::OscCoreParams coreParams{};
     std::atomic<SharedWavetableBlob*> wtBlob{nullptr};
 };
@@ -62,6 +70,8 @@ struct alignas(64) SharedWrapSlot {
     std::atomic<uint64_t> uid{0};
     std::atomic<uint64_t> targetWavetableUid{0};
     std::atomic<uint64_t> modFromWavetableUid{0};
+    std::atomic<uint64_t> creationOrder{0};
+    std::atomic<intptr_t> editorHwnd{0};
     std::atomic<uint32_t> seqLock{0};
     dsp::WarpParams params{};
 };
@@ -70,6 +80,8 @@ struct alignas(64) SharedUnisonSlot {
     std::atomic<uint32_t> active{0};
     std::atomic<uint64_t> uid{0};
     std::atomic<uint64_t> targetWavetableUid{0};
+    std::atomic<uint64_t> creationOrder{0};
+    std::atomic<intptr_t> editorHwnd{0};
     std::atomic<uint32_t> seqLock{0};
     dsp::UnisonParams params{};
 };
@@ -77,7 +89,7 @@ struct alignas(64) SharedUnisonSlot {
 struct SharedHubMemory {
     uint64_t magic = 0;
     std::atomic<uint64_t> uidCounter{1000};
-    std::atomic<uint64_t> creationCounter{1};
+    std::atomic<uint64_t> orderCounter{1};
     std::array<SharedWavetableSlot, kMaxLinkedInstances> wavetables{};
     std::array<SharedWrapSlot, kMaxLinkedInstances> wraps{};
     std::array<SharedUnisonSlot, kMaxLinkedInstances> unisons{};
@@ -119,49 +131,63 @@ public:
     uint64_t generateUid() noexcept;
 
     // Wavetable registration & updates
-    int registerWavetable(uint64_t uid, uint64_t patcherWindowId, int mixerTrackIdx, const char* preferredLabel = nullptr) noexcept;
+    int registerWavetable(uint64_t uid, uint64_t explicitScopeId, int mixerTrackIdx, const char* preferredLabel = nullptr) noexcept;
     void unregisterWavetable(int slot, uint64_t uid) noexcept;
     void setWavetableEditorHwnd(int slot, intptr_t hwnd) noexcept;
-    void updateWavetableScopeHints(int slot, uint64_t patcherWindowId, int mixerTrackIdx) noexcept;
+    void touchWavetable(int slot) noexcept;
+    void updateWavetableScopeHints(int slot, uint64_t explicitScopeId, int mixerTrackIdx) noexcept;
     void updateWavetableCore(int slot, const dsp::OscCoreParams& core) noexcept;
     void updateWavetableBlob(int slot, const dsp::WavetableData& wt) noexcept;
     void renameWavetable(int slot, const char* newLabel) noexcept;
     std::string getWavetableLabel(uint64_t uid) const noexcept;
+    std::string getWavetableDisplayLabel(uint64_t uid) const noexcept;
     bool isWavetableActive(uint64_t uid) const noexcept;
 
     // Fruity Wrap registration & updates
     int registerWrap(uint64_t uid) noexcept;
     void unregisterWrap(int slot, uint64_t uid) noexcept;
+    void setWrapEditorHwnd(int slot, intptr_t hwnd) noexcept;
+    uint64_t getWrapTargetUid(int slot) const noexcept;
     void updateWrap(int slot, uint64_t targetWtUid, uint64_t modFromWtUid, const dsp::WarpParams& wp) noexcept;
 
     // Fruity Unison registration & updates
     int registerUnison(uint64_t uid) noexcept;
     void unregisterUnison(int slot, uint64_t uid) noexcept;
+    void setUnisonEditorHwnd(int slot, intptr_t hwnd) noexcept;
+    uint64_t getUnisonTargetUid(int slot) const noexcept;
     void updateUnison(int slot, uint64_t targetWtUid, const dsp::UnisonParams& up) noexcept;
 
-    // Smart Patcher-scoped discovery with 100% Never-Fail Fallback:
-    // 1. Filters to caller's Patcher HWND if >=1 Wavetable shares that Patcher HWND.
-    // 2. Otherwise filters to caller's Mixer Track if >=1 Wavetable shares that track.
-    // 3. Otherwise lists all active Wavetables so Link to NEVER dead-ends at "None"!
+    // One-click claim from Fruity Wavetable's top "Wrap" / "Unison" indicator pills
+    bool claimModuleForWavetable(uint64_t wavetableUid, LinkRole role) noexcept;
+
+    // Lists all active Wavetables with globally unique "WT N - PresetName" labels
     std::vector<WavetableSlotInfo> listScopedWavetables(
-        uint64_t callerPatcherWindowId,
+        uint64_t callerExplicitScopeId,
         int callerMixerTrackIdx,
         uint64_t alwaysIncludeUid = 0) const;
 
+    // Smart auto-link prioritizing unclaimed Wavetables + same Mixer Track + most recently focused/created
     uint64_t findDefaultTargetWavetable(
-        uint64_t callerPatcherWindowId,
+        uint64_t callerExplicitScopeId,
         int callerMixerTrackIdx,
+        LinkRole role = LinkRole::Unison,
         uint64_t excludeUid = 0) const noexcept;
 
-    // Lock-free audio/UI synthesis state query by Wavetable UID (never fails on scope mismatch!)
+    // Fast lock-free unison-only query for TriggerVoice Note-On phase scatter
+    bool queryLinkedUnison(uint64_t wavetableUid, dsp::UnisonParams& outUnison) const noexcept;
+
+    // Full lock-free audio/UI synthesis state query by Wavetable UID
     void queryLinkedState(uint64_t wavetableUid, LinkedSynthesisState& outState) const noexcept;
 
 private:
     FruityLinkHub();
     SharedHubMemory* m_mem = nullptr;
 
-    void recomputeScopeLocalNumbers(uint64_t patcherWindowId) noexcept;
+    void recomputeSlotNumbers() noexcept;
+    bool isWavetableClaimedByRole(uint64_t wtUid, LinkRole role) const noexcept;
+    void notifyHwndRepaint(intptr_t hwndVal) const noexcept;
     void notifyWavetableRepaintByUid(uint64_t wtUid) const noexcept;
+    void notifyModulesTargetingWavetable(uint64_t wtUid) const noexcept;
     void notifyDependentsOfModulatorUid(uint64_t modWtUid) const noexcept;
 };
 

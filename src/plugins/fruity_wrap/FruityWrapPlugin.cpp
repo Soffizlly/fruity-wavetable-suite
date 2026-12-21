@@ -46,8 +46,8 @@ TFruityPlugInfo gWrapPlugInfo = {
 };
 
 namespace WrapLayout {
-    constexpr ui::RectI kTargetDrop{62, 7, 114, 22};
-    constexpr ui::RectI kFromDrop{254, 7, 118, 22};
+    constexpr ui::RectI kTargetDrop{56, 7, 140, 22};
+    constexpr ui::RectI kFromDrop{262, 7, 158, 22};
     constexpr ui::RectI kResetBtn{434, 7, 56, 22};
 
     constexpr ui::RectI kPhasePanel{8, 42, 484, 162};
@@ -94,7 +94,7 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     }
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
-    m_patcherWindowId = core::DetectFrontmostPatcherWindowId();
+    m_patcherWindowId = 0;
     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
 
     auto& hub = link::FruityLinkHub::Instance();
@@ -109,6 +109,9 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
 }
 
 FruityWrapPlugin::~FruityWrapPlugin() {
+    if (m_hubSlot >= 0) {
+        link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, 0);
+    }
     m_window.detach();
     if (m_hubSlot >= 0) {
         link::FruityLinkHub::Instance().unregisterWrap(m_hubSlot, m_instanceUid);
@@ -144,8 +147,15 @@ void FruityWrapPlugin::setModFromUid(uint64_t fromUid) noexcept {
 
 void FruityWrapPlugin::ensureAutoLink() noexcept {
     auto& hub = link::FruityLinkHub::Instance();
+    if (m_hubSlot >= 0) {
+        uint64_t hubTarget = hub.getWrapTargetUid(m_hubSlot);
+        if (hubTarget != 0 && hubTarget != m_targetWtUid && hub.isWavetableActive(hubTarget)) {
+            m_targetWtUid = hubTarget;
+            if (m_modFromWtUid == m_targetWtUid) m_modFromWtUid = 0;
+        }
+    }
     if (m_targetWtUid == 0 || !hub.isWavetableActive(m_targetWtUid)) {
-        uint64_t def = hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx);
+        uint64_t def = hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Wrap);
         if (def != 0) {
             m_targetWtUid = def;
             if (m_modFromWtUid == m_targetWtUid) m_modFromWtUid = 0;
@@ -162,7 +172,7 @@ std::string FruityWrapPlugin::resolveScopedLabel(uint64_t uid, const char* fallb
     for (const auto& w : scoped) {
         if (w.uid == uid) return w.displayName;
     }
-    return hub.getWavetableLabel(uid);
+    return hub.getWavetableDisplayLabel(uid);
 }
 
 dsp::WarpParams FruityWrapPlugin::buildWarpParams() const noexcept {
@@ -197,16 +207,17 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
     switch (ID) {
         case FPD_ShowEditor:
             if (Value == 0) {
+                link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, 0);
                 m_window.detach();
                 EditorHandle = 0;
             } else {
-                if (m_patcherWindowId == 0) {
-                    m_patcherWindowId = core::DetectFrontmostPatcherWindowId();
+                if (m_mixerTrackIdx < 0) {
                     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
                 }
                 ensureAutoLink();
                 m_window.attach(Value, this);
                 EditorHandle = reinterpret_cast<HWND>(m_window.nativeHandle());
+                link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, m_window.nativeHandle());
             }
             return 0;
 
@@ -257,10 +268,12 @@ void _stdcall FruityWrapPlugin::Idle_Public() {
         m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
     }
     uint64_t prevTarget = m_targetWtUid;
+    std::string prevTargetLbl = resolveScopedLabel(prevTarget, "None");
     bool prevFrom = isFromModAvailable();
     ensureAutoLink();
     syncToLinkHub();
-    if ((m_targetWtUid != prevTarget || isFromModAvailable() != prevFrom) && m_window.isOpen()) {
+    if ((m_targetWtUid != prevTarget || resolveScopedLabel(m_targetWtUid, "None") != prevTargetLbl || isFromModAvailable() != prevFrom) &&
+        m_window.isOpen()) {
         m_window.requestRepaint();
     }
 }
@@ -435,11 +448,11 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     c.fillRect(0, 0, kEditorWidth, 36, ui::FLTheme::kPanelToolbar);
     c.fillRect(0, 35, kEditorWidth, 1, ui::FLTheme::kGrooveDark);
 
-    c.drawTextRole(12.0f, 10.0f, "Link to", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
+    c.drawTextRole(10.0f, 10.0f, "Link to", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
     std::string targetTxt = resolveScopedLabel(m_targetWtUid, "None");
     ui::FLWidgets::DrawFLDropdown(c, WrapLayout::kTargetDrop, targetTxt, false);
 
-    c.drawTextRole(192.0f, 10.0f, "Mod From", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
+    c.drawTextRole(204.0f, 10.0f, "Mod From", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
     std::string fromTxt = fromAvail ? resolveScopedLabel(m_modFromWtUid, "None (Self Only)") : "None (Self Only)";
     ui::FLWidgets::DrawFLDropdown(c, WrapLayout::kFromDrop, fromTxt, false);
 
@@ -490,7 +503,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             norm, false, knobEn,
             m_hoveredParam == i || m_draggingParam == i,
             spec.shortLabel, vbuf, false,
-            isFromParam(i) ? ui::FLTheme::kFLCyan : ui::FLTheme::kFLAmber);
+            ui::FLTheme::kFLAmber);
     }
 
     // 4. Official FL Studio Bottom Watermark + Enable LED Footer
@@ -543,9 +556,6 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     auto& hub = link::FruityLinkHub::Instance();
 
     if (WrapLayout::kTargetDrop.contains(x, y)) {
-        uint64_t liveWnd = core::DetectFrontmostPatcherWindowId();
-        if (liveWnd != 0) m_patcherWindowId = liveWnd;
-
         auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, m_targetWtUid);
         std::vector<std::string> items;
         items.push_back("None");
@@ -566,9 +576,6 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     }
 
     if (WrapLayout::kFromDrop.contains(x, y)) {
-        uint64_t liveWnd = core::DetectFrontmostPatcherWindowId();
-        if (liveWnd != 0) m_patcherWindowId = liveWnd;
-
         auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, m_modFromWtUid);
         std::vector<std::string> items;
         std::vector<uint64_t> uids;

@@ -61,8 +61,8 @@ namespace FLTheme {
     constexpr Color kOgunBoxTop     = 0xFF4A5460; // Ogun [36] [140] [2] numeric box
     constexpr Color kOgunBoxBot     = 0xFF3F4853;
 
-    constexpr Color kSageBadgeBg    = 0xFFA2CCA0; // VFX Envelope Color [1] sage badge
-    constexpr Color kSageBadgeText  = 0xFF1B271B;
+    constexpr Color kSageBadgeBg    = 0xFFF29927; // Unified FL Studio Orange slot badge
+    constexpr Color kSageBadgeText  = 0xFF1A1E22;
 
     // Matte FL Rotary Knobs (VFX Envelope BASE / ENV / LFO & Slicex)
     constexpr Color kKnobCapTop     = 0xFF373E45;
@@ -71,12 +71,16 @@ namespace FLTheme {
     constexpr Color kKnobGroove     = 0xFF1D2227;
     constexpr Color kMicroKnobRing  = 0xFFABB4BD; // ATT/DEC/SUS/REL white-grey outline knob
 
-    // Signature Matte Image-Line Accents (ZERO Serum neon bloom!)
-    constexpr Color kFLAmber        = 0xFFF29927; // Official FL Studio orange-amber arc & curve
-    constexpr Color kFLCoral        = 0xFFE05349; // Fruity Envelope Controller / Slicex curve coral-red
-    constexpr Color kFLSage         = 0xFF96CE78; // VFX Envelope curve sage-mint green
-    constexpr Color kFLCyan         = 0xFF59C2EC; // VFX Envelope active tab sky-blue ("Velocity")
-    constexpr Color kFLLedGreen     = 0xFF7FE336; // VFX Envelope "Enable" round LED green
+    // Signature Matte Image-Line FL Orange Accents (100% Unified FL Orange Coherence — zero green/cyan!)
+    constexpr Color kFLAmber        = 0xFFF29927; // Official FL Studio signature orange-amber
+    constexpr Color kFLAmberBright  = 0xFFFFBE3F; // Luminous warm amber highlight (active slice & center voices)
+    constexpr Color kFLAmberSoft    = 0xFFFFD685; // Light warm peach-amber (harmonic stack layer 1)
+    constexpr Color kFLCopper       = 0xFFC86914; // Deep warm copper-orange (harmonic stack layer 2 & mid depth)
+    constexpr Color kFLBronze       = 0xFF884D14; // Dark bronze-orange (far 3D wavetable ridges)
+    constexpr Color kFLCoral        = 0xFFE05349; // Secondary FL warm red-orange
+    constexpr Color kFLSage         = 0xFFF29927; // Unified to FL Orange
+    constexpr Color kFLCyan         = 0xFFF29927; // Unified to FL Orange
+    constexpr Color kFLLedGreen     = 0xFFF29927; // Unified to FL Orange
 
     // Typography colors
     constexpr Color kTextBright     = 0xFFE5ECF2; // Active values

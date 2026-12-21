@@ -1,4 +1,5 @@
 #include "FLWidgets.hpp"
+#include "../core/Version.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -33,10 +34,15 @@ void DrawFLFooterBar(
                    wmFontSize, FLTheme::kWatermarkBig,
                    FontRole::FLSectionSlant, TextAlign::Left);
     float wmWidth = c.measureTextWidthRole(prefixWatermark, wmFontSize, FontRole::FLSectionSlant);
-    c.drawTextRole(18.0f + wmWidth, static_cast<float>(y) + static_cast<float>(height) - 21.0f,
+    float modX = 18.0f + wmWidth;
+    c.drawTextRole(modX, static_cast<float>(y) + static_cast<float>(height) - 21.0f,
                    moduleName, 14.5f, FLTheme::kWatermarkSub, FontRole::UIRegular, TextAlign::Left);
 
-    // Bottom-right "Enable (o)" round green LED identical to VFX Envelope!
+    float modW = c.measureTextWidthRole(moduleName, 14.5f, FontRole::UIRegular);
+    c.drawTextRole(modX + modW + 8.0f, static_cast<float>(y) + static_cast<float>(height) - 18.5f,
+                   core::kVersionDisplay, 11.0f, FLTheme::kTextMuted, FontRole::FLCondensed, TextAlign::Left);
+
+    // Bottom-right "Enable (o)" round FL Orange LED (100% unified orange palette!)
     float ledCx = static_cast<float>(c.width()) - 18.0f;
     float ledCy = static_cast<float>(y) + static_cast<float>(height) * 0.5f + 1.0f;
     c.drawTextRole(ledCx - 13.0f, ledCy - 7.5f, "Enable", 12.0f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Right);
@@ -44,8 +50,8 @@ void DrawFLFooterBar(
     c.fillCircle(ledCx, ledCy, 7.2f, 0xFF191D21);
     c.strokeCircle(ledCx, ledCy, 7.2f, 1.0f, 0xFF424A52);
     if (enabled) {
-        c.fillCircleGradient(ledCx, ledCy, 5.0f, 0xFFA4F85A, 0xFF63C920);
-        c.fillCircle(ledCx - 1.4f, ledCy - 1.4f, 1.4f, 0xCCEEFFCC);
+        c.fillCircleGradient(ledCx, ledCy, 5.0f, 0xFFFFC247, 0xFFE67E12);
+        c.fillCircle(ledCx - 1.4f, ledCy - 1.4f, 1.4f, 0xCCFFF0CC);
     } else {
         c.fillCircle(ledCx, ledCy, 4.8f, 0xFF2B3238);
     }
@@ -107,8 +113,7 @@ void DrawFLKnob(
             float centerDeg = 270.0f;
             float curDeg = startDeg + sweepDeg * val;
             if (std::fabs(val - 0.5f) > 0.005f) {
-                Color biCol = (val >= 0.5f) ? arcColor : FLTheme::kFLCyan;
-                c.drawArc(cx, cy, ringR, 2.2f, centerDeg * kDegToRad, curDeg * kDegToRad, biCol, 0.0f);
+                c.drawArc(cx, cy, ringR, 2.2f, centerDeg * kDegToRad, curDeg * kDegToRad, arcColor, 0.0f);
             }
             // 12-o'clock top center tick dot (exact VFX Envelope ENV/BASE center dot!)
             c.fillCircle(cx, cy - ringR - 3.2f, 1.3f, std::fabs(val - 0.5f) < 0.01f ? FLTheme::kTextLabel : arcColor);
@@ -232,14 +237,14 @@ void DrawFLSageSlotBadge(
     const std::string& text,
     bool active)
 {
-    Color bg = active ? FLTheme::kSageBadgeBg : 0xFF3E464E;
-    Color fg = active ? FLTheme::kSageBadgeText : FLTheme::kTextLabel;
+    Color bg = active ? FLTheme::kFLAmber : 0xFF3E464E;
+    Color fg = active ? 0xFF1A1E22 : FLTheme::kTextLabel;
     c.fillRoundedRectGradient(
         static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
         static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
-        3.0f, bg, LerpColor(bg, 0xFF000000, 0.12f), 0xFF1A201A, 1.0f);
+        2.0f, bg, LerpColor(bg, 0xFF000000, 0.14f), FLTheme::kGrooveDark, 1.0f);
     float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 13.5f) * 0.5f;
-    c.drawTextRole(boxRect.centerX(), ty, text, 12.5f, fg, FontRole::UIBold, TextAlign::Center);
+    c.drawTextRole(boxRect.centerX(), ty, text, 12.0f, fg, FontRole::UIBold, TextAlign::Center);
 }
 
 void DrawFLDropdown(
@@ -393,7 +398,7 @@ void DrawFLWavetableGraph(
                         float y = evalSample(gPos, ph, gWp, prev, extPrev);
                         ghostPts[i] = PointF{static_cast<float>(inner.x) + ph * static_cast<float>(inner.w), midY - y * ampH};
                     }
-                    c.drawPolylineAA(ghostPts.data(), numPts, 1.1f, 0x6659C2EC);
+                    c.drawPolylineAA(ghostPts.data(), numPts, 1.1f, 0x5CF29927);
                 }
             }
 
@@ -440,11 +445,11 @@ void DrawFLWavetableGraph(
                 return std::clamp(out, -1.08f, 1.08f);
             };
 
-            // 1. Back half of 3D Isometric Wireframe Prism Box
+            // 1. Back half of 3D Isometric Wireframe Prism Box (warm bronze-slate matching FL Orange palette)
             const float backLeftX = frontLeftX + depthSpanX;
             const float backZeroY = frontZeroY - depthSpanY;
-            const Color boxBackCol  = 0x7042544A;
-            const Color boxFrontCol = 0x9850665A;
+            const Color boxBackCol  = 0x725E4834;
+            const Color boxFrontCol = 0x9C7A5D42;
 
             c.drawLineAA(backLeftX, backZeroY - ampH, backLeftX + sliceWidth, backZeroY - ampH, 1.0f, boxBackCol);
             c.drawLineAA(backLeftX, backZeroY + ampH, backLeftX + sliceWidth, backZeroY + ampH, 1.0f, boxBackCol);
@@ -455,8 +460,8 @@ void DrawFLWavetableGraph(
             c.drawLineAA(frontLeftX + sliceWidth, frontZeroY - ampH, backLeftX + sliceWidth, backZeroY - ampH, 1.0f, boxBackCol);
             c.drawLineAA(frontLeftX, frontZeroY + ampH, backLeftX, backZeroY + ampH, 1.0f, boxBackCol);
             c.drawLineAA(frontLeftX + sliceWidth, frontZeroY + ampH, backLeftX + sliceWidth, backZeroY + ampH, 1.0f, boxBackCol);
-            c.drawLineAA(frontLeftX, frontZeroY, backLeftX, backZeroY, 1.0f, 0x55566E60);
-            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY, backLeftX + sliceWidth, backZeroY, 1.0f, 0x55566E60);
+            c.drawLineAA(frontLeftX, frontZeroY, backLeftX, backZeroY, 1.0f, 0x58765A3E);
+            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY, backLeftX + sliceWidth, backZeroY, 1.0f, 0x58765A3E);
 
             // 2. Back-to-Front Painter's Algorithm with Diagonal Isometric 3D Surface Shading + Occlusion
             std::vector<PointF> prevSlicePts(numPts);
@@ -490,12 +495,12 @@ void DrawFLWavetableGraph(
                 float actOy = frontZeroY - zActive * depthSpanY;
                 float actFloorY = actOy + ampH + 1.0f;
 
-                c.fillSliceOcclusionSkirt(actPts.data(), numPts, actFloorY, 0xC41D232A);
-                c.fillWaveformToZero(actPts.data(), numPts, actOy, 0x76F5C428, 0x32D8A018);
-                c.drawLineAA(actOx, actOy, actOx + sliceWidth, actOy, 1.0f, 0x88F5C428);
-                c.drawLineAA(actPts[0].x, actOy, actPts[0].x, actPts[0].y, 2.0f, 0xFFFFD638);
-                c.drawLineAA(actPts[numPts - 1].x, actOy, actPts[numPts - 1].x, actPts[numPts - 1].y, 2.0f, 0xFFFFD638);
-                c.drawPolylineAA(actPts.data(), numPts, 2.25f, 0xFFFFDA42);
+                c.fillSliceOcclusionSkirt(actPts.data(), numPts, actFloorY, 0xC61D232A);
+                c.fillWaveformToZero(actPts.data(), numPts, actOy, 0x7CF29927, 0x30D97C16);
+                c.drawLineAA(actOx, actOy, actOx + sliceWidth, actOy, 1.0f, 0x90F29927);
+                c.drawLineAA(actPts[0].x, actOy, actPts[0].x, actPts[0].y, 2.0f, FLTheme::kFLAmberBright);
+                c.drawLineAA(actPts[numPts - 1].x, actOy, actPts[numPts - 1].x, actPts[numPts - 1].y, 2.0f, FLTheme::kFLAmberBright);
+                c.drawPolylineAA(actPts.data(), numPts, 2.25f, FLTheme::kFLAmberBright);
             };
 
             for (int s = displaySlices - 1; s >= 0; --s) {
@@ -512,14 +517,14 @@ void DrawFLWavetableGraph(
 
                 if (hasPrevSlice) {
                     c.fill3DRibbonBetweenSlices(prevSlicePts.data(), curSlicePts.data(), numPts,
-                                                0x3878B64C, 0x1E3D5C34);
+                                                0x3CE0841E, 0x226E3C0E);
                 }
 
-                // If this grid slice coincides with the active WT Pos, let the active golden highlight own this slice cleanly!
+                // If this grid slice coincides with the active WT Pos, let the active FL Orange highlight own this slice cleanly!
                 const bool coincidesWithActive = (std::fabs(clampedWtPos - z) <= 0.35f * sliceStepZ);
                 if (!coincidesWithActive) {
                     c.fillSliceOcclusionSkirt(curSlicePts.data(), numPts, sliceFloorY, 0xBC1D232A);
-                    Color ridgeCol = LerpColor(0xFF78BE4C, 0xFF476F38, z * 0.80f);
+                    Color ridgeCol = LerpColor(0xFFEA8B20, FLTheme::kFLBronze, z * 0.80f);
                     c.drawPolylineAA(curSlicePts.data(), numPts, 1.2f, ridgeCol);
                 } else if (!activeDrawn) {
                     drawActiveHighlightAt(clampedWtPos);
@@ -601,7 +606,7 @@ void DrawFLUnisonGraph(
         }
     }
 
-    // Subtle ghosted single-cycle sawtooth wave across the background
+    // Subtle ghosted single-cycle sawtooth wave across the background in warm burnt FL Orange
     {
         float xL = static_cast<float>(inner.x) + 4.0f;
         float xM = static_cast<float>(inner.centerX());
@@ -609,9 +614,9 @@ void DrawFLUnisonGraph(
         float yTop = static_cast<float>(inner.y) + 12.0f;
         float yMid = static_cast<float>(inner.centerY()) + 4.0f;
         float yBot = static_cast<float>(inner.bottom()) - 12.0f;
-        c.drawLineAA(xL, yMid, xM, yTop, 1.0f, 0x386B9446);
-        c.drawLineAA(xM, yTop, xM, yBot, 1.0f, 0x386B9446);
-        c.drawLineAA(xM, yBot, xR, yMid, 1.0f, 0x386B9446);
+        c.drawLineAA(xL, yMid, xM, yTop, 1.0f, 0x369C5D1B);
+        c.drawLineAA(xM, yTop, xM, yBot, 1.0f, 0x369C5D1B);
+        c.drawLineAA(xM, yBot, xR, yMid, 1.0f, 0x369C5D1B);
     }
 
     const int midX = inner.x + inner.w / 2;
@@ -632,18 +637,22 @@ void DrawFLUnisonGraph(
         float barH = std::clamp(vd.rawGain, 0.04f, 1.0f) * maxBarH;
         float topY = static_cast<float>(botY) - barH;
 
-        // Warm FL Gold-Yellow for center anchor voice(s), crisp FL Lime-Green for outer unison voices, FL Sky-Cyan for octave/fifth Stack layers!
-        Color barCol = 0xFF7AD82E;
+        // 100% Cohesive FL Studio Orange Palette:
+        // - Center anchor voice(s): luminous warm FL Amber-Gold (#FFBE3F)
+        // - Outer unison voices: signature FL Studio Orange (#F29927)
+        // - Stack harmonic layers: light warm peach-amber (#FFD685) & deep copper (#C86914)
+        Color barCol = FLTheme::kFLAmber;
         if (vd.stackLayer > 0) {
-            barCol = (vd.stackLayer == 1) ? 0xFF5CC4FF : 0xFFF29927;
+            barCol = (vd.stackLayer == 1) ? FLTheme::kFLAmberSoft : FLTheme::kFLCopper;
         } else if (vd.isCenter) {
-            barCol = 0xFFF2DE38;
+            barCol = FLTheme::kFLAmberBright;
         }
         if (!up.enabled) {
             barCol = 0xFF4F5963;
         }
 
-        c.drawLineAA(posX, static_cast<float>(botY) - 1.0f, posX, topY, 2.0f, barCol);
+        c.drawLineAA(posX, static_cast<float>(botY) - 1.0f, posX, topY, vd.isCenter ? 2.2f : 2.0f, barCol);
+        c.fillCircle(posX, topY, 1.3f, barCol);
     }
 
     char info[64]{};
@@ -651,6 +660,13 @@ void DrawFLUnisonGraph(
                   dist.count, dist.count == 1 ? "Voice" : "Voices", dsp::UnisonModeName(up.mode));
     c.drawTextRole(static_cast<float>(inner.x) + 8.0f, static_cast<float>(inner.y) + 5.0f,
                    info, 11.5f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Left);
+
+    if (dist.count > 1 && up.enabled) {
+        char spanTxt[32]{};
+        std::snprintf(spanTxt, sizeof(spanTxt), "+/-%.1f c", dist.maxDetuneCents);
+        c.drawTextRole(static_cast<float>(inner.right()) - 8.0f, static_cast<float>(inner.y) + 5.0f,
+                       spanTxt, 11.5f, FLTheme::kFLAmber, FontRole::FLCondensed, TextAlign::Right);
+    }
 
     c.resetClip();
 }

@@ -28,7 +28,7 @@ namespace fwt::ui::FLWidgets {
         const RectI& rect,
         const std::string& title,
         bool active,
-        Color activeTextColor = FLTheme::kFLCyan);
+        Color activeTextColor = FLTheme::kFLAmber);
 
     // Official FL Studio Matte Vector Ring Knob (exact match to VFX Envelope / Fruity Envelope Controller BASE / ENV / LFO)
     // - Label is painted cleanly on the flat panel (either to the left if labelOnLeft=true, or centered directly below with NO pill box!)

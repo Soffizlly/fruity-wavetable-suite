@@ -53,6 +53,14 @@ float sampleBlobFrameCubic(const float* mipBase, int frame, float phase) noexcep
     return ((c3 * frac + c2) * frac + c1) * frac + c0;
 }
 
+std::string buildRichDisplayLabel(const char* shortLbl, const char* presetName) {
+    std::string base = (shortLbl && shortLbl[0]) ? shortLbl : "WT 1";
+    if (presetName && presetName[0]) {
+        return base + " - " + std::string(presetName);
+    }
+    return base;
+}
+
 } // namespace
 
 SharedWavetableBlob* SharedWavetableBlob::CreateFromWavetable(const dsp::WavetableData& wt) {
@@ -142,8 +150,8 @@ FruityLinkHub::FruityLinkHub() {
     DWORD pid = GetCurrentProcessId();
     wchar_t mutexName[128]{};
     wchar_t mapName[128]{};
-    std::swprintf(mutexName, 128, L"Local\\FruityWavetableHubMutex_v6_%lu", static_cast<unsigned long>(pid));
-    std::swprintf(mapName, 128, L"Local\\FruityWavetableHubMem_v6_%lu", static_cast<unsigned long>(pid));
+    std::swprintf(mutexName, 128, L"Local\\FruityWavetableHubMutex_v7_%lu", static_cast<unsigned long>(pid));
+    std::swprintf(mapName, 128, L"Local\\FruityWavetableHubMem_v7_%lu", static_cast<unsigned long>(pid));
 
     HANDLE hMutex = CreateMutexW(nullptr, FALSE, mutexName);
     if (hMutex) WaitForSingleObject(hMutex, INFINITE);
@@ -185,32 +193,45 @@ uint64_t FruityLinkHub::generateUid() noexcept {
     return (mixed == 0) ? seq : mixed;
 }
 
-void FruityLinkHub::recomputeScopeLocalNumbers(uint64_t patcherWindowId) noexcept {
-    struct IdxOrder { int slot; uint64_t order; };
-    std::vector<IdxOrder> group;
+void FruityLinkHub::recomputeSlotNumbers() noexcept {
+    // Group by explicitScopeId (0 = global runtime pool => globally unique WT 1, WT 2, WT 3...;
+    // non-zero explicitScopeId => per-scope numbering when explicitly set).
+    struct Entry { int slot; uint64_t scope; uint64_t order; };
+    std::vector<Entry> active;
     for (int i = 0; i < kMaxLinkedInstances; ++i) {
         const auto& s = m_mem->wavetables[i];
         if (!s.active.load(std::memory_order_acquire)) continue;
-        if (s.patcherWindowId.load(std::memory_order_acquire) == patcherWindowId) {
-            group.push_back({i, s.creationOrder.load(std::memory_order_relaxed)});
-        }
+        active.push_back({
+            i,
+            s.explicitScopeId.load(std::memory_order_acquire),
+            s.creationOrder.load(std::memory_order_relaxed)
+        });
     }
-    std::sort(group.begin(), group.end(), [](const IdxOrder& a, const IdxOrder& b) {
+    std::sort(active.begin(), active.end(), [](const Entry& a, const Entry& b) {
+        if (a.scope != b.scope) return a.scope < b.scope;
         return a.order < b.order;
     });
-    for (size_t k = 0; k < group.size(); ++k) {
-        auto& s = m_mem->wavetables[group[k].slot];
-        int num = static_cast<int>(k) + 1;
-        s.localNumber = num;
+
+    uint64_t curScope = UINT64_MAX;
+    int numInScope = 0;
+    for (const auto& e : active) {
+        if (e.scope != curScope) {
+            curScope = e.scope;
+            numInScope = 1;
+        } else {
+            ++numInScope;
+        }
+        auto& s = m_mem->wavetables[e.slot];
+        s.globalNumber = numInScope;
         if (s.customRenamed.load(std::memory_order_relaxed) == 0u) {
-            std::snprintf(s.label, sizeof(s.label), "WT %d", num);
+            std::snprintf(s.label, sizeof(s.label), "WT %d", numInScope);
         }
     }
 }
 
 int FruityLinkHub::registerWavetable(
     uint64_t uid,
-    uint64_t patcherWindowId,
+    uint64_t explicitScopeId,
     int mixerTrackIdx,
     const char* preferredLabel) noexcept
 {
@@ -218,12 +239,14 @@ int FruityLinkHub::registerWavetable(
         uint32_t expected = 0;
         if (m_mem->wavetables[i].active.compare_exchange_strong(expected, 1u, std::memory_order_acq_rel)) {
             auto& slot = m_mem->wavetables[i];
+            uint64_t ord = m_mem->orderCounter.fetch_add(1, std::memory_order_relaxed);
             slot.uid.store(uid, std::memory_order_release);
             slot.editorHwnd.store(0, std::memory_order_relaxed);
-            slot.patcherWindowId.store(patcherWindowId, std::memory_order_release);
+            slot.explicitScopeId.store(explicitScopeId, std::memory_order_release);
             slot.mixerTrackIndex.store(mixerTrackIdx, std::memory_order_release);
-            slot.creationOrder.store(m_mem->creationCounter.fetch_add(1, std::memory_order_relaxed),
-                                     std::memory_order_release);
+            slot.creationOrder.store(ord, std::memory_order_release);
+            slot.lastTouchOrder.store(ord, std::memory_order_release);
+            std::snprintf(slot.presetName, sizeof(slot.presetName), "Basic Shapes");
 
             bool hasCustom = (preferredLabel && preferredLabel[0] != '\0' &&
                               std::strncmp(preferredLabel, "WT ", 3) != 0);
@@ -234,7 +257,7 @@ int FruityLinkHub::registerWavetable(
                 std::snprintf(slot.label, sizeof(slot.label), "WT 1");
             }
             slot.coreParams = dsp::OscCoreParams{};
-            recomputeScopeLocalNumbers(patcherWindowId);
+            recomputeSlotNumbers();
             return i;
         }
     }
@@ -246,40 +269,71 @@ void FruityLinkHub::unregisterWavetable(int slot, uint64_t uid) noexcept {
     auto& s = m_mem->wavetables[slot];
     if (s.uid.load(std::memory_order_acquire) != uid) return;
 
-    uint64_t oldScope = s.patcherWindowId.load(std::memory_order_relaxed);
     s.editorHwnd.store(0, std::memory_order_release);
     s.active.store(0u, std::memory_order_release);
     s.uid.store(0u, std::memory_order_release);
-    s.patcherWindowId.store(0u, std::memory_order_release);
+    s.explicitScopeId.store(0u, std::memory_order_release);
     s.mixerTrackIndex.store(-1, std::memory_order_release);
+    s.presetName[0] = '\0';
     SharedWavetableBlob* oldBlob = s.wtBlob.exchange(nullptr, std::memory_order_acq_rel);
     if (oldBlob) oldBlob->release();
 
-    recomputeScopeLocalNumbers(oldScope);
+    recomputeSlotNumbers();
 }
 
 void FruityLinkHub::setWavetableEditorHwnd(int slot, intptr_t hwnd) noexcept {
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
     m_mem->wavetables[slot].editorHwnd.store(hwnd, std::memory_order_release);
+    if (hwnd != 0) {
+        touchWavetable(slot);
+    }
+}
+
+void FruityLinkHub::touchWavetable(int slot) noexcept {
+    if (slot < 0 || slot >= kMaxLinkedInstances) return;
+    uint64_t ord = m_mem->orderCounter.fetch_add(1, std::memory_order_relaxed);
+    m_mem->wavetables[slot].lastTouchOrder.store(ord, std::memory_order_release);
+}
+
+void FruityLinkHub::notifyHwndRepaint(intptr_t hwndVal) const noexcept {
+#ifndef __APPLE__
+    if (hwndVal != 0) {
+        HWND hwnd = reinterpret_cast<HWND>(hwndVal);
+        if (IsWindow(hwnd)) {
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+    }
+#else
+    (void)hwndVal;
+#endif
 }
 
 void FruityLinkHub::notifyWavetableRepaintByUid(uint64_t wtUid) const noexcept {
     if (wtUid == 0) return;
-#ifndef __APPLE__
     for (int i = 0; i < kMaxLinkedInstances; ++i) {
         const auto& s = m_mem->wavetables[i];
         if (!s.active.load(std::memory_order_acquire)) continue;
         if (s.uid.load(std::memory_order_acquire) != wtUid) continue;
-        intptr_t hwndVal = s.editorHwnd.load(std::memory_order_acquire);
-        if (hwndVal != 0) {
-            HWND hwnd = reinterpret_cast<HWND>(hwndVal);
-            if (IsWindow(hwnd)) {
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
-        }
+        notifyHwndRepaint(s.editorHwnd.load(std::memory_order_acquire));
         break;
     }
-#endif
+}
+
+void FruityLinkHub::notifyModulesTargetingWavetable(uint64_t wtUid) const noexcept {
+    if (wtUid == 0) return;
+    for (int i = 0; i < kMaxLinkedInstances; ++i) {
+        const auto& ws = m_mem->wraps[i];
+        if (ws.active.load(std::memory_order_acquire) &&
+            (ws.targetWavetableUid.load(std::memory_order_acquire) == wtUid ||
+             ws.modFromWavetableUid.load(std::memory_order_acquire) == wtUid)) {
+            notifyHwndRepaint(ws.editorHwnd.load(std::memory_order_acquire));
+        }
+        const auto& us = m_mem->unisons[i];
+        if (us.active.load(std::memory_order_acquire) &&
+            us.targetWavetableUid.load(std::memory_order_acquire) == wtUid) {
+            notifyHwndRepaint(us.editorHwnd.load(std::memory_order_acquire));
+        }
+    }
 }
 
 void FruityLinkHub::notifyDependentsOfModulatorUid(uint64_t modWtUid) const noexcept {
@@ -293,7 +347,7 @@ void FruityLinkHub::notifyDependentsOfModulatorUid(uint64_t modWtUid) const noex
     }
 }
 
-void FruityLinkHub::updateWavetableScopeHints(int slot, uint64_t patcherWindowId, int mixerTrackIdx) noexcept {
+void FruityLinkHub::updateWavetableScopeHints(int slot, uint64_t explicitScopeId, int mixerTrackIdx) noexcept {
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
     auto& s = m_mem->wavetables[slot];
     if (!s.active.load(std::memory_order_acquire)) return;
@@ -301,11 +355,10 @@ void FruityLinkHub::updateWavetableScopeHints(int slot, uint64_t patcherWindowId
     if (mixerTrackIdx >= 0) {
         s.mixerTrackIndex.store(mixerTrackIdx, std::memory_order_release);
     }
-    uint64_t prevWnd = s.patcherWindowId.load(std::memory_order_acquire);
-    if (prevWnd == 0 && patcherWindowId != 0) {
-        s.patcherWindowId.store(patcherWindowId, std::memory_order_release);
-        recomputeScopeLocalNumbers(0);
-        recomputeScopeLocalNumbers(patcherWindowId);
+    uint64_t prevScope = s.explicitScopeId.load(std::memory_order_acquire);
+    if (prevScope != explicitScopeId) {
+        s.explicitScopeId.store(explicitScopeId, std::memory_order_release);
+        recomputeSlotNumbers();
     }
 }
 
@@ -320,10 +373,18 @@ void FruityLinkHub::updateWavetableCore(int slot, const dsp::OscCoreParams& core
 
 void FruityLinkHub::updateWavetableBlob(int slot, const dsp::WavetableData& wt) noexcept {
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
+    auto& s = m_mem->wavetables[slot];
+    s.seqLock.fetch_add(1u, std::memory_order_acq_rel);
+    std::snprintf(s.presetName, sizeof(s.presetName), "%s", wt.name().c_str());
+    s.seqLock.fetch_add(1u, std::memory_order_release);
+
     SharedWavetableBlob* newBlob = SharedWavetableBlob::CreateFromWavetable(wt);
-    SharedWavetableBlob* oldBlob = m_mem->wavetables[slot].wtBlob.exchange(newBlob, std::memory_order_acq_rel);
+    SharedWavetableBlob* oldBlob = s.wtBlob.exchange(newBlob, std::memory_order_acq_rel);
     if (oldBlob) oldBlob->release();
-    notifyDependentsOfModulatorUid(m_mem->wavetables[slot].uid.load(std::memory_order_relaxed));
+
+    uint64_t uid = s.uid.load(std::memory_order_relaxed);
+    notifyDependentsOfModulatorUid(uid);
+    notifyModulesTargetingWavetable(uid);
 }
 
 void FruityLinkHub::renameWavetable(int slot, const char* newLabel) noexcept {
@@ -333,6 +394,7 @@ void FruityLinkHub::renameWavetable(int slot, const char* newLabel) noexcept {
     std::snprintf(s.label, sizeof(s.label), "%s", newLabel);
     s.customRenamed.store(1u, std::memory_order_relaxed);
     s.seqLock.fetch_add(1u, std::memory_order_release);
+    notifyModulesTargetingWavetable(s.uid.load(std::memory_order_relaxed));
 }
 
 std::string FruityLinkHub::getWavetableLabel(uint64_t uid) const noexcept {
@@ -344,6 +406,22 @@ std::string FruityLinkHub::getWavetableLabel(uint64_t uid) const noexcept {
             char buf[32]{};
             std::memcpy(buf, s.label, sizeof(buf) - 1);
             return std::string(buf);
+        }
+    }
+    return "None";
+}
+
+std::string FruityLinkHub::getWavetableDisplayLabel(uint64_t uid) const noexcept {
+    if (uid == 0) return "None";
+    for (int i = 0; i < kMaxLinkedInstances; ++i) {
+        const auto& s = m_mem->wavetables[i];
+        if (s.active.load(std::memory_order_acquire) &&
+            s.uid.load(std::memory_order_acquire) == uid) {
+            char lbl[32]{};
+            char pre[48]{};
+            std::memcpy(lbl, s.label, sizeof(lbl) - 1);
+            std::memcpy(pre, s.presetName, sizeof(pre) - 1);
+            return buildRichDisplayLabel(lbl, pre);
         }
     }
     return "None";
@@ -369,6 +447,8 @@ int FruityLinkHub::registerWrap(uint64_t uid) noexcept {
             s.uid.store(uid, std::memory_order_release);
             s.targetWavetableUid.store(0, std::memory_order_release);
             s.modFromWavetableUid.store(0, std::memory_order_release);
+            s.creationOrder.store(m_mem->orderCounter.fetch_add(1, std::memory_order_relaxed), std::memory_order_release);
+            s.editorHwnd.store(0, std::memory_order_relaxed);
             s.params = dsp::WarpParams{};
             return i;
         }
@@ -381,10 +461,21 @@ void FruityLinkHub::unregisterWrap(int slot, uint64_t uid) noexcept {
     auto& s = m_mem->wraps[slot];
     if (s.uid.load(std::memory_order_acquire) != uid) return;
     uint64_t oldTarget = s.targetWavetableUid.load(std::memory_order_relaxed);
+    s.editorHwnd.store(0, std::memory_order_release);
     s.active.store(0u, std::memory_order_release);
     s.targetWavetableUid.store(0u, std::memory_order_release);
     s.modFromWavetableUid.store(0u, std::memory_order_release);
     notifyWavetableRepaintByUid(oldTarget);
+}
+
+void FruityLinkHub::setWrapEditorHwnd(int slot, intptr_t hwnd) noexcept {
+    if (slot < 0 || slot >= kMaxLinkedInstances) return;
+    m_mem->wraps[slot].editorHwnd.store(hwnd, std::memory_order_release);
+}
+
+uint64_t FruityLinkHub::getWrapTargetUid(int slot) const noexcept {
+    if (slot < 0 || slot >= kMaxLinkedInstances) return 0;
+    return m_mem->wraps[slot].targetWavetableUid.load(std::memory_order_acquire);
 }
 
 void FruityLinkHub::updateWrap(int slot, uint64_t targetWtUid, uint64_t modFromWtUid, const dsp::WarpParams& wp) noexcept {
@@ -411,6 +502,8 @@ int FruityLinkHub::registerUnison(uint64_t uid) noexcept {
             auto& s = m_mem->unisons[i];
             s.uid.store(uid, std::memory_order_release);
             s.targetWavetableUid.store(0, std::memory_order_release);
+            s.creationOrder.store(m_mem->orderCounter.fetch_add(1, std::memory_order_relaxed), std::memory_order_release);
+            s.editorHwnd.store(0, std::memory_order_relaxed);
             s.params = dsp::UnisonParams{};
             return i;
         }
@@ -423,9 +516,20 @@ void FruityLinkHub::unregisterUnison(int slot, uint64_t uid) noexcept {
     auto& s = m_mem->unisons[slot];
     if (s.uid.load(std::memory_order_acquire) != uid) return;
     uint64_t oldTarget = s.targetWavetableUid.load(std::memory_order_relaxed);
+    s.editorHwnd.store(0, std::memory_order_release);
     s.active.store(0u, std::memory_order_release);
     s.targetWavetableUid.store(0u, std::memory_order_release);
     notifyWavetableRepaintByUid(oldTarget);
+}
+
+void FruityLinkHub::setUnisonEditorHwnd(int slot, intptr_t hwnd) noexcept {
+    if (slot < 0 || slot >= kMaxLinkedInstances) return;
+    m_mem->unisons[slot].editorHwnd.store(hwnd, std::memory_order_release);
+}
+
+uint64_t FruityLinkHub::getUnisonTargetUid(int slot) const noexcept {
+    if (slot < 0 || slot >= kMaxLinkedInstances) return 0;
+    return m_mem->unisons[slot].targetWavetableUid.load(std::memory_order_acquire);
 }
 
 void FruityLinkHub::updateUnison(int slot, uint64_t targetWtUid, const dsp::UnisonParams& up) noexcept {
@@ -443,18 +547,93 @@ void FruityLinkHub::updateUnison(int slot, uint64_t targetWtUid, const dsp::Unis
     }
 }
 
+bool FruityLinkHub::claimModuleForWavetable(uint64_t wavetableUid, LinkRole role) noexcept {
+    if (wavetableUid == 0) return false;
+
+    int bestSlot = -1;
+    uint64_t bestScore = 0;
+
+    if (role == LinkRole::Unison) {
+        for (int i = 0; i < kMaxLinkedInstances; ++i) {
+            const auto& u = m_mem->unisons[i];
+            if (!u.active.load(std::memory_order_acquire)) continue;
+            uint64_t curTgt = u.targetWavetableUid.load(std::memory_order_acquire);
+            if (curTgt == wavetableUid) return true; // Already linked!
+            bool unlinked = (curTgt == 0 || !isWavetableActive(curTgt));
+            uint64_t score = (unlinked ? (1ULL << 48) : 0ULL) + u.creationOrder.load(std::memory_order_relaxed);
+            if (bestSlot < 0 || score > bestScore) {
+                bestSlot = i;
+                bestScore = score;
+            }
+        }
+        if (bestSlot >= 0) {
+            auto& u = m_mem->unisons[bestSlot];
+            uint64_t prev = u.targetWavetableUid.exchange(wavetableUid, std::memory_order_acq_rel);
+            notifyWavetableRepaintByUid(wavetableUid);
+            if (prev != 0) notifyWavetableRepaintByUid(prev);
+            notifyHwndRepaint(u.editorHwnd.load(std::memory_order_acquire));
+            return true;
+        }
+    } else {
+        for (int i = 0; i < kMaxLinkedInstances; ++i) {
+            const auto& w = m_mem->wraps[i];
+            if (!w.active.load(std::memory_order_acquire)) continue;
+            uint64_t curTgt = w.targetWavetableUid.load(std::memory_order_acquire);
+            if (curTgt == wavetableUid) return true;
+            bool unlinked = (curTgt == 0 || !isWavetableActive(curTgt));
+            uint64_t score = (unlinked ? (1ULL << 48) : 0ULL) + w.creationOrder.load(std::memory_order_relaxed);
+            if (bestSlot < 0 || score > bestScore) {
+                bestSlot = i;
+                bestScore = score;
+            }
+        }
+        if (bestSlot >= 0) {
+            auto& w = m_mem->wraps[bestSlot];
+            uint64_t prev = w.targetWavetableUid.exchange(wavetableUid, std::memory_order_acq_rel);
+            notifyWavetableRepaintByUid(wavetableUid);
+            if (prev != 0) notifyWavetableRepaintByUid(prev);
+            notifyHwndRepaint(w.editorHwnd.load(std::memory_order_acquire));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool FruityLinkHub::isWavetableClaimedByRole(uint64_t wtUid, LinkRole role) const noexcept {
+    if (wtUid == 0) return false;
+    if (role == LinkRole::Unison) {
+        for (int i = 0; i < kMaxLinkedInstances; ++i) {
+            const auto& u = m_mem->unisons[i];
+            if (u.active.load(std::memory_order_acquire) &&
+                u.targetWavetableUid.load(std::memory_order_acquire) == wtUid) {
+                return true;
+            }
+        }
+    } else {
+        for (int i = 0; i < kMaxLinkedInstances; ++i) {
+            const auto& w = m_mem->wraps[i];
+            if (w.active.load(std::memory_order_acquire) &&
+                w.targetWavetableUid.load(std::memory_order_acquire) == wtUid) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 std::vector<WavetableSlotInfo> FruityLinkHub::listScopedWavetables(
-    uint64_t callerPatcherWindowId,
+    uint64_t callerExplicitScopeId,
     int callerMixerTrackIdx,
     uint64_t alwaysIncludeUid) const
 {
     struct Candidate {
         uint64_t uid;
-        uint64_t wndId;
+        uint64_t scopeId;
         int trackIdx;
         uint64_t order;
-        bool customName;
-        std::string rawLabel;
+        int globalNum;
+        std::string shortLbl;
+        std::string richLbl;
     };
 
     std::vector<Candidate> allActive;
@@ -463,43 +642,44 @@ std::vector<WavetableSlotInfo> FruityLinkHub::listScopedWavetables(
         if (!s.active.load(std::memory_order_acquire)) continue;
         uint64_t u = s.uid.load(std::memory_order_acquire);
         if (u == 0) continue;
-        char buf[32]{};
-        std::memcpy(buf, s.label, sizeof(buf) - 1);
+
+        char lbl[32]{};
+        char pre[48]{};
+        std::memcpy(lbl, s.label, sizeof(lbl) - 1);
+        std::memcpy(pre, s.presetName, sizeof(pre) - 1);
+
         allActive.push_back(Candidate{
             u,
-            s.patcherWindowId.load(std::memory_order_acquire),
+            s.explicitScopeId.load(std::memory_order_acquire),
             s.mixerTrackIndex.load(std::memory_order_acquire),
             s.creationOrder.load(std::memory_order_relaxed),
-            s.customRenamed.load(std::memory_order_relaxed) != 0u,
-            std::string(buf)
+            s.globalNumber,
+            std::string(lbl),
+            buildRichDisplayLabel(lbl, pre)
         });
     }
 
-    std::sort(allActive.begin(), allActive.end(), [](const Candidate& a, const Candidate& b) {
+    std::sort(allActive.begin(), allActive.end(), [callerMixerTrackIdx](const Candidate& a, const Candidate& b) {
+        // Put Wavetables on the same Mixer Track first while keeping deterministic WT N order!
+        if (callerMixerTrackIdx >= 0) {
+            bool aSame = (a.trackIdx == callerMixerTrackIdx);
+            bool bSame = (b.trackIdx == callerMixerTrackIdx);
+            if (aSame != bSame) return aSame > bSame;
+        }
         return a.order < b.order;
     });
 
-    // Tier 1: Match exact Patcher window HWND (when >= 1 Wavetable matches!)
     std::vector<Candidate> chosen;
-    if (callerPatcherWindowId != 0) {
+    if (callerExplicitScopeId != 0) {
         for (const auto& c : allActive) {
-            if (c.wndId == callerPatcherWindowId) chosen.push_back(c);
+            if (c.scopeId == callerExplicitScopeId) chosen.push_back(c);
         }
     }
-
-    // Tier 2: Match Mixer Track Index (when >= 1 Wavetable matches!)
-    if (chosen.empty() && callerMixerTrackIdx >= 0) {
-        for (const auto& c : allActive) {
-            if (c.trackIdx == callerMixerTrackIdx) chosen.push_back(c);
-        }
-    }
-
-    // Tier 3 (100% Never-Fail Fallback): Show all active Wavetables so Link NEVER breaks!
     if (chosen.empty()) {
+        // Always expose all active Wavetables in FL Studio runtime so no Wavetable is ever hidden!
         chosen = allActive;
     }
 
-    // Ensure already-linked target UID (e.g. from saved .flp) is always present
     if (alwaysIncludeUid != 0) {
         bool found = false;
         for (const auto& c : chosen) {
@@ -514,36 +694,96 @@ std::vector<WavetableSlotInfo> FruityLinkHub::listScopedWavetables(
 
     std::vector<WavetableSlotInfo> out;
     out.reserve(chosen.size());
-    for (size_t i = 0; i < chosen.size(); ++i) {
-        int num = static_cast<int>(i) + 1;
-        std::string disp = chosen[i].customName
-            ? chosen[i].rawLabel
-            : ("WT " + std::to_string(num));
-        out.push_back(WavetableSlotInfo{chosen[i].uid, num, disp});
+    for (const auto& c : chosen) {
+        out.push_back(WavetableSlotInfo{
+            c.uid,
+            c.globalNum,
+            c.shortLbl,
+            (callerExplicitScopeId != 0) ? c.shortLbl : c.richLbl
+        });
     }
     return out;
 }
 
 uint64_t FruityLinkHub::findDefaultTargetWavetable(
-    uint64_t callerPatcherWindowId,
+    uint64_t callerExplicitScopeId,
     int callerMixerTrackIdx,
+    LinkRole role,
     uint64_t excludeUid) const noexcept
 {
-    auto scoped = listScopedWavetables(callerPatcherWindowId, callerMixerTrackIdx);
-    // Prefer the first Wavetable (WT 1) in this Patcher scope; if falling back globally across
-    // multiple un-windowed Wavetables, prefer the most recently created one (same load/add cohort!)
-    if (scoped.empty()) return 0;
+    uint64_t bestUid = 0;
+    uint64_t bestScore = 0;
 
-    if (callerPatcherWindowId != 0) {
-        for (const auto& w : scoped) {
-            if (w.uid != excludeUid) return w.uid;
+    // First check if explicit scope matches >= 1 Wavetable
+    bool hasExplicitMatch = false;
+    if (callerExplicitScopeId != 0) {
+        for (int i = 0; i < kMaxLinkedInstances; ++i) {
+            const auto& s = m_mem->wavetables[i];
+            if (s.active.load(std::memory_order_acquire) &&
+                s.explicitScopeId.load(std::memory_order_acquire) == callerExplicitScopeId &&
+                s.uid.load(std::memory_order_acquire) != excludeUid) {
+                hasExplicitMatch = true;
+                break;
+            }
         }
     }
-    // Global/cohort fallback: pick most recently created Wavetable (back of creation-sorted list)
-    for (auto it = scoped.rbegin(); it != scoped.rend(); ++it) {
-        if (it->uid != excludeUid) return it->uid;
+
+    for (int i = 0; i < kMaxLinkedInstances; ++i) {
+        const auto& s = m_mem->wavetables[i];
+        if (!s.active.load(std::memory_order_acquire)) continue;
+        uint64_t uid = s.uid.load(std::memory_order_acquire);
+        if (uid == 0 || uid == excludeUid) continue;
+        if (hasExplicitMatch && s.explicitScopeId.load(std::memory_order_acquire) != callerExplicitScopeId) {
+            continue;
+        }
+
+        // Priority 1: Unclaimed by this module role (so Patcher #2's new Unison links straight to WT 2!)
+        const bool unclaimed = !isWavetableClaimedByRole(uid, role);
+        // Priority 2: Same Mixer Track
+        const bool sameTrack = (callerMixerTrackIdx >= 0 &&
+                                s.mixerTrackIndex.load(std::memory_order_acquire) == callerMixerTrackIdx);
+        // Priority 3: Currently open editor window
+        bool editorVisible = false;
+#ifndef __APPLE__
+        intptr_t hwndVal = s.editorHwnd.load(std::memory_order_acquire);
+        if (hwndVal != 0 && IsWindowVisible(reinterpret_cast<HWND>(hwndVal))) {
+            editorVisible = true;
+        }
+#endif
+        // Priority 4: Most recently touched / created Wavetable
+        const uint64_t touchOrd = s.lastTouchOrder.load(std::memory_order_relaxed);
+
+        uint64_t score = (unclaimed     ? (1ULL << 52) : 0ULL) |
+                         (sameTrack     ? (1ULL << 50) : 0ULL) |
+                         (editorVisible ? (1ULL << 48) : 0ULL) |
+                         (touchOrd & 0x0000FFFFFFFFFFFFULL);
+
+        if (bestUid == 0 || score > bestScore) {
+            bestUid = uid;
+            bestScore = score;
+        }
     }
-    return 0;
+    return bestUid;
+}
+
+bool FruityLinkHub::queryLinkedUnison(uint64_t wavetableUid, dsp::UnisonParams& outUnison) const noexcept {
+    if (wavetableUid == 0) return false;
+    for (int i = 0; i < kMaxLinkedInstances; ++i) {
+        const auto& us = m_mem->unisons[i];
+        if (!us.active.load(std::memory_order_acquire)) continue;
+        if (us.targetWavetableUid.load(std::memory_order_acquire) != wavetableUid) continue;
+
+        dsp::UnisonParams snap{};
+        for (int spin = 0; spin < 4; ++spin) {
+            uint32_t s1 = us.seqLock.load(std::memory_order_acquire);
+            snap = us.params;
+            uint32_t s2 = us.seqLock.load(std::memory_order_acquire);
+            if ((s1 & 1u) == 0u && s1 == s2) break;
+        }
+        outUnison = snap;
+        return true;
+    }
+    return false;
 }
 
 void FruityLinkHub::queryLinkedState(uint64_t wavetableUid, LinkedSynthesisState& outState) const noexcept {
@@ -558,7 +798,6 @@ void FruityLinkHub::queryLinkedState(uint64_t wavetableUid, LinkedSynthesisState
 
     uint64_t modSourceUid = 0;
 
-    // 1. Find linked Fruity Wrap targeting wavetableUid (direct UID match — never blocked by scope mismatch!)
     for (int i = 0; i < kMaxLinkedInstances; ++i) {
         const auto& ws = m_mem->wraps[i];
         if (!ws.active.load(std::memory_order_acquire)) continue;
@@ -579,7 +818,6 @@ void FruityLinkHub::queryLinkedState(uint64_t wavetableUid, LinkedSynthesisState
         break;
     }
 
-    // 2. Find external "From" modulator Wavetable
     if (outState.hasLinkedWrap && modSourceUid != 0 && modSourceUid != wavetableUid) {
         for (int i = 0; i < kMaxLinkedInstances; ++i) {
             auto& ms = m_mem->wavetables[i];
@@ -608,23 +846,7 @@ void FruityLinkHub::queryLinkedState(uint64_t wavetableUid, LinkedSynthesisState
     }
     outState.warp.hasExternalFrom = outState.hasValidExternalFrom;
 
-    // 3. Find linked Fruity Unison targeting wavetableUid (direct UID match!)
-    for (int i = 0; i < kMaxLinkedInstances; ++i) {
-        const auto& us = m_mem->unisons[i];
-        if (!us.active.load(std::memory_order_acquire)) continue;
-        if (us.targetWavetableUid.load(std::memory_order_acquire) != wavetableUid) continue;
-
-        dsp::UnisonParams snap{};
-        for (int spin = 0; spin < 4; ++spin) {
-            uint32_t s1 = us.seqLock.load(std::memory_order_acquire);
-            snap = us.params;
-            uint32_t s2 = us.seqLock.load(std::memory_order_acquire);
-            if ((s1 & 1u) == 0u && s1 == s2) break;
-        }
-        outState.hasLinkedUnison = true;
-        outState.unison = snap;
-        break;
-    }
+    outState.hasLinkedUnison = queryLinkedUnison(wavetableUid, outState.unison);
 }
 
 } // namespace fwt::link
