@@ -1,4 +1,4 @@
-﻿# Fruity Wavetable Suite - One-Command Terminal Installer (Windows PowerShell 5.1 & PowerShell 7+)
+# Fruity Wavetable Suite - One-Command Terminal Installer (Windows PowerShell 5.1 & PowerShell 7+)
 # Usage:
 #   irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
 
