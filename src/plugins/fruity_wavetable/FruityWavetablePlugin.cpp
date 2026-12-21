@@ -30,7 +30,7 @@ const std::array<core::ParamSpec, kWTParam_Count> kParamSpecs = {{
     {"Coarse Pitch",       "Crs",    -6400,  6400,   0,     true,  PT_Centered},
     {"Wavetable Position", "WT POS", 0,      10000,  0,     false, PT_Percent},
     {"Phase",              "PHASE",  0,      3600,   0,     false, PT_Number},
-    {"Random Phase",       "RAND",   0,      10000,  0,     false, PT_Percent}, // Default 0% = zero click!
+    {"Random Phase",       "RAND",   0,      10000,  10000, false, PT_Percent}, // Default 100% like Serum (S-curve attack = zero click!)
     {"Panning",            "PAN",    -10000, 10000,  0,     true,  PT_Centered},
     {"Output Level",       "LEVEL",  0,      10000,  8000,  false, PT_Percent},
     {"VFX Mod X Target",   "MOD X",  0,      4,      1,     false, PT_Text},

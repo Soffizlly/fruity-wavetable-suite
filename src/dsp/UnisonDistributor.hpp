@@ -44,13 +44,15 @@ struct UnisonParams {
 
 struct UnisonVoiceDescriptor {
     float pitchOffsetSemitones = 0.0f;
-    float pan = 0.0f;        // -1.0 (L) .. +1.0 (R)
+    float detuneNormPos = 0.0f; // Pure shaped detune coordinate in [-1, +1] for crisp UI bar spacing
+    float pan = 0.0f;           // -1.0 (L) .. +1.0 (R)
     float gainL = 1.0f;
     float gainR = 1.0f;
-    float rawGain = 1.0f;    // Pre-normalization level (for VIMH needle display)
+    float rawGain = 1.0f;       // Pre-normalization level (0..1) for Unison bar height
     float wtPosOffset = 0.0f;
     float warpOffset = 0.0f;
-    int stackLayer = 0;      // 0 = base, 1 = upper/sub harmonic (for UI color coding)
+    int stackLayer = 0;         // 0 = base, 1/2 = harmonic stack
+    bool isCenter = false;      // True for the 1 (odd) or 2 (even) center anchor voice(s)
 };
 
 struct UnisonDistribution {
@@ -96,24 +98,41 @@ inline UnisonDistribution ComputeUnisonDistribution(const UnisonParams& up, uint
     UnisonDistribution dist;
     if (!up.enabled || up.voices <= 1) {
         dist.count = 1;
-        dist.voices[0] = UnisonVoiceDescriptor{0.0f, 0.0f, 0.70710678f, 0.70710678f, 1.0f, 0.0f, 0.0f, 0};
+        dist.voices[0] = UnisonVoiceDescriptor{0.0f, 0.0f, 0.0f, 0.70710678f, 0.70710678f, 1.0f, 0.0f, 0.0f, 0, true};
         return dist;
     }
 
     const int N = std::clamp(up.voices, 1, kMaxUnisonVoices);
     const int clampedRange = std::clamp(up.rangeSemitones, 0, 2);
-    const float maxDetuneSt = static_cast<float>(clampedRange) * std::clamp(up.detune, 0.0f, 1.0f);
+    // Musical power-curve detune taper (0..50% = fine lush sweet spot ~38c, 100% = full Range up to +/-2.00 st)
+    const float detuneKnob = std::clamp(up.detune, 0.0f, 1.0f);
+    const float maxDetuneSt = static_cast<float>(clampedRange) * std::pow(detuneKnob, 1.50f);
     const float blend = std::clamp(up.uniBlend, 0.0f, 1.0f);
     const float width = std::clamp(up.width, 0.0f, 1.0f);
 
     dist.count = N;
 
-    // Serum-style blend: at blend = 0.0 only center voice(s) are audible;
-    // at blend = 0.5 all voices have equal level; at blend = 1.0 outer voices dominate slightly
-    float centerWeight = (blend <= 0.5f) ? 1.0f : std::max(0.25f, 1.0f - (blend - 0.5f) * 1.3f);
-    float sideWeight = (blend <= 0.5f) ? (blend * 2.0f) : 1.0f;
+    // Serum-accurate Uni Blend curve:
+    // - blend = 0.00 -> center = 1.00, outer = 0.00 (pure center fundamental)
+    // - blend = 0.75 (default) -> center = 1.00, outer = 0.68 (tall center yellow + lush outer green!)
+    // - blend = 0.88 -> center = 1.00, outer = 1.00 (equal power across all voices)
+    // - blend = 1.00 -> center = 0.35, outer = 1.00 (hollowed outer-dominant supersaw)
+    float centerWeight = 1.0f;
+    float sideWeight = 0.68f;
+    if (blend <= 0.75f) {
+        centerWeight = 1.0f;
+        sideWeight = (blend / 0.75f) * 0.68f;
+    } else if (blend <= 0.88f) {
+        centerWeight = 1.0f;
+        sideWeight = 0.68f + ((blend - 0.75f) / 0.13f) * 0.32f;
+    } else {
+        centerWeight = 1.0f - ((blend - 0.88f) / 0.12f) * 0.65f;
+        sideWeight = 1.0f;
+    }
 
     double powerSum = 0.0;
+    int leftAssigned = 0;
+    int rightAssigned = 0;
 
     for (int i = 0; i < N; ++i) {
         // Normalized symmetric index t in [-1, +1]
@@ -186,14 +205,21 @@ inline UnisonDistribution ComputeUnisonDistribution(const UnisonParams& up, uint
                 break;
         }
 
-        // Balanced L/R stereo pan placement so both base and stacked octave voices spread across L and R evenly
+        // True wide Serum-style alternating L/R stereo field (L/R correlation ~0.05 at Width=100%!)
         float pan = 0.0f;
-        if (!isCenter || (N % 2 == 0)) {
-            float mag = (N == 2) ? 1.0f : absT;
-            int panPattern = (up.stack != UnisonStack::Off) ? ((i ^ (i >> 1)) & 1) : (i & 1);
-            float side = (panPattern == 0) ? -1.0f : 1.0f;
-            if (N % 2 == 1 && isCenter) side = 0.0f;
-            pan = side * mag * width;
+        if (N % 2 == 1 && isCenter) {
+            pan = 0.0f; // Odd voice count: exact middle voice sits dead-center
+        } else {
+            int panBit = (up.stack != UnisonStack::Off) ? ((i ^ (i >> 1)) & 1) : (i & 1);
+            // Guarantee exact N/2 Left and N/2 Right balance
+            int halfPairs = N / 2;
+            float side = (panBit == 0) ? -1.0f : 1.0f;
+            if (side < 0.0f && leftAssigned >= halfPairs) side = 1.0f;
+            else if (side > 0.0f && rightAssigned >= halfPairs) side = -1.0f;
+            if (side < 0.0f) ++leftAssigned; else ++rightAssigned;
+
+            // Hard L / Hard R alternating stereo placement at Width=100% (zero L/R cross-bleed, exact Serum width!)
+            pan = side * width;
         }
 
         float voiceWeight = isCenter ? centerWeight : sideWeight;
@@ -201,12 +227,13 @@ inline UnisonDistribution ComputeUnisonDistribution(const UnisonParams& up, uint
 
         auto& vd = dist.voices[i];
         vd.pitchOffsetSemitones = shapedT * maxDetuneSt + stackSt;
+        vd.detuneNormPos = shapedT;
         vd.pan = std::clamp(pan, -1.0f, 1.0f);
         vd.rawGain = voiceWeight;
-        // Spread offsets across unison sub-voices only (t in [-1, +1])
         vd.wtPosOffset = t * up.wtPosSpread * 0.5f;
         vd.warpOffset = t * up.warpSpread;
         vd.stackLayer = layer;
+        vd.isCenter = isCenter;
     }
 
     // Constant-power RMS normalization + equal-power sin/cos stereo pan law

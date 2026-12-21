@@ -540,7 +540,7 @@ void VectorCanvas::fillWaveformToZero(const PointF* pts, int count, float zeroY,
     }
 }
 
-void VectorCanvas::fillSliceOcclusionSkirt(const PointF* pts, int count, float baselineOffsetY, Color fillColor) noexcept {
+void VectorCanvas::fillSliceOcclusionSkirt(const PointF* pts, int count, float fixedFloorY, Color fillColor) noexcept {
     if (!pts || count < 2) return;
     for (int i = 0; i < count - 1; ++i) {
         float xA = pts[i].x;
@@ -551,12 +551,38 @@ void VectorCanvas::fillSliceOcclusionSkirt(const PointF* pts, int count, float b
         for (int px = ix0; px < ix1; ++px) {
             float t = std::clamp((static_cast<float>(px) - xA) / (xB - xA), 0.0f, 1.0f);
             float topY = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
-            float botY = topY + baselineOffsetY;
             int iy0 = std::max(m_clip.y, static_cast<int>(std::ceil(topY)));
-            int iy1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(botY)));
+            int iy1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(std::max(topY, fixedFloorY))));
             for (int py = iy0; py < iy1; ++py) {
                 blendPixel(px, py, fillColor);
             }
+        }
+    }
+}
+
+void VectorCanvas::fill3DRibbonBetweenSlices(
+    const PointF* backPts,
+    const PointF* frontPts,
+    int count,
+    Color litColor,
+    Color shadeColor) noexcept
+{
+    if (!backPts || !frontPts || count < 2) return;
+    // Render 4 true isometric depth-interpolated sub-slices along the 3D Z-vector (zero vertical block artifacts!)
+    constexpr int kSubSteps = 4;
+    for (int step = 1; step <= kSubSteps; ++step) {
+        float a = static_cast<float>(step) / static_cast<float>(kSubSteps + 1);
+        for (int i = 0; i < count - 1; ++i) {
+            float x0 = backPts[i].x     + (frontPts[i].x     - backPts[i].x)     * a;
+            float y0 = backPts[i].y     + (frontPts[i].y     - backPts[i].y)     * a;
+            float x1 = backPts[i + 1].x + (frontPts[i + 1].x - backPts[i + 1].x) * a;
+            float y1 = backPts[i + 1].y + (frontPts[i + 1].y - backPts[i + 1].y) * a;
+
+            float dx = std::max(0.8f, x1 - x0);
+            float slopeX = (y1 - y0) / dx;
+            float light = std::clamp(0.52f - slopeX * 0.25f, 0.0f, 1.0f);
+            Color segCol = LerpColor(shadeColor, litColor, light);
+            drawLineAA(x0, y0, x1, y1, 1.85f, segCol);
         }
     }
 }

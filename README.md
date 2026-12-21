@@ -29,7 +29,19 @@ Native **FL Studio** modular wavetable synthesis suite built exclusively on the 
 
 ---
 
-## Building & Installing (Windows x64 — FL Studio 2026)
+## Quick Install (1 Command from PowerShell)
+
+Paste this single command into **Windows PowerShell** (make sure FL Studio is closed first):
+
+```powershell
+irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
+```
+
+It automatically detects your FL Studio installation (`FL Studio 2026` / `2025` / `2024` / `21`), downloads the latest prebuilt native x64 DLLs from GitHub Releases, requests UAC elevation, and installs all 3 modules into `Plugins\Fruity\`.
+
+---
+
+## Building from Source (Windows x64)
 
 ### Prerequisites
 - Visual Studio 2022 Build Tools (MSVC C++20 x64)

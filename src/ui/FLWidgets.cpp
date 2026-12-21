@@ -310,15 +310,20 @@ void DrawFLWavetableGraph(
     RectI inner{graphBox.x + 1, graphBox.y + 1, graphBox.w - 2, graphBox.h - 2};
     c.pushClip(inner);
 
-    // Authentic dense FL Studio Envelope/Oscilloscope Grid (16x8 minor + 4x2 major)
-    for (int gx = 1; gx < 16; ++gx) {
-        int px = inner.x + (inner.w * gx) / 16;
-        c.fillRect(px, inner.y, 1, inner.h, (gx % 4 == 0) ? FLTheme::kGraphGridMajor : FLTheme::kGraphGridMinor);
-    }
-    for (int gy = 1; gy < 8; ++gy) {
-        int py = inner.y + (inner.h * gy) / 8;
-        Color gc = (gy == 4) ? FLTheme::kGraphAxis : ((gy % 2 == 0) ? FLTheme::kGraphGridMajor : FLTheme::kGraphGridMinor);
-        c.fillRect(inner.x, py, inner.w, 1, gc);
+    // Draw 2D oscilloscope grid ONLY in 2D Wave mode (3D Table draws its own isometric 3D prism stage!)
+    if (!view3D) {
+        for (int gx = 1; gx < 16; ++gx) {
+            int px = inner.x + (inner.w * gx) / 16;
+            c.fillRect(px, inner.y, 1, inner.h, (gx % 4 == 0) ? FLTheme::kGraphGridMajor : FLTheme::kGraphGridMinor);
+        }
+        for (int gy = 1; gy < 8; ++gy) {
+            int py = inner.y + (inner.h * gy) / 8;
+            Color gc = (gy == 4) ? FLTheme::kGraphAxis : ((gy % 2 == 0) ? FLTheme::kGraphGridMajor : FLTheme::kGraphGridMinor);
+            c.fillRect(inner.x, py, inner.w, 1, gc);
+        }
+    } else {
+        // Subtle dark depth gradient for 3D Wavetable Stage
+        c.fillVerticalGradient(inner.x, inner.y, inner.w, inner.h, 0xFF1B2127, 0xFF232A32);
     }
 
     if (wt) {
@@ -409,45 +414,140 @@ void DrawFLWavetableGraph(
             c.strokeCircle(pts[0].x + 2.0f, pts[0].y, 2.5f, 1.2f, FLTheme::kFLAmber);
             c.strokeCircle(pts[numPts / 2].x, pts[numPts / 2].y, 2.5f, 1.2f, FLTheme::kFLAmber);
         } else {
-            // Matte Image-Line 3D Wavetable Terrain on #212830 FL Graph Canvas
+            // Sculpted Isometric 3D Wavetable Surface + Wireframe Prism Stage (anti-aliased & bandlimited so harsh FM tables never alias into static!)
             const int totalFrames = wt->numFrames();
-            const int displaySlices = std::clamp(totalFrames, 1, 34);
-            const int numPts = 110;
+            const int displaySlices = std::clamp(totalFrames, 8, 18); // Clean airy contour spacing like Serum/Ogun 3D!
+            const int numPts = 180;
 
-            const float baseLeftX = static_cast<float>(inner.x) + 16.0f;
-            const float baseBottomY = static_cast<float>(inner.bottom()) - 18.0f;
-            const float sliceWidth = static_cast<float>(inner.w) * 0.66f;
-            const float depthSpanX = static_cast<float>(inner.w) * 0.23f;
-            const float depthSpanY = static_cast<float>(inner.h) * 0.50f;
-            const float ampH = static_cast<float>(inner.h) * 0.22f;
+            const float frontLeftX  = static_cast<float>(inner.x) + 22.0f;
+            const float frontZeroY  = static_cast<float>(inner.bottom()) - 34.0f;
+            const float sliceWidth  = static_cast<float>(inner.w) * 0.62f;
+            const float depthSpanX  = static_cast<float>(inner.w) * 0.28f;
+            const float depthSpanY  = static_cast<float>(inner.h) * 0.52f;
+            const float ampH        = static_cast<float>(inner.h) * 0.165f;
 
-            std::vector<PointF> slicePts(numPts);
-            int activeSliceIdx = static_cast<int>(std::round(std::clamp(wtPos, 0.0f, 1.0f) * static_cast<float>(displaySlices - 1)));
+            // Bandlimited 3D sample evaluator (~24 visual harmonics on terrain => smooth sculptural hills, zero spiky static!)
+            auto eval3DSample = [&](float pos01, float ph01, const dsp::WarpParams& wp, float& ioPrev, float& ioExtPrev, float mipFreq) -> float {
+                float extS = wp.hasExternalFrom ? evalExtModSample(ph01, ioExtPrev) : 0.0f;
+                float rawP = dsp::wrapPhase01(ph01 + phaseOffset);
+                dsp::WarpedPhaseResult wr = dsp::ApplyPhaseWarps(rawP, wp, extS, ioPrev);
+                float s = wt->sampleBandlimited(pos01, wr.phase, mipFreq) * wr.windowGain;
+                float q = (wp.enabled && wp.rmSelf > 1e-4f)
+                    ? wt->sampleBandlimited(pos01, dsp::wrapPhase01(wr.phase + 0.25f), mipFreq)
+                    : 0.0f;
+                float out = dsp::ApplyAmplitudeWarps(s, rawP, wp, extS, q);
+                ioPrev = 0.5f * (ioPrev + out);
+                return std::clamp(out, -1.08f, 1.08f);
+            };
+
+            // 1. Back half of 3D Isometric Wireframe Prism Box
+            const float backLeftX = frontLeftX + depthSpanX;
+            const float backZeroY = frontZeroY - depthSpanY;
+            const Color boxBackCol  = 0x7042544A;
+            const Color boxFrontCol = 0x9850665A;
+
+            c.drawLineAA(backLeftX, backZeroY - ampH, backLeftX + sliceWidth, backZeroY - ampH, 1.0f, boxBackCol);
+            c.drawLineAA(backLeftX, backZeroY + ampH, backLeftX + sliceWidth, backZeroY + ampH, 1.0f, boxBackCol);
+            c.drawLineAA(backLeftX, backZeroY - ampH, backLeftX, backZeroY + ampH, 1.0f, boxBackCol);
+            c.drawLineAA(backLeftX + sliceWidth, backZeroY - ampH, backLeftX + sliceWidth, backZeroY + ampH, 1.0f, boxBackCol);
+
+            c.drawLineAA(frontLeftX, frontZeroY - ampH, backLeftX, backZeroY - ampH, 1.0f, boxBackCol);
+            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY - ampH, backLeftX + sliceWidth, backZeroY - ampH, 1.0f, boxBackCol);
+            c.drawLineAA(frontLeftX, frontZeroY + ampH, backLeftX, backZeroY + ampH, 1.0f, boxBackCol);
+            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY + ampH, backLeftX + sliceWidth, backZeroY + ampH, 1.0f, boxBackCol);
+            c.drawLineAA(frontLeftX, frontZeroY, backLeftX, backZeroY, 1.0f, 0x55566E60);
+            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY, backLeftX + sliceWidth, backZeroY, 1.0f, 0x55566E60);
+
+            // 2. Back-to-Front Painter's Algorithm with Diagonal Isometric 3D Surface Shading + Occlusion
+            std::vector<PointF> prevSlicePts(numPts);
+            std::vector<PointF> curSlicePts(numPts);
+            bool hasPrevSlice = false;
+
+            auto buildSliceCurve = [&](float zPos, float tablePos, float mipFreq, std::vector<PointF>& outPts) {
+                float ox = frontLeftX + zPos * depthSpanX;
+                float oy = frontZeroY - zPos * depthSpanY;
+                float prev = 0.0f, extPrev = 0.0f;
+                if (previewWarp.enabled && (previewWarp.fmSelf > 1e-4f || previewWarp.hasExternalFrom)) {
+                    for (int k = 4; k >= 1; --k) {
+                        eval3DSample(tablePos, 1.0f - static_cast<float>(k) * 0.01f, previewWarp, prev, extPrev, mipFreq);
+                    }
+                }
+                for (int i = 0; i < numPts; ++i) {
+                    float ph = static_cast<float>(i) / static_cast<float>(numPts - 1);
+                    float y = eval3DSample(tablePos, ph, previewWarp, prev, extPrev, mipFreq);
+                    outPts[i] = PointF{ox + ph * sliceWidth, oy - y * ampH};
+                }
+            };
+
+            const float clampedWtPos = std::clamp(wtPos, 0.0f, 1.0f);
+            const float sliceStepZ = (displaySlices > 1) ? (1.0f / static_cast<float>(displaySlices - 1)) : 1.0f;
+            bool activeDrawn = false;
+
+            auto drawActiveHighlightAt = [&](float zActive) {
+                std::vector<PointF> actPts(numPts);
+                buildSliceCurve(zActive, clampedWtPos, 0.012f, actPts);
+                float actOx = frontLeftX + zActive * depthSpanX;
+                float actOy = frontZeroY - zActive * depthSpanY;
+                float actFloorY = actOy + ampH + 1.0f;
+
+                c.fillSliceOcclusionSkirt(actPts.data(), numPts, actFloorY, 0xC41D232A);
+                c.fillWaveformToZero(actPts.data(), numPts, actOy, 0x76F5C428, 0x32D8A018);
+                c.drawLineAA(actOx, actOy, actOx + sliceWidth, actOy, 1.0f, 0x88F5C428);
+                c.drawLineAA(actPts[0].x, actOy, actPts[0].x, actPts[0].y, 2.0f, 0xFFFFD638);
+                c.drawLineAA(actPts[numPts - 1].x, actOy, actPts[numPts - 1].x, actPts[numPts - 1].y, 2.0f, 0xFFFFD638);
+                c.drawPolylineAA(actPts.data(), numPts, 2.25f, 0xFFFFDA42);
+            };
 
             for (int s = displaySlices - 1; s >= 0; --s) {
                 float z = (displaySlices > 1) ? (static_cast<float>(s) / static_cast<float>(displaySlices - 1)) : 0.0f;
-                float ox = baseLeftX + z * depthSpanX;
-                float oy = baseBottomY - z * depthSpanY;
 
-                float prev = 0.0f, extPrev = 0.0f;
-                warmUpFeedback(z, previewWarp, prev, extPrev);
-                for (int i = 0; i < numPts; ++i) {
-                    float ph = static_cast<float>(i) / static_cast<float>(numPts - 1);
-                    float y = evalSample(z, ph, previewWarp, prev, extPrev);
-                    slicePts[i] = PointF{ox + ph * sliceWidth, oy - y * ampH};
+                // Draw active slice strictly BEFORE slices that lie strictly IN FRONT of clampedWtPos!
+                if (!activeDrawn && clampedWtPos > z + 0.35f * sliceStepZ) {
+                    drawActiveHighlightAt(clampedWtPos);
+                    activeDrawn = true;
                 }
 
-                bool isActive = (s == activeSliceIdx);
-                c.fillSliceOcclusionSkirt(slicePts.data(), numPts, ampH + 8.0f, 0xDF212830);
+                buildSliceCurve(z, z, 0.024f, curSlicePts);
+                float sliceFloorY = (frontZeroY - z * depthSpanY) + ampH + 1.0f;
 
-                if (isActive) {
-                    c.fillWaveformToZero(slicePts.data(), numPts, oy, 0x42F29927, 0x0CF29927);
-                    c.drawPolylineAA(slicePts.data(), numPts, 1.9f, FLTheme::kFLAmber);
-                } else {
-                    Color ridgeCol = LerpColor(0xFF7CA482, 0xFF43594B, z * 0.8f);
-                    c.drawPolylineAA(slicePts.data(), numPts, 1.1f, ridgeCol);
+                if (hasPrevSlice) {
+                    c.fill3DRibbonBetweenSlices(prevSlicePts.data(), curSlicePts.data(), numPts,
+                                                0x3878B64C, 0x1E3D5C34);
                 }
+
+                // If this grid slice coincides with the active WT Pos, let the active golden highlight own this slice cleanly!
+                const bool coincidesWithActive = (std::fabs(clampedWtPos - z) <= 0.35f * sliceStepZ);
+                if (!coincidesWithActive) {
+                    c.fillSliceOcclusionSkirt(curSlicePts.data(), numPts, sliceFloorY, 0xBC1D232A);
+                    Color ridgeCol = LerpColor(0xFF78BE4C, 0xFF476F38, z * 0.80f);
+                    c.drawPolylineAA(curSlicePts.data(), numPts, 1.2f, ridgeCol);
+                } else if (!activeDrawn) {
+                    drawActiveHighlightAt(clampedWtPos);
+                    activeDrawn = true;
+                }
+
+                prevSlicePts = curSlicePts;
+                hasPrevSlice = true;
             }
+
+            if (!activeDrawn) {
+                drawActiveHighlightAt(clampedWtPos);
+            }
+
+            // 3. Front wireframe frame of the 3D Prism Stage + compact FL frame readout box at bottom-right
+            c.drawLineAA(frontLeftX, frontZeroY - ampH, frontLeftX + sliceWidth, frontZeroY - ampH, 1.0f, boxFrontCol);
+            c.drawLineAA(frontLeftX, frontZeroY + ampH, frontLeftX + sliceWidth, frontZeroY + ampH, 1.0f, boxFrontCol);
+            c.drawLineAA(frontLeftX, frontZeroY - ampH, frontLeftX, frontZeroY + ampH, 1.0f, boxFrontCol);
+            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY - ampH, frontLeftX + sliceWidth, frontZeroY + ampH, 1.0f, boxFrontCol);
+
+            int curFrameNum = 1 + static_cast<int>(std::round(clampedWtPos * static_cast<float>(std::max(0, totalFrames - 1))));
+            char fBoxTxt[16]{};
+            std::snprintf(fBoxTxt, sizeof(fBoxTxt), "%d", curFrameNum);
+            RectI frameBadge{inner.right() - 44, inner.bottom() - 24, 36, 18};
+            c.fillRect(frameBadge.x, frameBadge.y, frameBadge.w, frameBadge.h, 0xE6181D22);
+            c.strokeRect1px(frameBadge.x, frameBadge.y, frameBadge.w, frameBadge.h, 0xFF4B5661);
+            c.drawTextRole(static_cast<float>(frameBadge.right()) - 6.0f, static_cast<float>(frameBadge.y) + 1.5f,
+                           fBoxTxt, 12.0f, FLTheme::kTextBright, FontRole::UIBold, TextAlign::Right);
         }
     }
 
@@ -485,54 +585,71 @@ void DrawFLUnisonGraph(
     const RectI& bounds,
     const dsp::UnisonParams& up)
 {
-    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, FLTheme::kGraphBg);
+    // Deep FL charcoal-slate screen with subtle diagonal scan-hatch & ghosted sawtooth backdrop
+    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, 0xFF1F252B);
     c.strokeRect1px(bounds.x, bounds.y, bounds.w, bounds.h, FLTheme::kGrooveDark);
 
     RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
     c.pushClip(inner);
 
-    for (int gx = 1; gx < 8; ++gx) {
-        int px = inner.x + (inner.w * gx) / 8;
-        c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? FLTheme::kGraphAxis : FLTheme::kGraphGridMinor);
-    }
-    for (int gy = 1; gy < 4; ++gy) {
-        int py = inner.y + (inner.h * gy) / 4;
-        c.fillRect(inner.x, py, inner.w, 1, FLTheme::kGraphGridMinor);
+    // Subtle 45-degree diagonal pinstripe texture (nod to classic Serum/Ogun unison screen)
+    for (int py = inner.y; py < inner.bottom(); ++py) {
+        for (int px = inner.x; px < inner.right(); ++px) {
+            if (((px + py) % 6) == 0) {
+                c.blendPixel(px, py, 0x223A4652);
+            }
+        }
     }
 
-    int midX = inner.x + inner.w / 2;
-    int botY = inner.bottom() - 8;
-    c.fillRect(inner.x + 6, botY, inner.w - 12, 1, FLTheme::kGraphAxis);
+    // Subtle ghosted single-cycle sawtooth wave across the background
+    {
+        float xL = static_cast<float>(inner.x) + 4.0f;
+        float xM = static_cast<float>(inner.centerX());
+        float xR = static_cast<float>(inner.right()) - 4.0f;
+        float yTop = static_cast<float>(inner.y) + 12.0f;
+        float yMid = static_cast<float>(inner.centerY()) + 4.0f;
+        float yBot = static_cast<float>(inner.bottom()) - 12.0f;
+        c.drawLineAA(xL, yMid, xM, yTop, 1.0f, 0x386B9446);
+        c.drawLineAA(xM, yTop, xM, yBot, 1.0f, 0x386B9446);
+        c.drawLineAA(xM, yBot, xR, yMid, 1.0f, 0x386B9446);
+    }
+
+    const int midX = inner.x + inner.w / 2;
+    const int botY = inner.bottom() - 8;
+    c.fillRect(inner.x + 8, botY, inner.w - 16, 1, 0xFF333D47);
 
     const auto dist = dsp::ComputeUnisonDistribution(up, 2026u);
-    const float halfSpanX = static_cast<float>(inner.w) * 0.43f;
-    const float maxNeedleH = static_cast<float>(inner.h) - 28.0f;
+    const float maxHalfSpanX = static_cast<float>(inner.w) * 0.40f;
+    // Visual width fans smoothly with DETUNE knob (even at 0% detune keeps slight minimum separation so voices remain countable!)
+    const float detuneVisualFactor = 0.22f + 0.78f * std::pow(std::clamp(up.detune, 0.0f, 1.0f), 0.70f);
+    const float activeHalfSpanX = maxHalfSpanX * detuneVisualFactor;
+    const float maxBarH = static_cast<float>(inner.h) - 34.0f;
 
     for (int i = 0; i < dist.count; ++i) {
         const auto& vd = dist.voices[i];
-        float stackOff = 0.0f;
-        if (vd.stackLayer == 1) {
-            stackOff = (up.stack == dsp::UnisonStack::CenterSub12) ? -12.0f :
-                       (up.stack == dsp::UnisonStack::CenterSub24) ? -24.0f :
-                       (up.stack == dsp::UnisonStack::Fifth) ? 7.0f : 12.0f;
-        } else if (vd.stackLayer == 2) {
-            stackOff = (up.stack == dsp::UnisonStack::OctaveFifth) ? 7.0f : 24.0f;
+        // Pure shaped detune X coordinate — 100% evenly spaced in Linear mode, zero pan-clumping!
+        float posX = static_cast<float>(midX) + vd.detuneNormPos * activeHalfSpanX;
+        float barH = std::clamp(vd.rawGain, 0.04f, 1.0f) * maxBarH;
+        float topY = static_cast<float>(botY) - barH;
+
+        // Warm FL Gold-Yellow for center anchor voice(s), crisp FL Lime-Green for outer unison voices, FL Sky-Cyan for octave/fifth Stack layers!
+        Color barCol = 0xFF7AD82E;
+        if (vd.stackLayer > 0) {
+            barCol = (vd.stackLayer == 1) ? 0xFF5CC4FF : 0xFFF29927;
+        } else if (vd.isCenter) {
+            barCol = 0xFFF2DE38;
         }
-        float normDet = (up.rangeSemitones > 0) ? std::clamp((vd.pitchOffsetSemitones - stackOff) / 2.0f, -1.0f, 1.0f) : 0.0f;
-        float posX = static_cast<float>(midX) + (0.65f * normDet + 0.35f * vd.pan) * halfSpanX;
-        float topY = static_cast<float>(botY) - std::clamp(vd.rawGain, 0.08f, 1.0f) * maxNeedleH;
+        if (!up.enabled) {
+            barCol = 0xFF4F5963;
+        }
 
-        Color col = (vd.stackLayer == 0) ? FLTheme::kFLAmber :
-                    ((vd.stackLayer == 1) ? FLTheme::kFLSage : FLTheme::kFLCyan);
-
-        c.drawLineAA(posX, static_cast<float>(botY), posX, topY, 1.6f, col);
-        c.strokeCircle(posX, topY, 2.2f, 1.3f, col);
+        c.drawLineAA(posX, static_cast<float>(botY) - 1.0f, posX, topY, 2.0f, barCol);
     }
 
     char info[64]{};
     std::snprintf(info, sizeof(info), "%d %s  -  %s",
                   dist.count, dist.count == 1 ? "Voice" : "Voices", dsp::UnisonModeName(up.mode));
-    c.drawTextRole(static_cast<float>(inner.x) + 7.0f, static_cast<float>(inner.y) + 4.0f,
+    c.drawTextRole(static_cast<float>(inner.x) + 8.0f, static_cast<float>(inner.y) + 5.0f,
                    info, 11.5f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Left);
 
     c.resetClip();

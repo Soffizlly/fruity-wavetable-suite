@@ -14,7 +14,7 @@ constexpr uint32_t kUnisonStateVersion = 2u;
 
 const std::array<core::ParamSpec, kUnisonParam_Count> kUnisonSpecs = {{
     {"Unison Voices", "ORD",       1,      16,    1,     false, PT_Number},
-    {"Unison Detune", "DETUNE",    0,      10000, 2500,  false, PT_Percent},
+    {"Unison Detune", "DETUNE",    0,      10000, 3300,  false, PT_Percent}, // Default 33% (~76c total span at Range=2, exact Serum sweet spot!)
     {"Unison Blend",  "UNI BLEND", 0,      10000, 7500,  false, PT_Percent},
     {"Detune Range",  "RANGE",     0,      2,     2,     false, PT_Number},
     {"Stereo Width",  "WIDTH",     0,      10000, 10000, false, PT_Percent},

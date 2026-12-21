@@ -40,7 +40,7 @@ struct OscCoreParams {
     float coarseSemis = 0.0f;  // -64 .. +64
     float wtPos = 0.0f;        // 0 .. 1
     float phaseOffset = 0.0f;  // 0 .. 1 (0 .. 360 deg)
-    float randPhase = 0.0f;    // 0 .. 1 (default 0% = clean zero-crossing start like 3x Osc / Sytrus)
+    float randPhase = 1.0f;    // 0 .. 1 (default 100% = lush instant unison without phaser sweep; S-curve attack prevents click!)
     float pan = 0.0f;          // -1 .. +1
     float level = 0.80f;       // 0 .. 1
     VoiceModTarget modXTarget = VoiceModTarget::WavetablePos;

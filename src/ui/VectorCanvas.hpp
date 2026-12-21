@@ -54,7 +54,8 @@ public:
     void drawPolylineAA(const PointF* pts, int count, float thickness, Color color) noexcept;
 
     void fillWaveformToZero(const PointF* pts, int count, float zeroY, Color nearCurveColor, Color nearZeroColor) noexcept;
-    void fillSliceOcclusionSkirt(const PointF* pts, int count, float baselineOffsetY, Color fillColor) noexcept;
+    void fillSliceOcclusionSkirt(const PointF* pts, int count, float fixedFloorY, Color fillColor) noexcept;
+    void fill3DRibbonBetweenSlices(const PointF* backPts, const PointF* frontPts, int count, Color litColor, Color shadeColor) noexcept;
 
     // Typography supporting official FL Studio Cuprum.ttf + slanted Ogun/VFX headers + Segoe UI
     void drawText(float x, float y, const std::string& text, float fontSizePx,
