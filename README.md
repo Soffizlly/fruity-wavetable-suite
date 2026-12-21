@@ -1,4 +1,4 @@
-# Fruity Wavetable Suite
+﻿# Fruity Wavetable Suite
 
 Native **FL Studio** modular wavetable synthesis suite built exclusively on the **FL Studio C++ Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** for **Patcher** (zero VST/CLAP wrappers).
 
@@ -34,7 +34,7 @@ Native **FL Studio** modular wavetable synthesis suite built exclusively on the 
 Paste this single command into **Windows PowerShell** (make sure FL Studio is closed first):
 
 ```powershell
-irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
+irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/install.ps1 | iex
 ```
 
 It automatically detects your FL Studio installation (`FL Studio 2026` / `2025` / `2024` / `21`), downloads the latest prebuilt native x64 DLLs from GitHub Releases, requests UAC elevation, and installs all 3 modules into `Plugins\Fruity\`.
@@ -53,4 +53,4 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -RunTests
 ```
 
 ### Install to FL Studio 2026
-Double-click `Install_To_FL_Studio_2026.bat` (copies the 3 native `_x64.dll` plugins into `Plugins\Fruity\Generators\` and `Plugins\Fruity\Effects\`), then run **Options → Manage plugins → Find installed plugins** once in FL Studio.
+Double-click `Install_To_FL_Studio_2026.bat` (copies the 3 native `_x64.dll` plugins into `Plugins\Fruity\Generators\` and `Plugins\Fruity\Effects\`), then run **Options â†’ Manage plugins â†’ Find installed plugins** once in FL Studio.

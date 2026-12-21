@@ -1,0 +1,105 @@
+﻿# Fruity Wavetable Suite - One-Command Terminal Installer (Windows PowerShell 5.1 & PowerShell 7+)
+# Usage:
+#   irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
+
+function Invoke-FruityWavetableInstall {
+    $ErrorActionPreference = "Stop"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+    $TargetFL = $null
+    if ($env:FL_STUDIO_PATH -and (Test-Path $env:FL_STUDIO_PATH)) {
+        $TargetFL = $env:FL_STUDIO_PATH
+    } else {
+        $ilBase = "C:\Program Files\Image-Line"
+        if (Test-Path $ilBase) {
+            $candidates = Get-ChildItem -Path $ilBase -Directory -Filter "FL Studio*" | Sort-Object Name -Descending
+            foreach ($c in $candidates) {
+                if (Test-Path (Join-Path $c.FullName "Plugins\Fruity")) {
+                    $TargetFL = $c.FullName
+                    break
+                }
+            }
+        }
+    }
+
+    if (-not $TargetFL) {
+        throw "Could not automatically locate FL Studio under 'C:\Program Files\Image-Line'. Set `$env:FL_STUDIO_PATH first."
+    }
+
+    Write-Host ""
+    Write-Host "=== Fruity Wavetable Suite - One-Command Installer ===" -ForegroundColor Cyan
+    Write-Host "Detected FL Studio: $TargetFL" -ForegroundColor Gray
+
+    $StagingDir = Join-Path $env:TEMP ("FruityWavetableSuite_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+    New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
+
+    try {
+        $zipUrl  = "https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableSuite-Win64.zip"
+        $zipPath = Join-Path $StagingDir "FruityWavetableSuite-Win64.zip"
+        $extract = Join-Path $StagingDir "bin"
+
+        Write-Host "Downloading latest prebuilt native x64 binaries from GitHub Releases..." -ForegroundColor Yellow
+        Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+        Expand-Archive -Path $zipPath -DestinationPath $extract -Force
+
+        $copyScriptPath = Join-Path $StagingDir "install_elevated_copy.ps1"
+        $copyScriptLines = @(
+            '$ErrorActionPreference = "Stop"',
+            ('$TargetFL = "' + $TargetFL + '"'),
+            ('$ExtractDir = "' + $extract + '"'),
+            '$OldVimh = Join-Path $TargetFL "Plugins\Fruity\Effects\VIMH"',
+            'if (Test-Path $OldVimh) { Remove-Item -Recurse -Force $OldVimh -ErrorAction SilentlyContinue }',
+            '$Items = @(',
+            '  @{ Dll = "Fruity Wavetable_x64.dll"; Sub = "Plugins\Fruity\Generators\Fruity Wavetable"; Name = "Fruity Wavetable" },',
+            '  @{ Dll = "Fruity Wrap_x64.dll";      Sub = "Plugins\Fruity\Effects\Fruity Wrap";         Name = "Fruity Wrap" },',
+            '  @{ Dll = "Fruity Unison_x64.dll";    Sub = "Plugins\Fruity\Effects\Fruity Unison";       Name = "Fruity Unison" }',
+            ')',
+            'foreach ($it in $Items) {',
+            '  $src = Join-Path $ExtractDir $it.Dll',
+            '  $dst = Join-Path $TargetFL $it.Sub',
+            '  if (-not (Test-Path $src)) { throw "Missing DLL: $src" }',
+            '  New-Item -ItemType Directory -Force -Path $dst | Out-Null',
+            '  Copy-Item -Force -Path $src -Destination $dst',
+            '  Set-Content -Path (Join-Path $dst "Plugin.nfo") -Value ("ps_vendorname=Image-Line`r`nps_name=" + $it.Name) -Encoding ASCII',
+            '}'
+        )
+        Set-Content -Path $copyScriptPath -Value ($copyScriptLines -join "`r`n") -Encoding UTF8
+
+        $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+        $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+        if ($isAdmin) {
+            & $copyScriptPath
+        } else {
+            Write-Host "Requesting Administrator permission to copy DLLs into '$TargetFL'..." -ForegroundColor Yellow
+            $shellExe = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh.exe" } else { "powershell.exe" }
+            $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$copyScriptPath`""
+            $proc = Start-Process $shellExe -Verb RunAs -ArgumentList $argList -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+                throw "Elevated copy failed (exit code $($proc.ExitCode)). Close FL Studio first so DLLs are not locked."
+            }
+        }
+
+        # Clean up any oversized legacy PNG thumbnails in user's Plugin database
+        $PluginDb = Join-Path $env:USERPROFILE "Documents\Image-Line\FL Studio\Presets\Plugin database"
+        if (Test-Path $PluginDb) {
+            @(
+                "Generators\Fruity Wavetable.png",
+                "Effects\Fruity Wrap.png",
+                "Effects\Fruity Unison.png"
+            ) | ForEach-Object {
+                $p = Join-Path $PluginDb $_
+                if (Test-Path $p) { Remove-Item -Force $p -ErrorAction SilentlyContinue }
+            }
+        }
+
+        Write-Host ""
+        Write-Host "[OK] Fruity Wavetable, Fruity Wrap, and Fruity Unison installed into:" -ForegroundColor Green
+        Write-Host "     $TargetFL" -ForegroundColor Green
+        Write-Host "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once, then load them inside Patcher!" -ForegroundColor Cyan
+    } finally {
+        Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
+    }
+}
+
+Invoke-FruityWavetableInstall
