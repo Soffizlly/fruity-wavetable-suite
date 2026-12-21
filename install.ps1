@@ -1,4 +1,4 @@
-# Fruity Wavetable Suite - One-Command Terminal Installer (Windows PowerShell 5.1 & PowerShell 7+)
+# Fruity Wavetable & Dynamics Suite (v0.1.4 beta) - One-Command Terminal Installer
 # Usage:
 #   irm https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install.ps1 | iex
 
@@ -27,7 +27,7 @@ function Invoke-FruityWavetableInstall {
     }
 
     Write-Host ""
-    Write-Host "=== Fruity Wavetable Suite v0.1.3 beta - One-Command Installer ===" -ForegroundColor Cyan
+    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.4 beta - One-Command Installer ===" -ForegroundColor Cyan
     Write-Host "Detected FL Studio: $TargetFL" -ForegroundColor Gray
 
     $StagingDir = Join-Path $env:TEMP ("FruityWavetableSuite_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -38,7 +38,7 @@ function Invoke-FruityWavetableInstall {
         $zipPath = Join-Path $StagingDir "FruityWavetableSuite-Win64.zip"
         $extract = Join-Path $StagingDir "bin"
 
-        Write-Host "Downloading latest prebuilt native x64 binaries from GitHub Releases..." -ForegroundColor Yellow
+        Write-Host "Downloading v0.1.4 beta native x64 binaries (Wavetable, Wrap, Unison, Phat) from GitHub Releases..." -ForegroundColor Yellow
         Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
         Expand-Archive -Path $zipPath -DestinationPath $extract -Force
 
@@ -52,7 +52,8 @@ function Invoke-FruityWavetableInstall {
             '$Items = @(',
             '  @{ Dll = "Fruity Wavetable_x64.dll"; Sub = "Plugins\Fruity\Generators\Fruity Wavetable"; Name = "Fruity Wavetable" },',
             '  @{ Dll = "Fruity Wrap_x64.dll";      Sub = "Plugins\Fruity\Effects\Fruity Wrap";         Name = "Fruity Wrap" },',
-            '  @{ Dll = "Fruity Unison_x64.dll";    Sub = "Plugins\Fruity\Effects\Fruity Unison";       Name = "Fruity Unison" }',
+            '  @{ Dll = "Fruity Unison_x64.dll";    Sub = "Plugins\Fruity\Effects\Fruity Unison";       Name = "Fruity Unison" },',
+            '  @{ Dll = "Fruity Phat_x64.dll";      Sub = "Plugins\Fruity\Effects\Fruity Phat";         Name = "Fruity Phat" }',
             ')',
             'foreach ($it in $Items) {',
             '  $src = Join-Path $ExtractDir $it.Dll',
@@ -80,13 +81,13 @@ function Invoke-FruityWavetableInstall {
             }
         }
 
-        # Clean up any oversized legacy PNG thumbnails in user's Plugin database
         $PluginDb = Join-Path $env:USERPROFILE "Documents\Image-Line\FL Studio\Presets\Plugin database"
         if (Test-Path $PluginDb) {
             @(
                 "Generators\Fruity Wavetable.png",
                 "Effects\Fruity Wrap.png",
-                "Effects\Fruity Unison.png"
+                "Effects\Fruity Unison.png",
+                "Effects\Fruity Phat.png"
             ) | ForEach-Object {
                 $p = Join-Path $PluginDb $_
                 if (Test-Path $p) { Remove-Item -Force $p -ErrorAction SilentlyContinue }
@@ -94,9 +95,9 @@ function Invoke-FruityWavetableInstall {
         }
 
         Write-Host ""
-        Write-Host "[OK] Fruity Wavetable, Fruity Wrap, and Fruity Unison installed into:" -ForegroundColor Green
+        Write-Host "[OK] Installed v0.1.4 beta (Fruity Wavetable, Fruity Wrap, Fruity Unison, and Fruity Phat) into:" -ForegroundColor Green
         Write-Host "     $TargetFL" -ForegroundColor Green
-        Write-Host "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once, then load them inside Patcher!" -ForegroundColor Cyan
+        Write-Host "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once so Fruity Phat appears in both Mixer & Patcher!" -ForegroundColor Cyan
     } finally {
         Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
     }

@@ -19,6 +19,7 @@
 #include "../src/dsp/WarpFunctions.hpp"
 #include "../src/dsp/WavetableData.hpp"
 #include "../src/link/FruityLinkHub.hpp"
+#include "../src/plugins/fruity_phat/FruityPhatPlugin.hpp"
 #include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
 #include "../src/plugins/fruity_wavetable/FruityWavetablePlugin.hpp"
 #include "../src/plugins/fruity_wrap/FruityWrapPlugin.hpp"
@@ -44,6 +45,9 @@ public:
     std::string lastHint;
     int killedVoices = 0;
     int mixerTrackIndex = -1;
+    int lastReportedLatency = 0;
+    int registeredSideInput = 0;
+    const StereoFrame* mockSidechainBuffer = nullptr;
 
     explicit MockFruityHost(int trackIdx = -1) : mixerTrackIndex(trackIdx) {
         HostVersion = 24000000;
@@ -54,13 +58,30 @@ public:
         std::memset(Reserved, 0, sizeof(Reserved));
     }
 
-    intptr_t _stdcall Dispatcher(TPluginTag, intptr_t ID, intptr_t Index, intptr_t) override {
+    intptr_t _stdcall Dispatcher(TPluginTag, intptr_t ID, intptr_t Index, intptr_t Value) override {
         if (ID == FHD_GetPath) {
             static char sPath[] = "C:\\Program Files\\Image-Line\\FL Studio 2026\\";
             return reinterpret_cast<intptr_t>(sPath);
         }
         if (ID == FHD_GetContextInfo && Index == CI_TrackIndex) {
             return mixerTrackIndex;
+        }
+        if (ID == FHD_SetLatency) {
+            lastReportedLatency = static_cast<int>(Value);
+            return 0;
+        }
+        if (ID == FHD_GetNumInOut && Index == 0) {
+            return 2;
+        }
+        if (ID == FHD_GetInName && Index >= 1 && Value != 0) {
+            auto* nc = reinterpret_cast<PNameColor>(Value);
+            std::snprintf(nc->Name, sizeof(nc->Name), (Index == 1) ? "Kick SC" : "Synth Bus");
+            std::snprintf(nc->VisName, sizeof(nc->VisName), (Index == 1) ? "Kick SC" : "Synth Bus");
+            return 1;
+        }
+        if (ID == FHD_RegisterSideInput) {
+            registeredSideInput = (Value & RSIO_Register) ? static_cast<int>(Index) : 0;
+            return 1;
         }
         return 0;
     }
@@ -99,7 +120,16 @@ public:
     void _stdcall UnlockPlugin(TPluginTag) override {}
     void _stdcall LockMix_Shared_Old() override {}
     void _stdcall UnlockMix_Shared_Old() override {}
-    void _stdcall GetInBuffer(TPluginTag, intptr_t, PIOBuffer) override {}
+    void _stdcall GetInBuffer(TPluginTag, intptr_t Index, PIOBuffer IBuffer) override {
+        if (!IBuffer) return;
+        if (Index == 1 && mockSidechainBuffer != nullptr) {
+            IBuffer->Buffer = const_cast<StereoFrame*>(mockSidechainBuffer);
+            IBuffer->Flags = IO_Filled;
+        } else {
+            IBuffer->Buffer = nullptr;
+            IBuffer->Flags = 0;
+        }
+    }
     void _stdcall GetOutBuffer(TPluginTag, intptr_t, PIOBuffer) override {}
     TOutVoiceHandle _stdcall TriggerOutputVoice(TVoiceParams*, intptr_t, intptr_t) override { return 0; }
     void _stdcall OutputVoice_Release(TOutVoiceHandle) override {}
@@ -475,6 +505,195 @@ void renderNativeFLStudioScreenshots() {
     }
 }
 
+void testFruityPhatAbletonOttAndDualHost() {
+    std::cout << "[TEST 5] Verifying Fruity Phat 1:1 Ableton OTT DSP, Phase-Aligned LR4/LIN Crossovers, Mixer In-Place + Patcher Sidechain..." << std::endl;
+
+    // 1. Verify exact Ableton OTT static curve & +36.12 dB (64x) upward boost ceiling
+    {
+        const auto ott = fwt::dsp::PhatEngineParams::MakeAbletonOttDefault();
+        auto gbDeepFloor = fwt::dsp::EvaluateBandStaticCurve(-100.0f, ott.bands[2], ott);
+        CHECK(std::fabs(gbDeepFloor.belowDb - 36.1236f) < 0.02f,
+              "Ableton OTT Below processor must clamp upward boost to exact +36.12 dB (64x)");
+
+        // Above -35.5 dB on High band (1 : Inf brickwall): at +4.5 dB (+40 dB above -35.5), aboveDb must clamp -40.0 dB!
+        auto gbHighLoud = fwt::dsp::EvaluateBandStaticCurve(4.5f, ott.bands[2], ott);
+        CHECK(std::fabs(gbHighLoud.aboveDb - (-40.0f)) < 0.05f,
+              "Ableton OTT High band (1 : Inf) must apply exact brickwall -1.0 dB/dB downward limiting above -35.5 dB");
+    }
+
+    // 2. Verify LR4 0.000 dB flat allpass sum (at Amount=0%) AND bit-exact Linear-Phase FIR reconstruction (-120 dBFS null!)
+    {
+        fwt::dsp::PhatDynamicsEngine eng;
+        eng.setSampleRate(48000.0);
+        auto p = fwt::dsp::PhatEngineParams::MakeAbletonOttDefault();
+        p.amount = 0.0f; // Unity 1:1 across all bands -> tests pure 3-band crossover + LMH Mix phase coherence!
+        p.lmhMix = 0.5f; // Worst-case 50% parallel Dry/Wet mix -> would comb-filter if not phase-aligned!
+
+        const int N = 8192;
+        std::vector<StereoFrame> inSig(N), outSig(N);
+        constexpr double kTwoPi = 6.283185307179586;
+        // Exact integer-period bin frequencies over the 4096-sample measurement window [4096..8192)
+        const double binHz = 48000.0 / 4096.0;
+        for (int n = 0; n < N; ++n) {
+            double t = static_cast<double>(n) / 48000.0;
+            float s = static_cast<float>(0.18 * (std::sin(kTwoPi * (5.0 * binHz) * t) +     // 58.6 Hz (Low)
+                                                 std::sin(kTwoPi * (8.0 * binHz) * t) +     // 93.75 Hz (~88.3 Hz split!)
+                                                 std::sin(kTwoPi * (51.0 * binHz) * t) +    // 597.7 Hz (Mid)
+                                                 std::sin(kTwoPi * (213.0 * binHz) * t) +   // 2496.1 Hz (~2500 Hz split!)
+                                                 std::sin(kTwoPi * (768.0 * binHz) * t)));  // 9000.0 Hz (High)
+            inSig[n] = {s, -s * 0.8f};
+        }
+
+        eng.processBlock(reinterpret_cast<const float (*)[2]>(inSig.data()), nullptr,
+                         reinterpret_cast<float (*)[2]>(outSig.data()), N, p);
+
+        // Compare steady-state RMS over exact 4096-sample integer-period window [4096..8192): must match within 0.005 dB!
+        double inEnergy = 0.0, outEnergy = 0.0;
+        for (int n = 4096; n < N; ++n) {
+            inEnergy  += inSig[n].ch[0] * inSig[n].ch[0];
+            outEnergy += outSig[n].ch[0] * outSig[n].ch[0];
+        }
+        double errDb = std::fabs(10.0 * std::log10(outEnergy / std::max(1e-12, inEnergy)));
+        std::cout << "  -> Phase-Compensated LR4 + 50% LMH Mix Magnitude Error: " << errDb << " dB" << std::endl;
+        CHECK(errDb < 0.005, "Phase-compensated LR4 crossover + 50% parallel LMH Mix must reconstruct within 0.005 dB!");
+
+        // Linear-Phase FIR ("LIN") exact sample-delayed null test (latency = 128 samples)
+        p.linearPhase = true;
+        p.lmhMix = 1.0f;
+        eng.reset();
+        int lat = eng.configureAndGetLatency(p);
+        CHECK(lat == 128, "Linear-Phase FIR mode must report 128 samples latency");
+        eng.processBlock(reinterpret_cast<const float (*)[2]>(inSig.data()), nullptr,
+                         reinterpret_cast<float (*)[2]>(outSig.data()), N, p);
+
+        float maxNullErr = 0.0f;
+        for (int n = 512; n < N; ++n) {
+            maxNullErr = std::max(maxNullErr, std::fabs(outSig[n].ch[0] - inSig[n - lat].ch[0]));
+        }
+        std::cout << "  -> Linear-Phase FIR Bit-Exact Null Error: " << maxNullErr << std::endl;
+        CHECK(maxNullErr < 1e-5f, "Linear-Phase FIR 3-band sum must null against delayed input to < -100 dBFS!");
+    }
+
+    // 3. Verify Fruity Phat_x64.dll loading, Mixer In-Place rendering, Patcher 2-Input Sidechain & Auto-PDC!
+    {
+        wchar_t exePath[MAX_PATH * 2]{};
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH * 2);
+        std::filesystem::path buildDir = std::filesystem::path(exePath).parent_path();
+
+        HMODULE hPhatDll = LoadLibraryW((buildDir / L"Fruity Phat_x64.dll").c_str());
+        CHECK(hPhatDll != nullptr, "Fruity Phat_x64.dll must load cleanly");
+        if (hPhatDll) {
+            using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
+            auto cPhat = reinterpret_cast<CreateFn>(GetProcAddress(hPhatDll, "CreatePlugInstance"));
+            CHECK(cPhat != nullptr, "Fruity Phat_x64.dll must export CreatePlugInstance");
+
+            MockFruityHost hostPhat(5);
+            TFruityPlug* phat = cPhat(&hostPhat, 99);
+            phat->Dispatcher(FPD_SetSampleRate, 0, 48000);
+            phat->Dispatcher(FPD_PluginLoaded, 0, 0);
+
+            CHECK(phat->Dispatcher(FPD_PreferredNumIO, 0, 0) == 2 &&
+                  phat->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
+                  "Patcher must see 2 stereo inputs (Main + Sidechain) and 1 stereo output on Fruity Phat");
+
+            // Test quiet -42 dBFS signal: upward compression must boost its RMS significantly!
+            const int B = 2048;
+            std::vector<StereoFrame> quietInPlace(B);
+            for (int n = 0; n < B; ++n) {
+                float v = 0.008f * std::sin(6.2831853f * 440.0f * static_cast<float>(n) / 48000.0f);
+                quietInPlace[n] = {v, v};
+            }
+            float inRms = computeRMS(quietInPlace);
+            // Mixer IN-PLACE Eff_Render (SourceBuffer == DestBuffer!)
+            phat->Eff_Render(reinterpret_cast<PWAV32FS>(quietInPlace.data()),
+                             reinterpret_cast<PWAV32FS>(quietInPlace.data()), B);
+            float boostedRms = computeRMS(quietInPlace);
+            CHECK(boostedRms > inRms * 4.0f, "Fruity Phat in-place OTT must upward-compress quiet signals strongly");
+
+            // Enable Linear Phase -> must notify FL Studio Auto-PDC via FHD_SetLatency(128)!
+            phat->ProcessParam(fwt::plugins::kPhatParam_LinearPhase, 1, REC_UpdateValue);
+            CHECK(hostPhat.lastReportedLatency == 128, "Enabling LIN on Fruity Phat must report 128-sample PDC to FL Studio");
+            phat->ProcessParam(fwt::plugins::kPhatParam_LinearPhase, 0, REC_UpdateValue);
+            CHECK(hostPhat.lastReportedLatency == 0, "Disabling LIN on Fruity Phat must report 0-sample PDC to FL Studio");
+
+            phat->DestroyObject();
+            FreeLibrary(hPhatDll);
+        }
+    }
+
+    // 4. Test External Sidechain registration & render all 3 Maximus/OTT UI views (OTT BARS, MONITOR, BANDS)!
+    {
+        MockFruityHost hostSc(2);
+        fwt::plugins::FruityPhatPlugin phatUi(101, &hostSc);
+        phatUi.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        phatUi.setSidechainInputIndex(1);
+        phatUi.ProcessParam(fwt::plugins::kPhatParam_ExtSidechain, 1, REC_UpdateValue);
+        CHECK(hostSc.registeredSideInput == 1, "Fruity Phat must register Sidechain Input #1 via FHD_RegisterSideInput");
+
+        // Re-registration after FL Studio FPD_RoutingChanged (RCV_SideIOCleared)
+        hostSc.registeredSideInput = 0;
+        phatUi.Dispatcher(FPD_RoutingChanged, 0, RCV_SideIOCleared);
+        CHECK(hostSc.registeredSideInput == 1, "Fruity Phat must re-register Sidechain Input after RCV_SideIOCleared");
+        phatUi.ProcessParam(fwt::plugins::kPhatParam_ExtSidechain, 0, REC_UpdateValue);
+
+        // Drive rich dynamic synth + drum signal through phatUi so meters & full-width Monitor oscilloscope are vibrant!
+        std::vector<StereoFrame> burst(512);
+        for (int blk = 0; blk < 220; ++blk) {
+            float amp = (blk % 18 < 5) ? 0.65f : 0.012f; // Alternates loud transient hits & quiet upward-boosted tails!
+            for (int n = 0; n < 512; ++n) {
+                double t = static_cast<double>(blk * 512 + n) / 48000.0;
+                float s = amp * static_cast<float>(0.45 * std::sin(6.2831853 * 65.0 * t) +
+                                                   0.35 * std::sin(6.2831853 * 520.0 * t) +
+                                                   0.25 * std::sin(6.2831853 * 4800.0 * t));
+                burst[n] = {s, s * 0.9f};
+            }
+            phatUi.Eff_Render(reinterpret_cast<PWAV32FS>(burst.data()),
+                              reinterpret_cast<PWAV32FS>(burst.data()), 512);
+        }
+
+        wchar_t exePath[MAX_PATH * 2]{};
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH * 2);
+        std::filesystem::path outDir = std::filesystem::path(exePath).parent_path() / "screenshots";
+        std::filesystem::create_directories(outDir);
+
+        auto checkNoGreenCyan = [](const fwt::ui::VectorCanvas& canvas, const char* name) {
+            const uint32_t* px = canvas.pixels();
+            const int total = canvas.width() * canvas.height();
+            int bad = 0;
+            for (int i = 0; i < total; ++i) {
+                uint32_t c = px[i];
+                int r = static_cast<int>((c >> 16) & 0xFF);
+                int g = static_cast<int>((c >> 8) & 0xFF);
+                int b = static_cast<int>(c & 0xFF);
+                if ((g - r) > 20 || (b - r) > 28) ++bad;
+            }
+            CHECK(bad == 0, std::string(name) + " must have 100% cohesive FL Orange/Slate palette (0 green/cyan pixels)");
+        };
+
+        phatUi.setSelectedBand(1); // MID band focused on X/Y transfer graph
+        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::OttBars);
+        fwt::ui::VectorCanvas cOtt(phatUi.preferredWidth(), phatUi.preferredHeight());
+        phatUi.onRender(cOtt);
+        CHECK(cOtt.saveToBmp((outDir / "v2_fruity_phat_ottbars.bmp").string()), "Save Fruity Phat OTT BARS");
+        checkNoGreenCyan(cOtt, "Fruity Phat (OTT BARS)");
+
+        phatUi.setSelectedBand(3); // MASTER 3-band overlay on X/Y + MONITOR oscilloscope
+        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::Monitor);
+        fwt::ui::VectorCanvas cMon(phatUi.preferredWidth(), phatUi.preferredHeight());
+        phatUi.onRender(cMon);
+        CHECK(cMon.saveToBmp((outDir / "v2_fruity_phat_monitor.bmp").string()), "Save Fruity Phat MONITOR");
+        checkNoGreenCyan(cMon, "Fruity Phat (MONITOR)");
+
+        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::Bands);
+        fwt::ui::VectorCanvas cBands(phatUi.preferredWidth(), phatUi.preferredHeight());
+        phatUi.onRender(cBands);
+        CHECK(cBands.saveToBmp((outDir / "v2_fruity_phat_bands.bmp").string()), "Save Fruity Phat BANDS");
+        checkNoGreenCyan(cBands, "Fruity Phat (BANDS)");
+    }
+
+    std::cout << "  -> Fruity Phat 1:1 Ableton OTT DSP, Auto-PDC, Mixer/Patcher Sidechain & Maximus UI verified!" << std::endl;
+}
+
 } // namespace
 
 int main() {
@@ -482,6 +701,7 @@ int main() {
     testDropdownLinkingAndNeverFailFallback();
     testAll278WavetablesAndCrossDll();
     renderNativeFLStudioScreenshots();
+    testFruityPhatAbletonOttAndDualHost();
 
     if (gFailures == 0) {
         std::cout << "\n[ALL DROPDOWN LINKING & V2 TESTS PASSED 100%]" << std::endl;

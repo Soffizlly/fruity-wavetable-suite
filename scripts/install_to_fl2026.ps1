@@ -22,6 +22,11 @@ $Plugins = @(
         Dll  = Join-Path $BuildDir "Fruity Unison_x64.dll"
         Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison"
         Name = "Fruity Unison"
+    },
+    @{
+        Dll  = Join-Path $BuildDir "Fruity Phat_x64.dll"
+        Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Phat"
+        Name = "Fruity Phat"
     }
 )
 
@@ -79,7 +84,7 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode)"
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable, Fruity Wrap, and Fruity Unison into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable, Fruity Wrap, Fruity Unison, and Fruity Phat into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 
@@ -97,4 +102,4 @@ foreach ($p in $Plugins) {
     Write-Host "Installed DLL: $($p.Dest)" -ForegroundColor Green
 }
 
-Write-Host "`nDone! Add Fruity Wavetable, Fruity Wrap, and Fruity Unison directly inside Patcher." -ForegroundColor Cyan
+Write-Host "`nDone! Run 'Find installed plugins' once in FL Studio to load Fruity Phat in the Mixer & Patcher." -ForegroundColor Cyan

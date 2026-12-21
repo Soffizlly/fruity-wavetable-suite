@@ -3,6 +3,7 @@
 #include <string>
 
 #include "../dsp/OscillatorEngine.hpp"
+#include "../dsp/PhatDynamicsEngine.hpp"
 #include "../dsp/UnisonDistributor.hpp"
 #include "../dsp/WarpFunctions.hpp"
 #include "../dsp/WavetableData.hpp"
@@ -114,5 +115,66 @@ namespace fwt::ui::FLWidgets {
 
     // Clean passive FL Studio notice if opened directly outside Patcher
     void DrawFLPatcherOnlyNotice(VectorCanvas& c);
+
+    // --- Maximus & Fruity Limiter Style Widgets for Fruity Phat ---
+    enum class PhatDisplayMode : int {
+        OttBars = 0, // Simultaneous 3-band Below/Above interactive OTT matrix
+        Monitor = 1, // Maximus / Fruity Limiter scrolling envelope & gain-change oscilloscope
+        Bands   = 2  // Maximus 20 Hz - 20 kHz logarithmic 3-band crossover & RMS spectrum
+    };
+
+    // Concave dark-aluminum Maximus / Fruity Limiter hardware knob with radial pointer line & 270-deg arc
+    void DrawFLMaximusKnob(
+        VectorCanvas& c,
+        float cx, float cy, float radius,
+        float normalized01,
+        bool bipolar,
+        bool enabled,
+        bool hovered,
+        const std::string& label,
+        const std::string& hoverValueText = "",
+        Color arcColor = FLTheme::kFLAmber);
+
+    // Small recessed Maximus group badge placed between paired knobs (e.g. "[ GAIN ]", "[ FREQ ]", "[ ENV ]")
+    void DrawFLMaximusGroupBadge(
+        VectorCanvas& c,
+        const RectI& rect,
+        const std::string& title);
+
+    // Flat Maximus / Fruity Limiter toggle pill button (e.g. "SOFT KNEE", "RMS", "LIN", "EXT SC", "MONITOR")
+    void DrawFLTogglePill(
+        VectorCanvas& c,
+        const RectI& rect,
+        const std::string& text,
+        bool active,
+        bool hovered,
+        bool roundStyle = false);
+
+    // Maximus Left Vertical Band Selector Stack (LOW | MID | HIGH | MASTER) with left accent stripe
+    void DrawFLMaximusBandStack(
+        VectorCanvas& c,
+        const RectI& stackBounds,
+        int selectedBand, // 0=LOW, 1=MID, 2=HIGH, 3=MASTER
+        int hoveredBand,
+        const dsp::PhatEngineParams& params);
+
+    // Maximus Top-Left Square IN/OUT X/Y Compression & Upward-Boost Transfer Curve
+    void DrawFLPhatTransferGraph(
+        VectorCanvas& c,
+        const RectI& bounds,
+        const dsp::PhatEngineParams& params,
+        const dsp::PhatMeterSnapshot& meters,
+        int selectedBand); // 0=LOW, 1=MID, 2=HIGH, 3=MASTER
+
+    // Maximus Top-Right Multi-View Display (OTT BARS | MONITOR | BANDS)
+    void DrawFLPhatMainDisplay(
+        VectorCanvas& c,
+        const RectI& bounds,
+        PhatDisplayMode mode,
+        const dsp::PhatEngineParams& params,
+        const dsp::PhatMeterSnapshot& meters,
+        const dsp::PhatMonitorFrame* monitorFrames,
+        int monitorCount,
+        int selectedBand);
 
 } // namespace fwt::ui::FLWidgets
