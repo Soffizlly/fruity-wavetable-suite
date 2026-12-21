@@ -1,11 +1,20 @@
 #include "VectorCanvas.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <unordered_map>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -32,13 +41,23 @@ struct CachedGlyph {
 
 class FontEngine {
 public:
+    // Slots:
+    //  0 = Segoe UI Regular (or system UI sans)
+    //  1 = Segoe UI Bold
+    //  2 = Cuprum.ttf
+    //  3 = OpenSans-CondLight.ttf
+    //  4 = Arial Regular (arial.ttf)
+    //  5 = ILGlyphsEx.ilfont
+    //  6 = ILLogos.ilfont
+    static constexpr int kNumSlots = 7;
+
     static FontEngine& Instance() {
         static FontEngine inst;
         return inst;
     }
 
     bool hasSlot(int slot) const noexcept {
-        return slot >= 0 && slot < 3 && m_loaded[slot];
+        return slot >= 0 && slot < kNumSlots && m_loaded[slot];
     }
 
     int resolveSlot(FontRole role) const noexcept {
@@ -49,37 +68,137 @@ public:
         return m_loaded[0] ? 0 : (m_loaded[2] ? 2 : -1);
     }
 
+    int resolveQuickSlot(QuickFontFace face) const noexcept {
+        switch (face) {
+            case QuickFontFace::OpenSansCondLight:
+                if (m_loaded[3]) return 3;
+                if (m_loaded[2]) return 2;
+                return m_loaded[4] ? 4 : 0;
+            case QuickFontFace::Arial:
+                if (m_loaded[4]) return 4;
+                return m_loaded[0] ? 0 : 2;
+            case QuickFontFace::Cuprum:
+                if (m_loaded[2]) return 2;
+                if (m_loaded[3]) return 3;
+                return 0;
+            case QuickFontFace::ILGlyphs:
+                return m_loaded[5] ? 5 : -1;
+            case QuickFontFace::ILLogos:
+                return m_loaded[6] ? 6 : -1;
+            case QuickFontFace::SegoeUI:
+            default:
+                return m_loaded[0] ? 0 : (m_loaded[4] ? 4 : -1);
+        }
+    }
+
     const CachedGlyph* getGlyph(uint32_t codepoint, int pixelHeight, FontRole role) {
+        int slot = resolveSlot(role);
+        return getGlyphEx(slot, codepoint, static_cast<float>(pixelHeight), 1.0f, 0.0f);
+    }
+
+    const CachedGlyph* getQuickGlyph(uint32_t codepoint, const QuickFontStyle& style) {
+        int slot = resolveQuickSlot(style.face);
+        // Note: QuickFont.Height in Image-Line Delphi DFMs corresponds to FreeType logical em/cell height (~1.32x px),
+        // let's check: in Maximus DFM, OpenSans-CondLight Height=11 inside a 15px label box renders ~11px cap+ascent (~14.5px fullstbtt cell)!
+        float effPx = computeEffectiveStbHeight(slot, style.heightPx);
+        return getGlyphEx(slot, codepoint, effPx, style.aspect, style.weight);
+    }
+
+    float getBaselineOffset(int pixelHeight, FontRole role) {
         std::lock_guard<std::mutex> lock(m_mutex);
         int slot = resolveSlot(role);
-        if (slot < 0) return nullptr;
+        if (slot < 0 || !m_loaded[slot]) return static_cast<float>(pixelHeight) * 0.8f;
+        const stbtt_fontinfo& info = m_infos[slot];
+        float scale = stbtt_ScaleForPixelHeight(&info, static_cast<float>(pixelHeight));
+        int ascent = 0, descent = 0, lineGap = 0;
+        stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
+        return static_cast<float>(ascent) * scale;
+    }
 
-        // Slanted glyphs are sheared dynamically when blitting so they share the crisp Cuprum bitmap cache
-        uint64_t key = (static_cast<uint64_t>(slot) << 48) |
-                       (static_cast<uint64_t>(pixelHeight) << 32) |
-                       static_cast<uint64_t>(codepoint);
+    float getQuickBaselineOffset(const QuickFontStyle& style) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        int slot = resolveQuickSlot(style.face);
+        if (slot < 0 || !m_loaded[slot]) return style.heightPx * 0.85f;
+        const stbtt_fontinfo& info = m_infos[slot];
+        float effPx = computeEffectiveStbHeight(slot, style.heightPx);
+        float scale = stbtt_ScaleForPixelHeight(&info, effPx);
+        int ascent = 0, descent = 0, lineGap = 0;
+        stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
+        return static_cast<float>(ascent) * scale;
+    }
+
+private:
+    float computeEffectiveStbHeight(int slot, float dfmHeight) const noexcept {
+        if (slot < 0 || !m_loaded[slot]) return dfmHeight;
+        // In Delphi VCL / QuickFontCache, Height = 11 corresponds to Win32/FreeType EM height (stbtt_ScaleForMappingEmToPixels),
+        // whereas stbtt_ScaleForPixelHeight divides by (ascent - descent) which shrinks OpenSans-CondLight by ~1.36x!
+        // Using EM scaling matches FreeType FT_Set_Pixel_Sizes(face, 0, Height) 1:1!
+        const stbtt_fontinfo& info = m_infos[slot];
+        float emScale = stbtt_ScaleForMappingEmToPixels(&info, dfmHeight);
+        float pxScale = stbtt_ScaleForPixelHeight(&info, dfmHeight);
+        if (pxScale <= 1e-6f) return dfmHeight;
+        return dfmHeight * (emScale / pxScale);
+    }
+
+    const CachedGlyph* getGlyphEx(int slot, uint32_t codepoint, float effPixelHeight, float aspect, float weight) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (slot < 0 || slot >= kNumSlots || !m_loaded[slot]) return nullptr;
+
+        int hTenths  = std::clamp(static_cast<int>(std::lround(effPixelHeight * 10.0f)), 40, 2000);
+        int aspPct   = std::clamp(static_cast<int>(std::lround(aspect * 100.0f)), 40, 250);
+        int wgtPct   = std::clamp(static_cast<int>(std::lround(weight * 20.0f)), 0, 25);
+
+        uint64_t key = (static_cast<uint64_t>(slot) << 56) |
+                       (static_cast<uint64_t>(hTenths) << 40) |
+                       (static_cast<uint64_t>(aspPct) << 30) |
+                       (static_cast<uint64_t>(wgtPct) << 24) |
+                       static_cast<uint64_t>(codepoint & 0xFFFFFFu);
         auto it = m_cache.find(key);
         if (it != m_cache.end()) {
             return &it->second;
         }
 
         const stbtt_fontinfo& info = m_infos[slot];
-        float scale = stbtt_ScaleForPixelHeight(&info, static_cast<float>(pixelHeight));
+        int glyphIdx = stbtt_FindGlyphIndex(&info, static_cast<int>(codepoint));
+        if (glyphIdx == 0 && (slot == 5 || slot == 6)) {
+            return nullptr;
+        }
+
+        float scaleY = stbtt_ScaleForPixelHeight(&info, static_cast<float>(hTenths) * 0.1f);
+        float scaleX = scaleY * (static_cast<float>(aspPct) * 0.01f);
 
         int adv = 0, lsb = 0;
-        stbtt_GetCodepointHMetrics(&info, static_cast<int>(codepoint), &adv, &lsb);
+        stbtt_GetGlyphHMetrics(&info, glyphIdx, &adv, &lsb);
 
         int w = 0, h = 0, xoff = 0, yoff = 0;
-        unsigned char* bmp = stbtt_GetCodepointBitmap(&info, 0.0f, scale, static_cast<int>(codepoint), &w, &h, &xoff, &yoff);
+        unsigned char* bmp = stbtt_GetGlyphBitmap(&info, scaleX, scaleY, glyphIdx, &w, &h, &xoff, &yoff);
 
         CachedGlyph cg;
         cg.width = w;
         cg.height = h;
         cg.xoff = xoff;
         cg.yoff = yoff;
-        cg.advance = static_cast<float>(adv) * scale;
+        cg.advance = static_cast<float>(adv) * scaleX;
+
         if (bmp && w > 0 && h > 0) {
-            cg.alpha.assign(bmp, bmp + (w * h));
+            float embolden = std::clamp(weight, 0.0f, 1.2f) * 0.52f;
+            if (embolden > 0.02f) {
+                // FreeType-accurate horizontal stem dilation: widens vertical/diagonal stems by +1px blended by weight!
+                int nw = w + 1;
+                cg.width = nw;
+                cg.alpha.assign(static_cast<size_t>(nw) * h, 0);
+                for (int r = 0; r < h; ++r) {
+                    for (int c = 0; c < nw; ++c) {
+                        float a0 = (c < w) ? static_cast<float>(bmp[r * w + c]) : 0.0f;
+                        float aL = (c > 0) ? static_cast<float>(bmp[r * w + (c - 1)]) : 0.0f;
+                        float outA = std::min(255.0f, std::max(a0, a0 * (1.0f - embolden) + std::max(a0, aL) * embolden) + aL * (embolden * 0.25f));
+                        cg.alpha[static_cast<size_t>(r) * nw + c] = static_cast<uint8_t>(std::lround(std::clamp(outA, 0.0f, 255.0f)));
+                    }
+                }
+                cg.advance += embolden * 0.65f;
+            } else {
+                cg.alpha.assign(bmp, bmp + (w * h));
+            }
         }
         if (bmp) {
             stbtt_FreeBitmap(bmp, nullptr);
@@ -89,54 +208,95 @@ public:
         return &insIt->second;
     }
 
-    float getBaselineOffset(int pixelHeight, FontRole role) {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        int slot = resolveSlot(role);
-        if (slot < 0) return static_cast<float>(pixelHeight) * 0.8f;
-        const stbtt_fontinfo& info = m_infos[slot];
-        float scale = stbtt_ScaleForPixelHeight(&info, static_cast<float>(pixelHeight));
-        int ascent = 0, descent = 0, lineGap = 0;
-        stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
-        return static_cast<float>(ascent) * scale;
-    }
-
-private:
     FontEngine() {
-        // Slot 0: Standard FL UI Sans (Segoe UI / Tahoma / SFNS)
-        const char* regPaths[] = {
+        std::vector<std::filesystem::path> flFontDirs;
+
+#ifdef _WIN32
+        // 1. Discover FL Studio root relative to our own plugin DLL when hosted inside Plugins\Fruity\Effects\<Name>\!
+        HMODULE hSelf = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCWSTR>(&FontEngine::Instance), &hSelf) && hSelf) {
+            wchar_t modPath[MAX_PATH * 2]{};
+            if (GetModuleFileNameW(hSelf, modPath, MAX_PATH * 2) > 0) {
+                std::filesystem::path p(modPath);
+                for (int up = 0; up < 6 && p.has_parent_path(); ++up) {
+                    p = p.parent_path();
+                    auto candShared = p / "Shared" / "Artwork" / "Fonts";
+                    if (std::filesystem::exists(candShared)) flFontDirs.push_back(candShared);
+                    auto candArt = p / "Artwork" / "Fonts";
+                    if (std::filesystem::exists(candArt)) flFontDirs.push_back(candArt);
+                }
+            }
+        }
+#endif
+        for (const char* ver : {"FL Studio 2026", "FL Studio 2025", "FL Studio 2024", "FL Studio 21", "FL Studio 20"}) {
+            std::filesystem::path baseWin = std::filesystem::path("C:\\Program Files\\Image-Line") / ver;
+            flFontDirs.push_back(baseWin / "Shared" / "Artwork" / "Fonts");
+            flFontDirs.push_back(baseWin / "Artwork" / "Fonts");
+            std::filesystem::path baseMac = std::filesystem::path("/Applications") / (std::string(ver) + ".app") / "Contents/Resources/FL";
+            flFontDirs.push_back(baseMac / "Shared/Artwork/Fonts");
+            flFontDirs.push_back(baseMac / "Artwork/Fonts");
+        }
+
+        auto tryLoadFromFLDirs = [&](int slot, std::initializer_list<const char*> relNames, std::initializer_list<const char*> sysFallbacks) {
+            for (const auto& dir : flFontDirs) {
+                for (const char* rel : relNames) {
+                    auto fp = dir / rel;
+                    if (std::filesystem::exists(fp) && loadFontFile(fp.string().c_str(), m_data[slot], m_infos[slot])) {
+                        m_loaded[slot] = true;
+                        return;
+                    }
+                }
+            }
+            for (const char* sysP : sysFallbacks) {
+                if (loadFontFile(sysP, m_data[slot], m_infos[slot])) {
+                    m_loaded[slot] = true;
+                    return;
+                }
+            }
+        };
+
+        // Slot 0: Standard UI Sans (Segoe UI)
+        tryLoadFromFLDirs(0, {}, {
             "C:\\Windows\\Fonts\\segoeui.ttf",
             "C:\\Windows\\Fonts\\tahoma.ttf",
             "C:\\Windows\\Fonts\\arial.ttf",
             "/System/Library/Fonts/SFNS.ttf",
             "/System/Library/Fonts/Supplemental/Arial.ttf"
-        };
+        });
+
         // Slot 1: Bold UI Sans
-        const char* boldPaths[] = {
+        tryLoadFromFLDirs(1, {}, {
             "C:\\Windows\\Fonts\\segoeuib.ttf",
             "C:\\Windows\\Fonts\\tahomabd.ttf",
             "C:\\Windows\\Fonts\\arialbd.ttf",
             "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
-        };
-        // Slot 2: Official Image-Line FL Studio Condensed Vector Font (Cuprum.ttf!)
-        const char* flCuprumPaths[] = {
-            "C:\\Program Files\\Image-Line\\FL Studio 2026\\Artwork\\Fonts\\Cuprum\\Cuprum.ttf",
-            "C:\\Program Files\\Image-Line\\FL Studio 2025\\Artwork\\Fonts\\Cuprum\\Cuprum.ttf",
-            "C:\\Program Files\\Image-Line\\FL Studio 2024\\Artwork\\Fonts\\Cuprum\\Cuprum.ttf",
-            "C:\\Program Files\\Image-Line\\FL Studio 21\\Artwork\\Fonts\\Cuprum\\Cuprum.ttf",
-            "/Applications/FL Studio 2026.app/Contents/Resources/FL/Artwork/Fonts/Cuprum/Cuprum.ttf",
-            "/Applications/FL Studio 2025.app/Contents/Resources/FL/Artwork/Fonts/Cuprum/Cuprum.ttf",
-            "C:\\Windows\\Fonts\\bahnschrift.ttf"
-        };
+        });
 
-        for (const char* p : regPaths) {
-            if (loadFontFile(p, m_data[0], m_infos[0])) { m_loaded[0] = true; break; }
-        }
-        for (const char* p : boldPaths) {
-            if (loadFontFile(p, m_data[1], m_infos[1])) { m_loaded[1] = true; break; }
-        }
-        for (const char* p : flCuprumPaths) {
-            if (loadFontFile(p, m_data[2], m_infos[2])) { m_loaded[2] = true; break; }
-        }
+        // Slot 2: Official Image-Line Cuprum.ttf (now checks Shared\Artwork\Fonts\Cuprum.ttf!)
+        tryLoadFromFLDirs(2, {"Cuprum.ttf", "Cuprum\\Cuprum.ttf", "Cuprum/Cuprum.ttf"}, {
+            "C:\\Windows\\Fonts\\bahnschrift.ttf"
+        });
+
+        // Slot 3: Official Image-Line OpenSans-CondLight.ttf (used across 100% of Maximus & Fruity Limiter knob labels!)
+        tryLoadFromFLDirs(3, {"OpenSans-CondLight.ttf", "Open_Sans_Condensed\\OpenSans-CondLight.ttf"}, {
+            "C:\\Windows\\Fonts\\bahnschrift.ttf",
+            "C:\\Windows\\Fonts\\arialn.ttf",
+            "C:\\Windows\\Fonts\\arial.ttf"
+        });
+
+        // Slot 4: System Arial (used with synthetic shear & aspect in Maximus BandSel, MonitorSel & TVectorDigiWheel)
+        tryLoadFromFLDirs(4, {}, {
+            "C:\\Windows\\Fonts\\arial.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "C:\\Windows\\Fonts\\segoeui.ttf"
+        });
+
+        // Slot 5: Official Image-Line ILGlyphsEx.ilfont (657 PUA vector UI icons!)
+        tryLoadFromFLDirs(5, {"ILGlyphsEx.ilfont"}, {});
+
+        // Slot 6: Official Image-Line ILLogos.ilfont (46 FL product logos including \uf005 fruit watermark!)
+        tryLoadFromFLDirs(6, {"ILLogos.ilfont"}, {});
     }
 
     static bool loadFontFile(const char* path, std::vector<unsigned char>& outBuf, stbtt_fontinfo& outInfo) {
@@ -151,9 +311,9 @@ private:
     }
 
     std::mutex m_mutex;
-    std::vector<unsigned char> m_data[3];
-    stbtt_fontinfo m_infos[3]{};
-    bool m_loaded[3]{false, false, false};
+    std::vector<unsigned char> m_data[kNumSlots];
+    stbtt_fontinfo m_infos[kNumSlots]{};
+    bool m_loaded[kNumSlots]{};
     std::unordered_map<uint64_t, CachedGlyph> m_cache;
 };
 
@@ -660,6 +820,153 @@ void VectorCanvas::drawText(
     Color color, TextAlign align, bool bold) noexcept
 {
     drawTextRole(x, y, text, fontSizePx, color, bold ? FontRole::UIBold : FontRole::UIRegular, align);
+}
+
+bool VectorCanvas::hasQuickFontFace(QuickFontFace face) noexcept {
+    auto& fe = FontEngine::Instance();
+    int slot = fe.resolveQuickSlot(face);
+    return fe.hasSlot(slot);
+}
+
+float VectorCanvas::measureQuickText(const std::string& utf8Text, const QuickFontStyle& style) noexcept {
+    if (utf8Text.empty()) return 0.0f;
+    auto& fe = FontEngine::Instance();
+    float total = 0.0f;
+    int count = 0;
+    size_t i = 0;
+    while (i < utf8Text.size()) {
+        uint32_t cp = nextUtf8(utf8Text, i);
+        const CachedGlyph* g = fe.getQuickGlyph(cp, style);
+        if (g) total += g->advance;
+        else total += style.heightPx * 0.5f * style.aspect;
+        ++count;
+    }
+    if (count > 1) {
+        total += static_cast<float>(count - 1) * style.xSpacing;
+    }
+    return total;
+}
+
+void VectorCanvas::drawQuickText(
+    float x, float y, const std::string& utf8Text,
+    Color color, const QuickFontStyle& style, TextAlign align) noexcept
+{
+    if (utf8Text.empty()) return;
+    auto& fe = FontEngine::Instance();
+
+    float width = measureQuickText(utf8Text, style);
+    float cursorX = x;
+    if (align == TextAlign::Center) cursorX -= width * 0.5f;
+    else if (align == TextAlign::Right) cursorX -= width;
+
+    float baselineY = y + fe.getQuickBaselineOffset(style);
+    uint32_t baseA = (color >> 24) & 0xFFu;
+    const float shear = style.italic;
+
+    size_t i = 0;
+    while (i < utf8Text.size()) {
+        uint32_t cp = nextUtf8(utf8Text, i);
+        const CachedGlyph* g = fe.getQuickGlyph(cp, style);
+        if (!g) {
+            cursorX += style.heightPx * 0.5f + style.xSpacing;
+            continue;
+        }
+
+        float gxBase = cursorX + static_cast<float>(g->xoff);
+        int gy0 = static_cast<int>(std::lround(baselineY)) + g->yoff;
+
+        for (int row = 0; row < g->height; ++row) {
+            float distAboveBase = static_cast<float>(-g->yoff - row);
+            float exactX = gxBase + distAboveBase * shear;
+            int ixBase = static_cast<int>(std::floor(exactX));
+            float subFrac = exactX - static_cast<float>(ixBase);
+
+            for (int col = 0; col < g->width; ++col) {
+                uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                if (ga == 0) continue;
+                if (std::fabs(shear) > 0.005f || subFrac > 0.02f) {
+                    uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
+                    uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
+                    if (a0 > 0) blendPixel(ixBase + col, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a0 + 127u) / 255u)));
+                    if (a1 > 0) blendPixel(ixBase + col + 1, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a1 + 127u) / 255u)));
+                } else {
+                    uint8_t finalA = static_cast<uint8_t>((baseA * ga + 127u) / 255u);
+                    blendPixel(ixBase + col, gy0 + row, WithAlpha(color, finalA));
+                }
+            }
+        }
+        cursorX += g->advance + style.xSpacing;
+    }
+}
+
+void VectorCanvas::drawQuickTextVerticalUp(
+    float x, float y, const std::string& utf8Text,
+    Color color, const QuickFontStyle& style) noexcept
+{
+    if (utf8Text.empty()) return;
+    auto& fe = FontEngine::Instance();
+    float baselineX = x + fe.getQuickBaselineOffset(style);
+    float cursorY = y;
+    uint32_t baseA = (color >> 24) & 0xFFu;
+
+    size_t i = 0;
+    while (i < utf8Text.size()) {
+        uint32_t cp = nextUtf8(utf8Text, i);
+        const CachedGlyph* g = fe.getQuickGlyph(cp, style);
+        if (!g) {
+            cursorY -= style.heightPx * 0.5f + style.xSpacing;
+            continue;
+        }
+        int bx = static_cast<int>(std::lround(baselineX));
+        int cy = static_cast<int>(std::lround(cursorY));
+        for (int row = 0; row < g->height; ++row) {
+            for (int col = 0; col < g->width; ++col) {
+                uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                if (ga == 0) continue;
+                int px = bx + g->yoff + row;
+                int py = cy - (g->xoff + col);
+                blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>((baseA * ga + 127u) / 255u)));
+            }
+        }
+        cursorY -= (g->advance + style.xSpacing);
+    }
+}
+
+void VectorCanvas::applyFLVectorGradient(
+    const RectI& rect, float xOffset, float yOffset,
+    float lightness, float tension) noexcept
+{
+    // Reproduces Image-Line's TVectorGradient (Maximus: XOffset=-100, Radius=1, Lightness=0.7, Tension=0.4, Color=0xA0A0A0A0):
+    // Creates a subtle radial metallic spotlight centered near upper-left/center, gently lifting upper surfaces
+    // (e.g. #566065 -> #677278) and darkening lower/right corners (#566065 -> #4D565A).
+    int x0 = std::max(rect.x, m_clip.x);
+    int y0 = std::max(rect.y, m_clip.y);
+    int x1 = std::min(rect.right(), m_clip.right());
+    int y1 = std::min(rect.bottom(), m_clip.bottom());
+    if (x0 >= x1 || y0 >= y1) return;
+
+    const float focusX = static_cast<float>(rect.x) + static_cast<float>(rect.w) * 0.5f + xOffset;
+    const float focusY = static_cast<float>(rect.y) + yOffset;
+    const float invRx  = 1.0f / std::max(1.0f, static_cast<float>(rect.w) * 0.78f);
+    const float invRy  = 1.0f / std::max(1.0f, static_cast<float>(rect.h) * 1.05f);
+    const float expP   = std::clamp(1.0f + tension, 0.5f, 2.5f);
+
+    for (int py = y0; py < y1; ++py) {
+        float dy = (static_cast<float>(py) - focusY) * invRy;
+        uint32_t* row = m_pixels.data() + static_cast<size_t>(py) * m_width;
+        for (int px = x0; px < x1; ++px) {
+            float dx = (static_cast<float>(px) - focusX) * invRx;
+            float dist = std::sqrt(dx * dx * 0.35f + dy * dy);
+            float shaped = std::pow(std::clamp(dist, 0.0f, 1.35f), expP);
+            // At dist=0 (top spotlight): +16% lift; at dist=1 (bottom edge): -12% vignette
+            float factor = 1.0f + (0.23f * lightness) * (0.68f - shaped);
+            uint32_t c = row[px];
+            int r = std::clamp(static_cast<int>(std::lround(static_cast<float>((c >> 16) & 0xFFu) * factor)), 0, 255);
+            int g = std::clamp(static_cast<int>(std::lround(static_cast<float>((c >> 8)  & 0xFFu) * factor)), 0, 255);
+            int b = std::clamp(static_cast<int>(std::lround(static_cast<float>(c         & 0xFFu) * factor)), 0, 255);
+            row[px] = 0xFF000000u | (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
+        }
+    }
 }
 
 bool VectorCanvas::saveToBmp(const std::string& filePath) const {

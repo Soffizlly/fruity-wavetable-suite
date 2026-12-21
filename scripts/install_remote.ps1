@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.4 beta) - One-Command Terminal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.5 beta) - One-Command Terminal Installer
 # Usage:
 #   irm https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install.ps1 | iex
 
@@ -27,7 +27,7 @@ function Invoke-FruityWavetableInstall {
     }
 
     Write-Host ""
-    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.4 beta - One-Command Installer ===" -ForegroundColor Cyan
+    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.5 beta - One-Command Installer ===" -ForegroundColor Cyan
     Write-Host "Detected FL Studio: $TargetFL" -ForegroundColor Gray
 
     $StagingDir = Join-Path $env:TEMP ("FruityWavetableSuite_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -38,7 +38,7 @@ function Invoke-FruityWavetableInstall {
         $zipPath = Join-Path $StagingDir "FruityWavetableSuite-Win64.zip"
         $extract = Join-Path $StagingDir "bin"
 
-        Write-Host "Downloading v0.1.4 beta native x64 binaries (Wavetable, Wrap, Unison, Phat) from GitHub Releases..." -ForegroundColor Yellow
+        Write-Host "Downloading v0.1.5 beta native x64 binaries (Wavetable, Wrap, Unison, Phat) from GitHub Releases..." -ForegroundColor Yellow
         Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
         Expand-Archive -Path $zipPath -DestinationPath $extract -Force
 
@@ -95,7 +95,7 @@ function Invoke-FruityWavetableInstall {
         }
 
         Write-Host ""
-        Write-Host "[OK] Installed v0.1.4 beta (Fruity Wavetable, Fruity Wrap, Fruity Unison, and Fruity Phat) into:" -ForegroundColor Green
+        Write-Host "[OK] Installed v0.1.5 beta (Fruity Wavetable, Fruity Wrap, Fruity Unison, and Fruity Phat) into:" -ForegroundColor Green
         Write-Host "     $TargetFL" -ForegroundColor Green
         Write-Host "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once so Fruity Phat appears in both Mixer & Patcher!" -ForegroundColor Cyan
     } finally {

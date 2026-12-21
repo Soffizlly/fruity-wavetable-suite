@@ -656,39 +656,62 @@ void testFruityPhatAbletonOttAndDualHost() {
         std::filesystem::path outDir = std::filesystem::path(exePath).parent_path() / "screenshots";
         std::filesystem::create_directories(outDir);
 
-        auto checkNoGreenCyan = [](const fwt::ui::VectorCanvas& canvas, const char* name) {
-            const uint32_t* px = canvas.pixels();
-            const int total = canvas.width() * canvas.height();
-            int bad = 0;
-            for (int i = 0; i < total; ++i) {
-                uint32_t c = px[i];
-                int r = static_cast<int>((c >> 16) & 0xFF);
-                int g = static_cast<int>((c >> 8) & 0xFF);
-                int b = static_cast<int>(c & 0xFF);
-                if ((g - r) > 20 || (b - r) > 28) ++bad;
-            }
-            CHECK(bad == 0, std::string(name) + " must have 100% cohesive FL Orange/Slate palette (0 green/cyan pixels)");
-        };
+        // Verify 1:1 Maximus Log9 transfer curve math, FL Shared fonts, TVectorGradient & A/B Spare State!
+        CHECK(std::fabs(fwt::ui::FLWidgets::MaximusDbToNorm(0.0f) - 0.5f) < 1e-4f,
+              "Maximus log9(1+2A) law must place 0 dB at exact geometric center u = 0.5000");
+        CHECK(std::fabs(fwt::ui::FLWidgets::MaximusDbToNorm(12.0412f) - 1.0f) < 1e-3f,
+              "Maximus log9(1+2A) law must place +12.04 dB (A=4) at exact top-right u = 1.0000");
+        CHECK(std::fabs(fwt::ui::FLWidgets::MaximusNormToDb(fwt::ui::FLWidgets::MaximusDbToNorm(-12.0f)) - (-12.0f)) < 1e-3f,
+              "Maximus Norm <-> dB transform must round-trip cleanly");
 
-        phatUi.setSelectedBand(1); // MID band focused on X/Y transfer graph
-        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::OttBars);
-        fwt::ui::VectorCanvas cOtt(phatUi.preferredWidth(), phatUi.preferredHeight());
-        phatUi.onRender(cOtt);
-        CHECK(cOtt.saveToBmp((outDir / "v2_fruity_phat_ottbars.bmp").string()), "Save Fruity Phat OTT BARS");
-        checkNoGreenCyan(cOtt, "Fruity Phat (OTT BARS)");
+        if (std::filesystem::exists("C:\\Program Files\\Image-Line\\FL Studio 2026\\Shared\\Artwork\\Fonts")) {
+            CHECK(fwt::ui::VectorCanvas::hasQuickFontFace(fwt::ui::QuickFontFace::OpenSansCondLight),
+                  "Must load authentic FL Studio OpenSans-CondLight.ttf");
+            CHECK(fwt::ui::VectorCanvas::hasQuickFontFace(fwt::ui::QuickFontFace::ILGlyphs),
+                  "Must load authentic FL Studio ILGlyphsEx.ilfont");
+            CHECK(fwt::ui::VectorCanvas::hasQuickFontFace(fwt::ui::QuickFontFace::ILLogos),
+                  "Must load authentic FL Studio ILLogos.ilfont");
+        }
 
-        phatUi.setSelectedBand(3); // MASTER 3-band overlay on X/Y + MONITOR oscilloscope
+        // Verify Maximus A/B Spare State store & flip
+        phatUi.ProcessParam(fwt::plugins::kPhatParam_Amount, 10000, REC_UpdateValue);
+        phatUi.storeSpareState();
+        phatUi.ProcessParam(fwt::plugins::kPhatParam_Amount, 4500, REC_UpdateValue);
+        phatUi.flipSpareState();
+        CHECK(phatUi.ProcessParam(fwt::plugins::kPhatParam_Amount, 0, REC_GetValue) == 10000,
+              "A/B Flip must restore stored Spare State (100% Amount)");
+        phatUi.flipSpareState();
+        CHECK(phatUi.ProcessParam(fwt::plugins::kPhatParam_Amount, 0, REC_GetValue) == 4500,
+              "Second A/B Flip must return to tweaked state (45% Amount)");
+        phatUi.ProcessParam(fwt::plugins::kPhatParam_Amount, 10000, REC_UpdateValue);
+
+        CHECK(phatUi.preferredWidth() == 626 && phatUi.preferredHeight() == 385,
+              "Fruity Phat v0.1.5 must match exact 626x385 Maximus ClientWidth x ClientHeight");
+
+        phatUi.setSelectedBand(3); // MASTER selected (exact Maximus default!)
         phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::Monitor);
         fwt::ui::VectorCanvas cMon(phatUi.preferredWidth(), phatUi.preferredHeight());
         phatUi.onRender(cMon);
         CHECK(cMon.saveToBmp((outDir / "v2_fruity_phat_monitor.bmp").string()), "Save Fruity Phat MONITOR");
-        checkNoGreenCyan(cMon, "Fruity Phat (MONITOR)");
+
+        // Verify TVectorGradient radial lighting falloff on deck (top pixel brighter than bottom pixel!)
+        auto lumAt = [&](int px, int py) {
+            uint32_t c = cMon.pixels()[py * cMon.width() + px];
+            return static_cast<int>((c >> 16) & 0xFF) + static_cast<int>((c >> 8) & 0xFF) + static_cast<int>(c & 0xFF);
+        };
+        CHECK(lumAt(130, 214) > lumAt(130, 376) + 18,
+              "TVectorGradient radial spotlight must shade upper Maximus deck brighter than lower edge");
 
         phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::Bands);
         fwt::ui::VectorCanvas cBands(phatUi.preferredWidth(), phatUi.preferredHeight());
         phatUi.onRender(cBands);
         CHECK(cBands.saveToBmp((outDir / "v2_fruity_phat_bands.bmp").string()), "Save Fruity Phat BANDS");
-        checkNoGreenCyan(cBands, "Fruity Phat (BANDS)");
+
+        phatUi.setSelectedBand(1); // MID band focused on OTT BARS view
+        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::OttBars);
+        fwt::ui::VectorCanvas cOtt(phatUi.preferredWidth(), phatUi.preferredHeight());
+        phatUi.onRender(cOtt);
+        CHECK(cOtt.saveToBmp((outDir / "v2_fruity_phat_ottbars.bmp").string()), "Save Fruity Phat OTT BARS");
     }
 
     std::cout << "  -> Fruity Phat 1:1 Ableton OTT DSP, Auto-PDC, Mixer/Patcher Sidechain & Maximus UI verified!" << std::endl;

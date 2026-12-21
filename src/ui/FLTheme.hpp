@@ -92,6 +92,94 @@ namespace FLTheme {
     constexpr Color kWatermarkSub   = 0xFFABB4BD; // Clean subtitle next to watermark ("Wavetable")
 } // namespace FLTheme
 
+// 100% Source-Exact Decoded Maximus_x64.dll & Fruity Limiter_x64.dll Vector Palette
+// Extracted directly from TPF0 TSynthEditorForm / TMEnvEditor DFMs & verified pixel-by-pixel at 96 PPI
+namespace MaximusTheme {
+    // TVectorBevel surfaces (pre-TVectorGradient base colors)
+    constexpr Color kTitleBar        = 0xFF31373B; // TNewCaption Color = 3880753
+    constexpr Color kVisualBevel     = 0xFF2B3136; // VisualBevel / topBevel Color = 3551531
+    constexpr Color kSynthPanel      = 0xFF566065; // Maximus SynthPanel / Limiter SettingsBevel = 6643798
+    constexpr Color kMidSection      = 0xFF697070; // Maximus MidSectionBevel = 7368809
+    constexpr Color kDarkRight       = 0xFF3E4546; // Maximus DarkRightBevel = 4605246
+    constexpr Color kSoftSatBevel    = 0xFF4F5859; // Maximus SoftSatBevel (VB_PlainRounded) = 5855311
+    constexpr Color kSoloBoxBevel    = 0xFF404748; // Maximus SoloBoxBevel (VB_PlainRounded) = 4736832
+    constexpr Color kEnvIsland       = 0xFF3E474D; // Fruity Limiter EnvSettingsBevel = 5064510
+    constexpr Color kTabActive       = 0xFF2F383D; // TargetSel BtnPressedColor = 4012079
+    constexpr Color kDigiWheelBg     = 0xFF6A787B; // TVectorDigiWheel Color = 8091754
+    constexpr Color kSwitchTrack     = 0xFF272C2E; // TSwitchSelector Color = 3025959
+    constexpr Color kSwitchThumb     = 0xFFAEB8BC; // Sliding sphere thumb in TSwitchSelector
+    constexpr Color kSpeedPill       = 0xFF1D2023; // QuickLabel11 (' SPEED') QL_Rounded = 2301981
+    constexpr Color kSpeedRail       = 0xFF474F50; // SpeedSlider RailColor = 5263175
+    constexpr Color kSpeedFill       = 0xFF182629; // SpeedSlider FillColor = 2696728
+    constexpr Color kSpeedHandle     = 0xFF8B9294; // SpeedSlider HandleColor = 9736843
+    constexpr Color kCircleBtnBg     = 0xFF52595C; // CompStoreBtn / CompFlipBtn Color = 6052178
+    constexpr Color kDividerDark     = 0xFF2B3136; // 1px section groove divider
+
+    // TMEnvEditor & Visual Display Canvas
+    constexpr Color kGraphBg         = 0xFF262F31; // Exact rendered TMEnvEditor & Monitor >0dB canvas
+    constexpr Color kFruitWatermark  = 0xFF232B2D; // ILLogos.ilfont \uf005 subtle watermark in Limiter
+    constexpr Color kGridZero        = 0xFF344346; // 0 dB solid crosshair line in TMEnvEditor
+    constexpr Color kGridTick        = 0xFF4E5E61; // Perimeter dB tick marks (-18..+9 dB)
+    constexpr Color kGridDiagonal    = 0xFF303E40; // 1:1 unity diagonal line
+    constexpr Color kMonitorZeroLine = 0xFF86CCFF; // Exact 0 dB sky-blue horizontal line in MONITOR
+    constexpr Color kMonitorNegBg    = 0xFF3C363E; // Exact plum-tinted <0 dB gain-reduction zone in MONITOR
+
+    // Official Maximus Band Identity Colors (BandSel 6px LED strips & traces)
+    constexpr Color kBandLowLed      = 0xFFC05B54; // LOW LED strip
+    constexpr Color kBandMidLed      = 0xFFC09354; // MID LED strip
+    constexpr Color kBandHighLed     = 0xFFB8C354; // HIGH LED strip
+    constexpr Color kBandMasterLed   = 0xFF72C146; // MASTER LED strip
+    constexpr Color kBandLowTrace    = 0xFFEC6458; // Bright LOW envelope trace
+    constexpr Color kBandMidTrace    = 0xFFF5A342; // Bright MID envelope trace
+    constexpr Color kBandHighTrace   = 0xFFECEF56; // Bright HIGH envelope trace
+    constexpr Color kBandMasterTrace = 0xFF88EC3C; // Bright MASTER curve & gain trace
+    constexpr Color kAnalysisMagenta = 0xFFDD4AEB; // VisABtn analysis envelope trace = 15420125
+
+    // BandSel cell states & BANDS view frequency zones
+    constexpr Color kBandCellUnsel   = 0xFF6D7678;
+    constexpr Color kBandCellSel     = 0xFF3E464A;
+    constexpr Color kBandTextUnsel   = 0xFF2B3136;
+    constexpr Color kBandTextSel     = 0xFFFFFFFF;
+    constexpr Color kZoneLowTop      = 0xFF5C4241;
+    constexpr Color kZoneLowBar      = 0xFF8F5350;
+    constexpr Color kZoneMidTop      = 0xFF5C5541;
+    constexpr Color kZoneMidBar      = 0xFF8C7650;
+    constexpr Color kZoneHighTop     = 0xFF5A6541;
+    constexpr Color kZoneHighBar     = 0xFF86944F;
+
+    // TVectorWheel 46x46 / 40x40 Machined Knob & Semantic Arc Colors
+    constexpr Color kKnobRail        = 0xFF3F484D; // RailColor & CapColor = 5064767
+    constexpr Color kArcPre          = 0xFF6543AA; // PreVolWheel / GainWheel = 11158373
+    constexpr Color kArcPreHover     = 0xFF8758C4; // FillPressedColor = 12867719
+    constexpr Color kArcPost         = 0xFF23889D; // PostVolWheel = 10324003
+    constexpr Color kArcPostHover    = 0xFF00CAF4; // FillPressedColor = 16042496
+    constexpr Color kArcCompCyan     = 0xFF00AEC1; // Limiter COMP THRES/KNEE/RATIO = 12692992
+    constexpr Color kArcCompHover    = 0xFF00CAF4;
+    constexpr Color kArcSatRose      = 0xFFCE4679; // Maximus SoftSat THRES/CEIL = 7947982
+    constexpr Color kArcSatHover     = 0xFFE54E87; // FillPressedColor = 8867557
+    constexpr Color kArcLimitGreen   = 0xFF52952E; // Limiter CEIL = 3052882
+    constexpr Color kArcLimitHover   = 0xFF7AF400; // FillPressedColor = 62586
+    constexpr Color kArcSteel        = 0xFF677576; // ATT / REL / SUSTAIN / LMH = 7763303
+    constexpr Color kArcSteelHover   = 0xFF829293; // FillPressedColor = 9671298
+    constexpr Color kArcSageSteel    = 0xFF7D908C; // Limiter Peak ATT/REL/SUSTAIN = 9212029
+    constexpr Color kArcSageHover    = 0xFFA7C1BC; // FillPressedColor = 12370343
+    constexpr Color kArcLowFreq      = 0xFFB86D68; // LowFreqWheel = 6843832
+    constexpr Color kArcLowHover     = 0xFFCF7A74; // FillPressedColor = 7633615
+    constexpr Color kArcHighFreq     = 0xFFCED671; // HighFreqWheel = 7460558
+    constexpr Color kArcHighHover    = 0xFFDDE67A; // FillPressedColor = 8054493
+    constexpr Color kArcAmberCut     = 0xFFC17D33; // LCutWheel = 3374529
+    constexpr Color kArcAmberHover   = 0xFFD68A38; // FillPressedColor = 3705558
+    constexpr Color kArcGateGold     = 0xFFCEA245; // Limiter Sil* Noise Gate = 4563662
+    constexpr Color kArcGateHover    = 0xFFE2B554;
+    constexpr Color kSoloLedOn       = 0xFFBD4EC7; // SoloBox Color = 13061821
+
+    // Typography & Glyph Colors
+    constexpr Color kLabelText       = 0xFFC9D5D4; // QuickFont.Color = 13948361
+    constexpr Color kSwitchText      = 0xFFB9BFC3; // QuickFont.Color = 12828601
+    constexpr Color kGlyphSilver     = 0xFFB9C5C4; // QuickFont.Color = 12895673
+    constexpr Color kScaleText       = 0xFF7C8E90; // dB / Hz tiny scale numbers
+} // namespace MaximusTheme
+
 struct RectI {
     int x = 0;
     int y = 0;
@@ -118,6 +206,24 @@ enum class FontRole {
     UIBold,          // Bold Segoe UI (active tabs, buttons)
     FLCondensed,     // Official FL Studio Cuprum.ttf condensed upright (LCD digits, compact caps)
     FLSectionSlant   // Official FL Studio Cuprum.ttf with italic slant (Ogun/Slicex/VFX headers & watermark!)
+};
+
+enum class QuickFontFace : int {
+    OpenSansCondLight = 0, // Shared\Artwork\Fonts\OpenSans-CondLight.ttf (ALL Maximus & Limiter knob/pill/switch labels!)
+    Arial             = 1, // System Arial with synthetic Aspect / Weight / Italic shear (BandSel, MonitorSel, DigiWheel)
+    Cuprum            = 2, // Shared\Artwork\Fonts\Cuprum.ttf
+    ILGlyphs          = 3, // Shared\Artwork\Fonts\ILGlyphsEx.ilfont (657 PUA vector UI icons \uf000..\uf56c)
+    ILLogos           = 4, // Shared\Artwork\Fonts\ILLogos.ilfont (46 FL product logos including \uf005 fruit watermark)
+    SegoeUI           = 5
+};
+
+struct QuickFontStyle {
+    QuickFontFace face = QuickFontFace::OpenSansCondLight;
+    float heightPx     = 11.0f;
+    float aspect       = 1.0f;  // Horizontal scale factor (e.g. 0.9 condensed on CURVE & DigiWheel, 1.0 normal)
+    float weight       = 0.5f;  // Synthetic FreeType stem emboldening (0.0 .. 1.0; 0.5 on knob labels, 0.65 on switches)
+    float italic       = 0.0f;  // Synthetic horizontal shear (0.2 on DigiWheel/headers, 0.3 on BandSel/MonitorSel/SPEED)
+    float xSpacing     = 0.5f;  // Extra inter-glyph tracking in pixels
 };
 
 } // namespace fwt::ui

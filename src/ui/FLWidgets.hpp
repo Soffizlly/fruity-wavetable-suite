@@ -116,32 +116,84 @@ namespace fwt::ui::FLWidgets {
     // Clean passive FL Studio notice if opened directly outside Patcher
     void DrawFLPatcherOnlyNotice(VectorCanvas& c);
 
-    // --- Maximus & Fruity Limiter Style Widgets for Fruity Phat ---
+    // --- Maximus & Fruity Limiter 1:1 Vector Widgets for Fruity Phat (v0.1.5) ---
     enum class PhatDisplayMode : int {
-        OttBars = 0, // Simultaneous 3-band Below/Above interactive OTT matrix
-        Monitor = 1, // Maximus / Fruity Limiter scrolling envelope & gain-change oscilloscope
-        Bands   = 2  // Maximus 20 Hz - 20 kHz logarithmic 3-band crossover & RMS spectrum
+        OttBars = 0, // Simultaneous 3-band Below/Above interactive OTT matrix in Maximus styling
+        Monitor = 1, // 1:1 Maximus / Fruity Limiter scrolling envelope & gain-change oscilloscope
+        Bands   = 2  // 1:1 Maximus 20 Hz - 20 kHz logarithmic 3-band crossover & RMS spectrum
     };
 
-    // Concave dark-aluminum Maximus / Fruity Limiter hardware knob with radial pointer line & 270-deg arc
+    struct PhatVisFlags {
+        bool editorPeaks  = true;  // '׀' green bar under TMEnvEditor: live input curtain on transfer curve
+        bool inputPeaks   = false; // '׀' purple bar: pre-comp input peak trace
+        bool outputPeaks  = false; // '\uf096' green icon: post-comp output peak trace
+        bool analysisEnv  = true;  // '\uf049' magenta S-curve: detector analysis envelope
+        bool gainEnv      = true;  // '\uf049' green/white S-curve: dynamic gain envelope around 0 dB
+        bool allBandsEnv  = true;  // '\uf049\uf049' orange double S-curve: LOW + MID + HIGH envelopes
+        bool levelMarkers = true;  // '=' purple icon: horizontal threshold/ceiling reference lines
+    };
+
+    // Exact Maximus Log9 transfer law: u(A) = log9(1 + 2*A), mapping -inf -> 0.0, 0 dB -> 0.5, +12.04 dB -> 1.0
+    float MaximusDbToNorm(float db) noexcept;
+    float MaximusNormToDb(float norm01) noexcept;
+
+    // 1:1 Maximus / Fruity Limiter TVectorWheel (VWR_FlatGauge + VWC_Bevelled machined cap + VWP_LongLine + OpenSans-CondLight 11)
     void DrawFLMaximusKnob(
         VectorCanvas& c,
-        float cx, float cy, float radius,
+        float cx, float cy, float outerRadius,
         float normalized01,
         bool bipolar,
         bool enabled,
         bool hovered,
         const std::string& label,
         const std::string& hoverValueText = "",
-        Color arcColor = FLTheme::kFLAmber);
+        Color arcColor = MaximusTheme::kArcSteel,
+        Color hoverArcColor = 0);
 
-    // Small recessed Maximus group badge placed between paired knobs (e.g. "[ GAIN ]", "[ FREQ ]", "[ ENV ]")
+    // 1:1 Maximus QL_Rounded pill badge placed between paired knobs ("[ GAIN ]", "[ ENV ]", "[ FREQ ]", "[ BELOW ]", "[ ABOVE ]")
     void DrawFLMaximusGroupBadge(
         VectorCanvas& c,
         const RectI& rect,
-        const std::string& title);
+        const std::string& title,
+        Color bgColor = MaximusTheme::kSoftSatBevel);
 
-    // Flat Maximus / Fruity Limiter toggle pill button (e.g. "SOFT KNEE", "RMS", "LIN", "EXT SC", "MONITOR")
+    // 1:1 Maximus TSwitchSelector vertical dark capsule track (#272C2E) + sliding silver sphere (#AEB8BC) + OpenSans-CondLight labels
+    void DrawFLSwitchSelector(
+        VectorCanvas& c,
+        const RectI& rect,
+        const char* const* labels,
+        int numOptions,
+        int selectedIndex,
+        bool hovered = false);
+
+    // 1:1 Maximus / Fruity Limiter TVectorDigiWheel (#6A787B box + Arial 13 Italic 0.25 white text + stacked up/down triangles)
+    void DrawFLDigiWheel(
+        VectorCanvas& c,
+        const RectI& rect,
+        const std::string& valueText,
+        bool hovered = false,
+        bool enabled = true);
+
+    // 1:1 Maximus / Fruity Limiter 24x24 circular translucent button (for LIN, CEIL, Store \uf05f, A/B Flip \uf092)
+    void DrawFLCircleBtn(
+        VectorCanvas& c,
+        const RectI& rect,
+        const std::string& textOrUtf8Glyph,
+        bool isIconGlyph,
+        bool active,
+        bool hovered);
+
+    // 1:1 Maximus toolbar transparent icon button (renders ILGlyphsEx.ilfont PUA glyph or crisp vector symbol)
+    void DrawFLToolbarIconBtn(
+        VectorCanvas& c,
+        const RectI& rect,
+        const std::string& utf8Glyph,
+        bool useGlyphFont,
+        Color activeColor,
+        bool active,
+        bool hovered);
+
+    // Flat Maximus / Fruity Limiter toggle pill button
     void DrawFLTogglePill(
         VectorCanvas& c,
         const RectI& rect,
@@ -150,7 +202,7 @@ namespace fwt::ui::FLWidgets {
         bool hovered,
         bool roundStyle = false);
 
-    // Maximus Left Vertical Band Selector Stack (LOW | MID | HIGH | MASTER) with left accent stripe
+    // 1:1 Maximus BandSel (73x100, 4 rows LOW | MID | HIGH | MASTER, 6px left LED bar, Arial 13 Italic 0.3)
     void DrawFLMaximusBandStack(
         VectorCanvas& c,
         const RectI& stackBounds,
@@ -158,15 +210,16 @@ namespace fwt::ui::FLWidgets {
         int hoveredBand,
         const dsp::PhatEngineParams& params);
 
-    // Maximus Top-Left Square IN/OUT X/Y Compression & Upward-Boost Transfer Curve
+    // 1:1 Maximus TMEnvEditor (181x181) using exact u(A) = log9(1 + 2*A) transfer curve, -18..+9 dB ticks & live input curtain
     void DrawFLPhatTransferGraph(
         VectorCanvas& c,
         const RectI& bounds,
         const dsp::PhatEngineParams& params,
         const dsp::PhatMeterSnapshot& meters,
-        int selectedBand); // 0=LOW, 1=MID, 2=HIGH, 3=MASTER
+        int selectedBand,
+        bool showInputCurtain = true);
 
-    // Maximus Top-Right Multi-View Display (OTT BARS | MONITOR | BANDS)
+    // 1:1 Maximus Top-Right Visual Display (433x181: MONITOR | BANDS | OTT)
     void DrawFLPhatMainDisplay(
         VectorCanvas& c,
         const RectI& bounds,
@@ -175,6 +228,7 @@ namespace fwt::ui::FLWidgets {
         const dsp::PhatMeterSnapshot& meters,
         const dsp::PhatMonitorFrame* monitorFrames,
         int monitorCount,
-        int selectedBand);
+        int selectedBand,
+        const PhatVisFlags& visFlags = {});
 
 } // namespace fwt::ui::FLWidgets

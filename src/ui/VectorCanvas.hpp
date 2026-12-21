@@ -64,6 +64,19 @@ public:
                       Color color, FontRole role, TextAlign align = TextAlign::Left) noexcept;
     float measureTextWidthRole(const std::string& text, float fontSizePx, FontRole role) noexcept;
 
+    // Image-Line QuickFontCache-accurate FreeType-style renderer (OpenSans-CondLight, Arial, ILGlyphsEx.ilfont, ILLogos.ilfont)
+    static bool hasQuickFontFace(QuickFontFace face) noexcept;
+    float measureQuickText(const std::string& utf8Text, const QuickFontStyle& style) noexcept;
+    void drawQuickText(float x, float y, const std::string& utf8Text,
+                       Color color, const QuickFontStyle& style,
+                       TextAlign align = TextAlign::Left) noexcept;
+    void drawQuickTextVerticalUp(float x, float y, const std::string& utf8Text,
+                                 Color color, const QuickFontStyle& style) noexcept;
+
+    // Image-Line TVectorGradient radial spotlight / vignette lighting overlay (Color = 0xA0A0A0A0, Tension = 0.4)
+    void applyFLVectorGradient(const RectI& rect, float xOffset, float yOffset,
+                               float lightness, float tension) noexcept;
+
     bool saveToBmp(const std::string& filePath) const;
     void blendPixel(int px, int py, Color src) noexcept;
 

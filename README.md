@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.4 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.5 beta`)
 
 Native **FL Studio** C++20 synthesis & multiband dynamics suite built exclusively on the **FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** — zero VST/CLAP wrappers.
 
@@ -11,7 +11,7 @@ Native **FL Studio** C++20 synthesis & multiband dynamics suite built exclusivel
   - Phase-compensated 3-band Linkwitz-Riley crossover (`88.3 Hz` and `2.50 kHz`, selectable `12 / 24 / 48 dB/oct` + bit-exact **`LIN` Linear-Phase FIR** mode with automatic FL Studio PDC latency reporting).
   - Simultaneous **Upward (`Below`)** and **Downward (`Above`)** compression/expansion with independent dual thresholds per band, exact **`+36.12 dB` (`64x`)** upward boost ceiling, staggered per-band `Attack` (`47.8 / 22.4 / 13.5 ms`) and `Release` (`282 / 282 / 132 ms`), `Soft Knee` (`6 dB`), `RMS / Peak` detection, log-domain `Amount`, `Time`, `Upward`/`Downward` macros, Fruity-Limiter-inspired `Floor` noise tamer, and Maximus phase-coherent `LMH Mix`.
   - **Full Dual Compatibility (`FL Mixer` + `Patcher`):** Safe in-place Mixer rendering, multi-pin Patcher audio I/O, and native FL Studio **External Sidechain** (`FHD_GetInName` track selector + `SC Gain` + `SC Listen`).
-- **Maximus + Fruity Limiter Vector Interface** with X/Y Transfer Graph and 3 live views (`OTT BARS`, `MONITOR`, `BANDS`).
+- **1:1 Maximus & Fruity Limiter Vector Interface (`626 x 385 px`):** Authentic `OpenSans-CondLight.ttf` + `ILGlyphsEx.ilfont` typography, `TVectorBevel` + `TVectorGradient` radial metallic lighting, machined `VWC_Bevelled` `TVectorWheel` caps with semantic color arcs, `TVectorDigiWheel` Sidechain selector, `TSwitchSelector` vertical capsules, A/B Spare State (`Store` / `Flip`), $\log_9(1+2A)$ `TMEnvEditor` transfer curve, and 3 live views (`MONITOR`, `BANDS`, `OTT`).
 
 ![Fruity Phat OTT Bars](docs/screenshots/fruity_phat_ottbars.png)
 ![Fruity Phat Monitor](docs/screenshots/fruity_phat_monitor.png)

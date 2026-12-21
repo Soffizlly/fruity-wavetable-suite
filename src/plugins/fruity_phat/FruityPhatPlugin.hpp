@@ -60,8 +60,9 @@ enum FruityPhatParamId : int {
 
 class FruityPhatPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth  = 760;
-    static constexpr int kEditorHeight = 470;
+    // Exact 1:1 Maximus ClientWidth x ClientHeight at 100% (96 PPI)!
+    static constexpr int kEditorWidth  = 626;
+    static constexpr int kEditorHeight = 385;
 
     FruityPhatPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityPhatPlugin() override;
@@ -106,11 +107,21 @@ public:
     int sidechainInputIndex() const noexcept { return m_scInputIndex.load(std::memory_order_relaxed); }
     int reportedLatencySamples() const noexcept { return m_reportedLatency; }
     void applyFactoryPreset(int presetIdx);
+    void storeSpareState() noexcept;
+    void flipSpareState() noexcept;
+    bool hasSpareState() const noexcept { return m_hasSpareState; }
 
 private:
     TFruityPlugHost* m_host = nullptr;
     dsp::PhatDynamicsEngine m_engine;
     std::array<std::atomic<int>, kPhatParam_Count> m_params{};
+
+    // Maximus / Fruity Limiter A/B Spare State Bank
+    std::array<int, kPhatParam_Count> m_spareParams{};
+    int m_spareScIndex = 0;
+    bool m_hasSpareState = false;
+    bool m_spareFlipped = false;
+    bool m_lockSpareState = false;
 
     std::atomic<int> m_scInputIndex{0}; // 0 = None ("---"), >= 1 = FL Host GetInBuffer Index
     int m_registeredScIndex = 0;
@@ -118,9 +129,9 @@ private:
     int m_currentPresetIdx = 0;
 
     ui::PlatformWindow m_window;
-    ui::RectI m_enableHitRect{};
-    ui::FLWidgets::PhatDisplayMode m_displayMode = ui::FLWidgets::PhatDisplayMode::OttBars;
-    int m_selectedBand = 1; // 0=LOW, 1=MID, 2=HIGH, 3=MASTER (ALL LINKED)
+    ui::FLWidgets::PhatDisplayMode m_displayMode = ui::FLWidgets::PhatDisplayMode::Monitor;
+    ui::FLWidgets::PhatVisFlags m_visFlags{};
+    int m_selectedBand = 3; // 0=LOW, 1=MID, 2=HIGH, 3=MASTER (Maximus default!)
     int m_hoveredBandTab = -1;
     bool m_freezeMonitor = false;
     int m_monitorSpeed = 4; // 1 (fast) .. 12 (slow)
@@ -138,10 +149,12 @@ private:
         OttAboveEdge,
         BandsLowSplit,
         BandsHighSplit,
-        SpeedSlider
+        SpeedSlider,
+        ScDigiWheel
     };
     GraphDragKind m_graphDrag = GraphDragKind::None;
     int m_graphDragBand = 0;
+    int m_scDragStartIdx = 0;
 
     std::vector<float> m_scScratchStereo;
 
@@ -149,6 +162,7 @@ private:
     void updateHostLatencyAndSidechainRegistration() noexcept;
     std::string querySidechainInputName(int scIdx) const;
     int activeEditBand() const noexcept { return (m_selectedBand >= 0 && m_selectedBand < 3) ? m_selectedBand : 1; }
+    void showOptionsPopup(int popupX, int popupY);
 
     void setParamFromUI(int paramIdx, int newRawVal, bool showHint = true);
     void formatParamValue(int paramIdx, int rawVal, char* outBuf, size_t bufLen, bool compact = false) const noexcept;
