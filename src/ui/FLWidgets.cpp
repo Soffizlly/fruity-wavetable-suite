@@ -1,0 +1,551 @@
+#include "FLWidgets.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace fwt::ui::FLWidgets {
+
+namespace {
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kDegToRad = kPi / 180.0f;
+} // namespace
+
+void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& title) {
+    c.drawTextRole(x, y, title, 16.5f, FLTheme::kTextSection, FontRole::FLSectionSlant, TextAlign::Left);
+}
+
+void DrawFLFooterBar(
+    VectorCanvas& c,
+    int y, int height,
+    const std::string& prefixWatermark,
+    const std::string& moduleName,
+    bool enabled,
+    RectI* outEnableHitBox)
+{
+    c.fillRect(0, y, c.width(), height, FLTheme::kPanelFooter);
+    c.fillRect(0, y, c.width(), 1, FLTheme::kGrooveDark);
+
+    // Official VFX Envelope bottom-left signature ("FRUITY  Wavetable" / "FRUITY  Wrap" / "FRUITY  Unison")
+    float wmFontSize = static_cast<float>(height) - 8.0f;
+    c.drawTextRole(12.0f, static_cast<float>(y) + 3.0f, prefixWatermark,
+                   wmFontSize, FLTheme::kWatermarkBig,
+                   FontRole::FLSectionSlant, TextAlign::Left);
+    float wmWidth = c.measureTextWidthRole(prefixWatermark, wmFontSize, FontRole::FLSectionSlant);
+    c.drawTextRole(18.0f + wmWidth, static_cast<float>(y) + static_cast<float>(height) - 21.0f,
+                   moduleName, 14.5f, FLTheme::kWatermarkSub, FontRole::UIRegular, TextAlign::Left);
+
+    // Bottom-right "Enable (o)" round green LED identical to VFX Envelope!
+    float ledCx = static_cast<float>(c.width()) - 18.0f;
+    float ledCy = static_cast<float>(y) + static_cast<float>(height) * 0.5f + 1.0f;
+    c.drawTextRole(ledCx - 13.0f, ledCy - 7.5f, "Enable", 12.0f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Right);
+
+    c.fillCircle(ledCx, ledCy, 7.2f, 0xFF191D21);
+    c.strokeCircle(ledCx, ledCy, 7.2f, 1.0f, 0xFF424A52);
+    if (enabled) {
+        c.fillCircleGradient(ledCx, ledCy, 5.0f, 0xFFA4F85A, 0xFF63C920);
+        c.fillCircle(ledCx - 1.4f, ledCy - 1.4f, 1.4f, 0xCCEEFFCC);
+    } else {
+        c.fillCircle(ledCx, ledCy, 4.8f, 0xFF2B3238);
+    }
+
+    if (outEnableHitBox) {
+        *outEnableHitBox = RectI{c.width() - 78, y + 4, 70, height - 8};
+    }
+}
+
+void DrawFLTab(
+    VectorCanvas& c,
+    const RectI& rect,
+    const std::string& title,
+    bool active,
+    Color activeTextColor)
+{
+    Color fill = active ? FLTheme::kPanelToolbar : 0xFF21262B;
+    Color border = FLTheme::kGrooveDark;
+    c.drawFLChamferTab(rect.x, rect.y, rect.w, rect.h, 7, fill, border, active);
+
+    Color txtCol = active ? activeTextColor : FLTheme::kTextLabel;
+    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 14.0f) * 0.5f;
+    c.drawTextRole(rect.centerX(), ty, title, 12.5f, txtCol,
+                   active ? FontRole::UIBold : FontRole::UIRegular, TextAlign::Center);
+}
+
+void DrawFLKnob(
+    VectorCanvas& c,
+    float cx, float cy, float radius,
+    float normalized01,
+    bool bipolar,
+    bool enabled,
+    bool hovered,
+    const std::string& label,
+    const std::string& hoverValueText,
+    bool labelOnLeft,
+    Color arcColor)
+{
+    float val = std::clamp(normalized01, 0.0f, 1.0f);
+    const float startDeg = 135.0f;
+    const float sweepDeg = 270.0f;
+    const float ringR = radius + 2.6f;
+
+    // 1. Matte dark ring groove (exact VFX Envelope BASE/ENV/LFO style — NO neon glow!)
+    c.drawArc(cx, cy, ringR, 2.2f, startDeg * kDegToRad, (startDeg + sweepDeg) * kDegToRad, FLTheme::kKnobGroove, 0.0f);
+
+    if (enabled) {
+        if (!bipolar) {
+            if (val > 0.004f) {
+                c.drawArc(cx, cy, ringR, 2.2f, startDeg * kDegToRad, (startDeg + sweepDeg * val) * kDegToRad, arcColor, 0.0f);
+            }
+            // Tiny FL reference dot at minimum or maximum
+            float dotAng = (startDeg + sweepDeg * val) * kDegToRad;
+            if (val < 0.01f) dotAng = startDeg * kDegToRad;
+            c.fillCircle(cx + (ringR + 3.2f) * std::cos(dotAng), cy + (ringR + 3.2f) * std::sin(dotAng), 1.1f,
+                         val > 0.01f ? arcColor : FLTheme::kTextMuted);
+        } else {
+            // Bipolar centered at 12 o'clock (270 deg): right = +, left = -
+            float centerDeg = 270.0f;
+            float curDeg = startDeg + sweepDeg * val;
+            if (std::fabs(val - 0.5f) > 0.005f) {
+                Color biCol = (val >= 0.5f) ? arcColor : FLTheme::kFLCyan;
+                c.drawArc(cx, cy, ringR, 2.2f, centerDeg * kDegToRad, curDeg * kDegToRad, biCol, 0.0f);
+            }
+            // 12-o'clock top center tick dot (exact VFX Envelope ENV/BASE center dot!)
+            c.fillCircle(cx, cy - ringR - 3.2f, 1.3f, std::fabs(val - 0.5f) < 0.01f ? FLTheme::kTextLabel : arcColor);
+        }
+    }
+
+    // 2. Flat/slightly-concave Image-Line charcoal cap
+    Color capTop = !enabled ? 0xFF2B3036 : (hovered ? 0xFF404850 : FLTheme::kKnobCapTop);
+    Color capBot = !enabled ? 0xFF252A2F : (hovered ? 0xFF2E353C : FLTheme::kKnobCapBot);
+    c.fillCircle(cx, cy, radius + 0.8f, FLTheme::kKnobEdge);
+    c.fillCircleGradient(cx, cy, radius - 0.4f, capTop, capBot);
+
+    // 3. Subtle inner indicator dot/short tick near cap edge (exact VFX Envelope BASE/ENV/LFO indicator!)
+    float angRad = (startDeg + sweepDeg * val) * kDegToRad;
+    float dotR = radius - 3.4f;
+    Color indCol = !enabled ? FLTheme::kTextDisabled : (hovered ? FLTheme::kTextBright : FLTheme::kTextLabel);
+    c.fillCircle(cx + dotR * std::cos(angRad), cy + dotR * std::sin(angRad), 1.5f, indCol);
+
+    // 4. Direct matte panel typography (ZERO Serum black pill boxes!)
+    if (!label.empty()) {
+        const std::string& disp = (hovered && !hoverValueText.empty() && enabled) ? hoverValueText : label;
+        Color lblCol = !enabled ? FLTheme::kTextDisabled : (hovered ? FLTheme::kTextBright : FLTheme::kTextLabel);
+        if (labelOnLeft) {
+            c.drawTextRole(cx - ringR - 7.0f, cy - 6.5f, disp, 12.5f, lblCol, FontRole::FLCondensed, TextAlign::Right);
+        } else {
+            c.drawTextRole(cx, cy + ringR + 5.0f, disp, 12.0f, lblCol, FontRole::FLCondensed, TextAlign::Center);
+        }
+    }
+}
+
+void DrawFLMicroKnob(
+    VectorCanvas& c,
+    float cx, float cy, float radius,
+    float normalized01,
+    bool bipolar,
+    bool hovered,
+    const std::string& bottomLabel)
+{
+    // Exact replica of VFX Envelope / Fruity Envelope Controller / Slicex bottom ATT DEC SUS REL outline knobs!
+    float val = std::clamp(normalized01, 0.0f, 1.0f);
+    Color ringCol = hovered ? FLTheme::kTextBright : FLTheme::kMicroKnobRing;
+    c.fillCircle(cx, cy, radius, 0xFF23292E);
+    c.strokeCircle(cx, cy, radius, 1.3f, ringCol);
+    if (bipolar) {
+        c.fillCircle(cx, cy - radius - 2.5f, 1.0f, FLTheme::kTextMuted);
+    }
+
+    float angRad = (135.0f + 270.0f * val) * kDegToRad;
+    c.drawLineAA(cx, cy, cx + (radius - 0.8f) * std::cos(angRad), cy + (radius - 0.8f) * std::sin(angRad), 1.4f, ringCol);
+
+    if (!bottomLabel.empty()) {
+        c.drawTextRole(cx, cy + radius + 3.0f, bottomLabel, 10.5f,
+                       hovered ? FLTheme::kTextBright : FLTheme::kTextLabel,
+                       FontRole::FLCondensed, TextAlign::Center);
+    }
+}
+
+void DrawFLBurgundyReadout(
+    VectorCanvas& c,
+    const RectI& boxRect,
+    const std::string& leftLabel,
+    const std::string& valueStr,
+    bool hovered)
+{
+    if (!leftLabel.empty()) {
+        c.drawTextRole(static_cast<float>(boxRect.x) - 6.0f, static_cast<float>(boxRect.y) + 3.0f,
+                       leftLabel, 12.0f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Right);
+    }
+
+    Color topC = hovered ? 0xFF84383E : FLTheme::kBurgundyTop;
+    Color botC = hovered ? 0xFF6B2C31 : FLTheme::kBurgundyBot;
+    c.fillRoundedRectGradient(
+        static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
+        static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
+        2.5f, topC, botC, 0xFF1F1113, 1.0f);
+
+    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 15.5f) * 0.5f;
+    c.drawTextRole(boxRect.centerX() - 2.0f, ty, valueStr, 15.0f, FLTheme::kBurgundyText, FontRole::FLCondensed, TextAlign::Center);
+
+    // Tiny subtle up/down step triangles on right edge (just like VFX Envelope C0 / B10 boxes!)
+    float ax = static_cast<float>(boxRect.right()) - 5.5f;
+    float ay = boxRect.centerY();
+    c.drawLineAA(ax - 2.0f, ay - 2.0f, ax, ay - 4.0f, 1.0f, 0x88F2D9DB);
+    c.drawLineAA(ax, ay - 4.0f, ax + 2.0f, ay - 2.0f, 1.0f, 0x88F2D9DB);
+    c.drawLineAA(ax - 2.0f, ay + 2.0f, ax, ay + 4.0f, 1.0f, 0x88F2D9DB);
+    c.drawLineAA(ax, ay + 4.0f, ax + 2.0f, ay + 2.0f, 1.0f, 0x88F2D9DB);
+}
+
+void DrawFLOgunReadout(
+    VectorCanvas& c,
+    const RectI& boxRect,
+    const std::string& bottomOrLeftLabel,
+    const std::string& valueStr,
+    bool hovered,
+    bool labelBelow)
+{
+    Color topC = hovered ? 0xFF566270 : FLTheme::kOgunBoxTop;
+    Color botC = hovered ? 0xFF495360 : FLTheme::kOgunBoxBot;
+    c.fillRoundedRectGradient(
+        static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
+        static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
+        1.5f, topC, botC, FLTheme::kGrooveDark, 1.0f);
+
+    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 16.0f) * 0.5f;
+    c.drawTextRole(boxRect.centerX(), ty, valueStr, 15.5f, FLTheme::kTextBright, FontRole::FLCondensed, TextAlign::Center);
+
+    if (!bottomOrLeftLabel.empty()) {
+        if (labelBelow) {
+            c.drawTextRole(boxRect.centerX(), static_cast<float>(boxRect.bottom()) + 3.0f,
+                           bottomOrLeftLabel, 11.5f, FLTheme::kTextLabel, FontRole::FLCondensed, TextAlign::Center);
+        } else {
+            c.drawTextRole(static_cast<float>(boxRect.x) - 6.0f, static_cast<float>(boxRect.y) + 3.0f,
+                           bottomOrLeftLabel, 12.0f, FLTheme::kTextLabel, FontRole::FLCondensed, TextAlign::Right);
+        }
+    }
+}
+
+void DrawFLSageSlotBadge(
+    VectorCanvas& c,
+    const RectI& boxRect,
+    const std::string& text,
+    bool active)
+{
+    Color bg = active ? FLTheme::kSageBadgeBg : 0xFF3E464E;
+    Color fg = active ? FLTheme::kSageBadgeText : FLTheme::kTextLabel;
+    c.fillRoundedRectGradient(
+        static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
+        static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
+        3.0f, bg, LerpColor(bg, 0xFF000000, 0.12f), 0xFF1A201A, 1.0f);
+    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 13.5f) * 0.5f;
+    c.drawTextRole(boxRect.centerX(), ty, text, 12.5f, fg, FontRole::UIBold, TextAlign::Center);
+}
+
+void DrawFLDropdown(
+    VectorCanvas& c,
+    const RectI& rect,
+    const std::string& text,
+    bool hovered,
+    bool showPrevNextArrows,
+    bool enabled)
+{
+    Color bg = !enabled ? 0xFF23282D : (hovered ? FLTheme::kDropdownHover : FLTheme::kDropdownBg);
+    c.fillRect(rect.x, rect.y, rect.w, rect.h, bg);
+    c.strokeRect1px(rect.x, rect.y, rect.w, rect.h, FLTheme::kDropdownBorder);
+
+    Color fg = !enabled ? FLTheme::kTextDisabled : FLTheme::kTextBright;
+    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f;
+
+    if (showPrevNextArrows) {
+        c.drawTextRole(static_cast<float>(rect.x) + 6.0f, ty, "<", 11.5f, FLTheme::kTextMuted, FontRole::UIBold, TextAlign::Left);
+        c.drawTextRole(rect.centerX(), ty, text, 11.5f, fg, FontRole::UIRegular, TextAlign::Center);
+        c.drawTextRole(static_cast<float>(rect.right()) - 6.0f, ty, ">", 11.5f, FLTheme::kTextMuted, FontRole::UIBold, TextAlign::Right);
+    } else {
+        c.pushClip(RectI{rect.x + 4, rect.y, rect.w - 20, rect.h});
+        c.drawTextRole(static_cast<float>(rect.x) + 7.0f, ty, text, 11.5f, fg, FontRole::UIRegular, TextAlign::Left);
+        c.resetClip();
+
+        // Small crisp right-side FL dropdown triangle
+        float tx = static_cast<float>(rect.right()) - 9.0f;
+        float cy = rect.centerY();
+        c.drawLineAA(tx - 3.0f, cy - 1.5f, tx, cy + 1.8f, 1.3f, FLTheme::kTextLabel);
+        c.drawLineAA(tx, cy + 1.8f, tx + 3.0f, cy - 1.5f, 1.3f, FLTheme::kTextLabel);
+    }
+}
+
+void DrawFLStepButton(
+    VectorCanvas& c,
+    const RectI& rect,
+    const std::string& symbol,
+    bool hovered)
+{
+    Color bg = hovered ? 0xFF3E464F : 0xFF2B3137;
+    c.fillRect(rect.x, rect.y, rect.w, rect.h, bg);
+    c.strokeRect1px(rect.x, rect.y, rect.w, rect.h, FLTheme::kGrooveDark);
+    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f;
+    c.drawTextRole(rect.centerX(), ty, symbol, 12.0f, FLTheme::kTextLabel, FontRole::UIBold, TextAlign::Center);
+}
+
+void DrawFLWavetableGraph(
+    VectorCanvas& c,
+    const RectI& bounds,
+    const dsp::WavetableData* wt,
+    float wtPos,
+    float phaseOffset,
+    const dsp::WarpParams& liveWarp,
+    const dsp::UnisonParams* liveUnison,
+    bool view3D,
+    bool dragFileHover,
+    const dsp::ExternalOscillatorSource* liveExtMod)
+{
+    // Main FL Studio #212830 Navy-Slate Graph Area + 16px bottom FL envelope-style scrollbar strip
+    const int stripH = 16;
+    RectI graphBox{bounds.x, bounds.y, bounds.w, bounds.h - stripH};
+    RectI stripBox{bounds.x, bounds.bottom() - stripH, bounds.w, stripH};
+
+    c.fillRect(graphBox.x, graphBox.y, graphBox.w, graphBox.h, FLTheme::kGraphBg);
+    c.strokeRect1px(graphBox.x, graphBox.y, graphBox.w, graphBox.h, dragFileHover ? FLTheme::kFLAmber : FLTheme::kGrooveDark);
+
+    RectI inner{graphBox.x + 1, graphBox.y + 1, graphBox.w - 2, graphBox.h - 2};
+    c.pushClip(inner);
+
+    // Authentic dense FL Studio Envelope/Oscilloscope Grid (16x8 minor + 4x2 major)
+    for (int gx = 1; gx < 16; ++gx) {
+        int px = inner.x + (inner.w * gx) / 16;
+        c.fillRect(px, inner.y, 1, inner.h, (gx % 4 == 0) ? FLTheme::kGraphGridMajor : FLTheme::kGraphGridMinor);
+    }
+    for (int gy = 1; gy < 8; ++gy) {
+        int py = inner.y + (inner.h * gy) / 8;
+        Color gc = (gy == 4) ? FLTheme::kGraphAxis : ((gy % 2 == 0) ? FLTheme::kGraphGridMajor : FLTheme::kGraphGridMinor);
+        c.fillRect(inner.x, py, inner.w, 1, gc);
+    }
+
+    if (wt) {
+        dsp::WarpParams previewWarp = liveWarp;
+        const bool hasExt = (liveExtMod != nullptr && liveExtMod->sampleFn != nullptr && previewWarp.hasExternalFrom);
+        previewWarp.hasExternalFrom = hasExt;
+
+        // Compute relative pitch ratio of external "From" Wavetable so FM/AM/RM From preview scales accurately!
+        float extFreqRatio = 1.0f;
+        if (hasExt) {
+            float extSemi = static_cast<float>(liveExtMod->core.octave * 12 + liveExtMod->core.semitones)
+                          + liveExtMod->core.coarseSemis + liveExtMod->core.fineCents * 0.01f;
+            extFreqRatio = std::clamp(std::pow(2.0f, extSemi / 12.0f), 0.125f, 16.0f);
+        }
+
+        auto evalExtModSample = [&](float ph01, float& ioExtPrev) -> float {
+            if (!hasExt) return 0.0f;
+            float extRawP = dsp::wrapPhase01(ph01 * extFreqRatio + liveExtMod->core.phaseOffset);
+            dsp::WarpedPhaseResult ewr = dsp::ApplyPhaseWarps(extRawP, liveExtMod->selfWarp, 0.0f, ioExtPrev);
+            float es = liveExtMod->sampleFn(liveExtMod->samplerCtx, liveExtMod->core.wtPos, ewr.phase, 0.002f) * ewr.windowGain;
+            float eq = (liveExtMod->selfWarp.enabled && liveExtMod->selfWarp.rmSelf > 1e-4f)
+                ? liveExtMod->sampleFn(liveExtMod->samplerCtx, liveExtMod->core.wtPos, dsp::wrapPhase01(ewr.phase + 0.25f), 0.002f)
+                : 0.0f;
+            float eout = dsp::ApplyAmplitudeWarps(es, extRawP, liveExtMod->selfWarp, 0.0f, eq);
+            ioExtPrev = 0.5f * (ioExtPrev + eout);
+            return eout;
+        };
+
+        auto evalSample = [&](float pos01, float ph01, const dsp::WarpParams& wp, float& ioPrev, float& ioExtPrev) -> float {
+            float extS = wp.hasExternalFrom ? evalExtModSample(ph01, ioExtPrev) : 0.0f;
+            float rawP = dsp::wrapPhase01(ph01 + phaseOffset);
+            dsp::WarpedPhaseResult wr = dsp::ApplyPhaseWarps(rawP, wp, extS, ioPrev);
+            float s = wt->sampleDisplay(pos01, wr.phase) * wr.windowGain;
+            float q = (wp.enabled && wp.rmSelf > 1e-4f) ? wt->sampleDisplay(pos01, dsp::wrapPhase01(wr.phase + 0.25f)) : 0.0f;
+            float out = dsp::ApplyAmplitudeWarps(s, rawP, wp, extS, q);
+            ioPrev = 0.5f * (ioPrev + out);
+            return std::clamp(out, -1.12f, 1.12f);
+        };
+
+        auto warmUpFeedback = [&](float pos01, const dsp::WarpParams& wp, float& ioPrev, float& ioExtPrev) {
+            ioPrev = 0.0f;
+            ioExtPrev = 0.0f;
+            if (wp.enabled && (wp.fmSelf > 1e-4f || wp.hasExternalFrom)) {
+                for (int k = 4; k >= 1; --k) {
+                    evalSample(pos01, 1.0f - static_cast<float>(k) * 0.01f, wp, ioPrev, ioExtPrev);
+                }
+            }
+        };
+
+        if (!view3D) {
+            const int numPts = std::min(380, std::max(64, inner.w));
+            const float midY = inner.centerY();
+            const float ampH = static_cast<float>(inner.h) * 0.40f;
+
+            // Subtle FL slate-blue unison spread curves when Fruity Unison is linked
+            if (liveUnison && liveUnison->enabled && liveUnison->voices > 1 &&
+                (std::fabs(liveUnison->wtPosSpread) > 0.01f || std::fabs(liveUnison->warpSpread) > 0.01f))
+            {
+                std::vector<PointF> ghostPts(numPts);
+                for (int side : {-1, +1}) {
+                    float gPos = std::clamp(wtPos + static_cast<float>(side) * liveUnison->wtPosSpread * 0.5f, 0.0f, 1.0f);
+                    dsp::WarpParams gWp = previewWarp.withUnisonSpread(static_cast<float>(side) * liveUnison->warpSpread);
+                    float prev = 0.0f, extPrev = 0.0f;
+                    warmUpFeedback(gPos, gWp, prev, extPrev);
+                    for (int i = 0; i < numPts; ++i) {
+                        float ph = static_cast<float>(i) / static_cast<float>(numPts - 1);
+                        float y = evalSample(gPos, ph, gWp, prev, extPrev);
+                        ghostPts[i] = PointF{static_cast<float>(inner.x) + ph * static_cast<float>(inner.w), midY - y * ampH};
+                    }
+                    c.drawPolylineAA(ghostPts.data(), numPts, 1.1f, 0x6659C2EC);
+                }
+            }
+
+            std::vector<PointF> pts(numPts);
+            float prev = 0.0f, extPrev = 0.0f;
+            warmUpFeedback(wtPos, previewWarp, prev, extPrev);
+            for (int i = 0; i < numPts; ++i) {
+                float ph = static_cast<float>(i) / static_cast<float>(numPts - 1);
+                float y = evalSample(wtPos, ph, previewWarp, prev, extPrev);
+                pts[i] = PointF{static_cast<float>(inner.x) + ph * static_cast<float>(inner.w), midY - y * ampH};
+            }
+
+            // Authentic Ogun / Fruity Envelope Controller matte amber-coral curve + dusty translucent fill (ZERO neon glow!)
+            c.fillWaveformToZero(pts.data(), numPts, midY, 0x36F29927, 0x0CF29927);
+            c.drawPolylineAA(pts.data(), numPts, 1.75f, FLTheme::kFLAmber);
+
+            // Small FL-style circular node handles at start, mid, end (visual nod to FL envelope points!)
+            c.strokeCircle(pts[0].x + 2.0f, pts[0].y, 2.5f, 1.2f, FLTheme::kFLAmber);
+            c.strokeCircle(pts[numPts / 2].x, pts[numPts / 2].y, 2.5f, 1.2f, FLTheme::kFLAmber);
+        } else {
+            // Matte Image-Line 3D Wavetable Terrain on #212830 FL Graph Canvas
+            const int totalFrames = wt->numFrames();
+            const int displaySlices = std::clamp(totalFrames, 1, 34);
+            const int numPts = 110;
+
+            const float baseLeftX = static_cast<float>(inner.x) + 16.0f;
+            const float baseBottomY = static_cast<float>(inner.bottom()) - 18.0f;
+            const float sliceWidth = static_cast<float>(inner.w) * 0.66f;
+            const float depthSpanX = static_cast<float>(inner.w) * 0.23f;
+            const float depthSpanY = static_cast<float>(inner.h) * 0.50f;
+            const float ampH = static_cast<float>(inner.h) * 0.22f;
+
+            std::vector<PointF> slicePts(numPts);
+            int activeSliceIdx = static_cast<int>(std::round(std::clamp(wtPos, 0.0f, 1.0f) * static_cast<float>(displaySlices - 1)));
+
+            for (int s = displaySlices - 1; s >= 0; --s) {
+                float z = (displaySlices > 1) ? (static_cast<float>(s) / static_cast<float>(displaySlices - 1)) : 0.0f;
+                float ox = baseLeftX + z * depthSpanX;
+                float oy = baseBottomY - z * depthSpanY;
+
+                float prev = 0.0f, extPrev = 0.0f;
+                warmUpFeedback(z, previewWarp, prev, extPrev);
+                for (int i = 0; i < numPts; ++i) {
+                    float ph = static_cast<float>(i) / static_cast<float>(numPts - 1);
+                    float y = evalSample(z, ph, previewWarp, prev, extPrev);
+                    slicePts[i] = PointF{ox + ph * sliceWidth, oy - y * ampH};
+                }
+
+                bool isActive = (s == activeSliceIdx);
+                c.fillSliceOcclusionSkirt(slicePts.data(), numPts, ampH + 8.0f, 0xDF212830);
+
+                if (isActive) {
+                    c.fillWaveformToZero(slicePts.data(), numPts, oy, 0x42F29927, 0x0CF29927);
+                    c.drawPolylineAA(slicePts.data(), numPts, 1.9f, FLTheme::kFLAmber);
+                } else {
+                    Color ridgeCol = LerpColor(0xFF7CA482, 0xFF43594B, z * 0.8f);
+                    c.drawPolylineAA(slicePts.data(), numPts, 1.1f, ridgeCol);
+                }
+            }
+        }
+    }
+
+    if (dragFileHover) {
+        c.fillRect(inner.x, inner.y, inner.w, inner.h, 0xCC1E242B);
+        c.drawTextRole(inner.centerX(), inner.centerY() - 9.0f, "DROP WAVETABLE (.WAV)",
+                       16.0f, FLTheme::kFLAmber, FontRole::FLCondensed, TextAlign::Center);
+    }
+
+    c.resetClip();
+
+    // Bottom 16px FL Studio Graph Status / Position Scrollbar Strip (exact match to VFX Envelope / Ogun bottom bar!)
+    c.fillRect(stripBox.x, stripBox.y, stripBox.w, stripBox.h, FLTheme::kPanelSubBar);
+    c.strokeRect1px(stripBox.x, stripBox.y, stripBox.w, stripBox.h, FLTheme::kGrooveDark);
+
+    if (wt) {
+        // Position thumb track reflecting WT POS
+        int trackX = stripBox.x + 16;
+        int trackW = stripBox.w - 110;
+        c.fillRect(trackX, stripBox.y + 3, trackW, stripBox.h - 6, 0xFF21262B);
+        int thumbW = std::max(18, trackW / std::max(1, std::min(16, wt->numFrames())));
+        int thumbX = trackX + static_cast<int>(std::round(std::clamp(wtPos, 0.0f, 1.0f) * static_cast<float>(trackW - thumbW)));
+        c.fillRect(thumbX, stripBox.y + 3, thumbW, stripBox.h - 6, 0xFF454E57);
+
+        char frameTxt[48]{};
+        int curF = 1 + static_cast<int>(std::round(std::clamp(wtPos, 0.0f, 1.0f) * static_cast<float>(wt->numFrames() - 1)));
+        std::snprintf(frameTxt, sizeof(frameTxt), "FRAME %d / %d", curF, wt->numFrames());
+        c.drawTextRole(static_cast<float>(stripBox.right()) - 8.0f, static_cast<float>(stripBox.y) + 1.0f,
+                       frameTxt, 11.5f, FLTheme::kTextLabel, FontRole::FLCondensed, TextAlign::Right);
+    }
+}
+
+void DrawFLUnisonGraph(
+    VectorCanvas& c,
+    const RectI& bounds,
+    const dsp::UnisonParams& up)
+{
+    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, FLTheme::kGraphBg);
+    c.strokeRect1px(bounds.x, bounds.y, bounds.w, bounds.h, FLTheme::kGrooveDark);
+
+    RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
+    c.pushClip(inner);
+
+    for (int gx = 1; gx < 8; ++gx) {
+        int px = inner.x + (inner.w * gx) / 8;
+        c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? FLTheme::kGraphAxis : FLTheme::kGraphGridMinor);
+    }
+    for (int gy = 1; gy < 4; ++gy) {
+        int py = inner.y + (inner.h * gy) / 4;
+        c.fillRect(inner.x, py, inner.w, 1, FLTheme::kGraphGridMinor);
+    }
+
+    int midX = inner.x + inner.w / 2;
+    int botY = inner.bottom() - 8;
+    c.fillRect(inner.x + 6, botY, inner.w - 12, 1, FLTheme::kGraphAxis);
+
+    const auto dist = dsp::ComputeUnisonDistribution(up, 2026u);
+    const float halfSpanX = static_cast<float>(inner.w) * 0.43f;
+    const float maxNeedleH = static_cast<float>(inner.h) - 28.0f;
+
+    for (int i = 0; i < dist.count; ++i) {
+        const auto& vd = dist.voices[i];
+        float stackOff = 0.0f;
+        if (vd.stackLayer == 1) {
+            stackOff = (up.stack == dsp::UnisonStack::CenterSub12) ? -12.0f :
+                       (up.stack == dsp::UnisonStack::CenterSub24) ? -24.0f :
+                       (up.stack == dsp::UnisonStack::Fifth) ? 7.0f : 12.0f;
+        } else if (vd.stackLayer == 2) {
+            stackOff = (up.stack == dsp::UnisonStack::OctaveFifth) ? 7.0f : 24.0f;
+        }
+        float normDet = (up.rangeSemitones > 0) ? std::clamp((vd.pitchOffsetSemitones - stackOff) / 2.0f, -1.0f, 1.0f) : 0.0f;
+        float posX = static_cast<float>(midX) + (0.65f * normDet + 0.35f * vd.pan) * halfSpanX;
+        float topY = static_cast<float>(botY) - std::clamp(vd.rawGain, 0.08f, 1.0f) * maxNeedleH;
+
+        Color col = (vd.stackLayer == 0) ? FLTheme::kFLAmber :
+                    ((vd.stackLayer == 1) ? FLTheme::kFLSage : FLTheme::kFLCyan);
+
+        c.drawLineAA(posX, static_cast<float>(botY), posX, topY, 1.6f, col);
+        c.strokeCircle(posX, topY, 2.2f, 1.3f, col);
+    }
+
+    char info[64]{};
+    std::snprintf(info, sizeof(info), "%d %s  -  %s",
+                  dist.count, dist.count == 1 ? "Voice" : "Voices", dsp::UnisonModeName(up.mode));
+    c.drawTextRole(static_cast<float>(inner.x) + 7.0f, static_cast<float>(inner.y) + 4.0f,
+                   info, 11.5f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Left);
+
+    c.resetClip();
+}
+
+void DrawFLPatcherOnlyNotice(VectorCanvas& c) {
+    c.fillRect(0, 0, c.width(), c.height() - 36, 0xEC252A30);
+    float cx = static_cast<float>(c.width()) * 0.5f;
+    float cy = static_cast<float>(c.height() - 36) * 0.5f;
+
+    c.drawTextRole(cx, cy - 22.0f, "PATCHER MODULE", 20.0f, FLTheme::kFLAmber, FontRole::FLSectionSlant, TextAlign::Center);
+    c.drawTextRole(cx, cy + 6.0f, "Designed exclusively for use inside FL Studio Patcher.",
+                   12.5f, FLTheme::kTextBright, FontRole::UIRegular, TextAlign::Center);
+}
+
+} // namespace fwt::ui::FLWidgets

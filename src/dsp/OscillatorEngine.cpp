@@ -1,0 +1,349 @@
+#include "OscillatorEngine.hpp"
+
+#include <cmath>
+
+namespace fwt::dsp {
+
+namespace {
+constexpr double kReferenceC5Hz = 261.6255653005986;
+constexpr double kCentsToOctave = 1.0 / 1200.0;
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kQuarterPi = 0.7853981633974483f;
+} // namespace
+
+PolyWavetableEngine::PolyWavetableEngine()
+    : m_wavetable(WavetableData::CreateDefaultSaw()) {}
+
+void PolyWavetableEngine::setSampleRate(float sr) noexcept {
+    m_sampleRate = std::max(8000.0f, sr);
+    m_invSampleRate = 1.0f / m_sampleRate;
+}
+
+float PolyWavetableEngine::nextRand01() noexcept {
+    m_rngState ^= m_rngState << 13;
+    m_rngState ^= m_rngState >> 17;
+    m_rngState ^= m_rngState << 5;
+    return static_cast<float>(m_rngState & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+}
+
+bool PolyWavetableEngine::hasPendingAudio() const noexcept {
+    if (std::fabs(m_declickTailL) > 1e-6f || std::fabs(m_declickTailR) > 1e-6f) {
+        return true;
+    }
+    for (const auto& v : m_voices) {
+        if (v.active) return true;
+    }
+    return false;
+}
+
+int PolyWavetableEngine::triggerVoice(
+    intptr_t flHostTag,
+    const void* flVoiceParamsPtr,
+    float initPitchCents,
+    float initVol,
+    float initPan,
+    float initModX,
+    float initModY,
+    const OscCoreParams& core) noexcept
+{
+    int chosen = -1;
+    for (int i = 0; i < kMaxPolyNotes; ++i) {
+        if (!m_voices[i].active) {
+            chosen = i;
+            break;
+        }
+    }
+    if (chosen < 0) {
+        float lowestScore = 2.0f;
+        for (int i = 0; i < kMaxPolyNotes; ++i) {
+            float score = (m_voices[i].releasing ? 0.0f : 1.0f) + m_voices[i].releaseProgress * 0.5f;
+            if (score < lowestScore) {
+                lowestScore = score;
+                chosen = i;
+            }
+        }
+        if (chosen < 0) chosen = 0;
+        // Preserve stolen voice's last instantaneous amplitude into de-click tail so stealing never clicks!
+        m_declickTailL += m_voices[chosen].lastOutL;
+        m_declickTailR += m_voices[chosen].lastOutR;
+    }
+
+    auto& v = m_voices[chosen];
+    v.active = true;
+    v.releasing = false;
+    v.flHostVoiceTag = flHostTag;
+    v.flVoiceParamsPtr = flVoiceParamsPtr;
+    v.attackProgress = 0.0f;   // Starts at exact 0.0 amplitude on sample 0!
+    v.releaseProgress = 1.0f;
+    v.lastOutL = 0.0f;
+    v.lastOutR = 0.0f;
+    v.initialized = false;
+    v.voicePitchCents = initPitchCents;
+    v.voiceVol = initVol;
+    v.voicePan = initPan;
+    v.voiceModX = initModX;
+    v.voiceModY = initModY;
+    v.smoothedWtPos = core.wtPos;
+
+    m_rngState += 0x9E3779B9u;
+    v.randomSeed = m_rngState;
+
+    float basePhase = wrapPhase01(core.phaseOffset);
+    float randAmt = std::clamp(core.randPhase, 0.0f, 1.0f);
+
+    for (int u = 0; u < kMaxUnisonVoices; ++u) {
+        float jitter = (randAmt < 1e-4f) ? 0.0f : (nextRand01() * randAmt);
+        v.subPhases[u] = wrapPhase01(basePhase + jitter);
+        v.subModPhases[u] = wrapPhase01(jitter * 0.5f);
+        v.subPrevOut1[u] = 0.0f;
+        v.subPrevOut2[u] = 0.0f;
+        v.subModPrevOut1[u] = 0.0f;
+        v.subModPrevOut2[u] = 0.0f;
+    }
+
+    return chosen;
+}
+
+void PolyWavetableEngine::releaseVoice(int slotIdx) noexcept {
+    if (slotIdx >= 0 && slotIdx < kMaxPolyNotes && m_voices[slotIdx].active) {
+        m_voices[slotIdx].releasing = true;
+    }
+}
+
+void PolyWavetableEngine::killVoice(int slotIdx) noexcept {
+    if (slotIdx >= 0 && slotIdx < kMaxPolyNotes) {
+        auto& v = m_voices[slotIdx];
+        if (v.active) {
+            m_declickTailL += v.lastOutL;
+            m_declickTailR += v.lastOutR;
+        }
+        v.active = false;
+        v.releasing = false;
+        v.lastOutL = 0.0f;
+        v.lastOutR = 0.0f;
+        v.flVoiceParamsPtr = nullptr;
+    }
+}
+
+void PolyWavetableEngine::killAllVoices() noexcept {
+    for (auto& v : m_voices) {
+        v.active = false;
+        v.releasing = false;
+        v.lastOutL = 0.0f;
+        v.lastOutR = 0.0f;
+        v.flVoiceParamsPtr = nullptr;
+    }
+    m_declickTailL = 0.0f;
+    m_declickTailR = 0.0f;
+}
+
+void PolyWavetableEngine::renderBlock(
+    float (*outStereo)[2],
+    int numFrames,
+    const OscCoreParams& core,
+    const WarpParams& warp,
+    const UnisonParams& unison,
+    const ExternalOscillatorSource* extModSource,
+    intptr_t* outFinishedHostTags,
+    int& outFinishedCount) noexcept
+{
+    outFinishedCount = 0;
+    if (numFrames <= 0 || !m_wavetable) return;
+
+    // 1. Drain smooth 2.5ms anti-click tail from any abruptly killed/stolen voice
+    if (std::fabs(m_declickTailL) > 1e-6f || std::fabs(m_declickTailR) > 1e-6f) {
+        const float tailDecay = std::exp(-1.0f / std::max(24.0f, 0.0022f * m_sampleRate));
+        for (int n = 0; n < numFrames; ++n) {
+            m_declickTailL *= tailDecay;
+            m_declickTailR *= tailDecay;
+            outStereo[n][0] += m_declickTailL;
+            outStereo[n][1] += m_declickTailR;
+        }
+        if (std::fabs(m_declickTailL) < 1e-6f) m_declickTailL = 0.0f;
+        if (std::fabs(m_declickTailR) < 1e-6f) m_declickTailR = 0.0f;
+    }
+
+    const WavetableData* wt = m_wavetable.get();
+    const bool hasValidExtMod = (extModSource != nullptr && extModSource->isValid());
+
+    WarpParams baseWarp = warp;
+    baseWarp.hasExternalFrom = hasValidExtMod;
+
+    const float basePitchOffsetCents =
+        static_cast<float>(core.octave * 1200 + core.semitones * 100) +
+        core.fineCents + core.coarseSemis * 100.0f;
+
+    float extPitchOffsetCents = 0.0f;
+    if (hasValidExtMod) {
+        const auto& ec = extModSource->core;
+        extPitchOffsetCents =
+            static_cast<float>(ec.octave * 1200 + ec.semitones * 100) +
+            ec.fineCents + ec.coarseSemis * 100.0f;
+    }
+
+    // 2.8 ms raised-cosine S-curve attack (zero click at Note-On!) & 6.5 ms raised-cosine S-curve release
+    const float attackStep  = 1.0f / std::max(48.0f, 0.0028f * m_sampleRate);
+    const float releaseStep = 1.0f / std::max(96.0f, 0.0065f * m_sampleRate);
+    const float wtSmoothCoeff = 1.0f - std::exp(-1.0f / std::max(16.0f, 0.003f * m_sampleRate));
+
+    for (int vi = 0; vi < kMaxPolyNotes; ++vi) {
+        auto& v = m_voices[vi];
+        if (!v.active) continue;
+
+        float voiceWtOffset = 0.0f;
+        float voiceWarpMod = 0.0f;
+        float voicePitchModCents = 0.0f;
+        float voiceDetuneMod = 0.0f;
+
+        auto applyMod = [&](VoiceModTarget target, float val) {
+            switch (target) {
+                case VoiceModTarget::WavetablePos: voiceWtOffset += val * 0.5f; break;
+                case VoiceModTarget::WarpAmount:   voiceWarpMod += val; break;
+                case VoiceModTarget::PitchOctave:  voicePitchModCents += val * 1200.0f; break;
+                case VoiceModTarget::UnisonDetune: voiceDetuneMod += val * 0.5f; break;
+                default: break;
+            }
+        };
+        applyMod(core.modXTarget, v.voiceModX);
+        applyMod(core.modYTarget, v.voiceModY);
+
+        UnisonParams voiceUnison = unison;
+        if (std::fabs(voiceDetuneMod) > 1e-4f) {
+            voiceUnison.detune = std::clamp(voiceUnison.detune + voiceDetuneMod, 0.0f, 1.0f);
+        }
+
+        const UnisonDistribution dist = ComputeUnisonDistribution(voiceUnison, v.randomSeed);
+        const int numSub = dist.count;
+
+        std::array<float, kMaxUnisonVoices> subPhaseInc{};
+        std::array<float, kMaxUnisonVoices> subModPhaseInc{};
+        std::array<WarpParams, kMaxUnisonVoices> subWarp{};
+
+        const float noteBaseCents = v.voicePitchCents + voicePitchModCents;
+
+        for (int u = 0; u < numSub; ++u) {
+            const auto& ud = dist.voices[u];
+            double totalCents = static_cast<double>(noteBaseCents + basePitchOffsetCents) +
+                                static_cast<double>(ud.pitchOffsetSemitones) * 100.0;
+            double freqHz = kReferenceC5Hz * std::exp2(totalCents * kCentsToOctave);
+            freqHz = std::clamp(freqHz, 1.0, static_cast<double>(m_sampleRate) * 0.48);
+            subPhaseInc[u] = static_cast<float>(freqHz) * m_invSampleRate;
+
+            if (hasValidExtMod) {
+                double modCents = static_cast<double>(noteBaseCents + extPitchOffsetCents) +
+                                  static_cast<double>(ud.pitchOffsetSemitones) * 100.0;
+                double modHz = kReferenceC5Hz * std::exp2(modCents * kCentsToOctave);
+                modHz = std::clamp(modHz, 1.0, static_cast<double>(m_sampleRate) * 0.48);
+                subModPhaseInc[u] = static_cast<float>(modHz) * m_invSampleRate;
+            }
+
+            subWarp[u] = baseWarp.withUnisonSpread(ud.warpOffset + voiceWarpMod);
+        }
+
+        float combinedPan = std::clamp(v.voicePan + core.pan, -1.0f, 1.0f);
+        float panAngle = (combinedPan + 1.0f) * kQuarterPi;
+        float baseAmp = v.voiceVol * core.level;
+        float targetGainL = baseAmp * std::cos(panAngle) * 1.41421356f;
+        float targetGainR = baseAmp * std::sin(panAngle) * 1.41421356f;
+        float targetBaseWtPos = std::clamp(core.wtPos + voiceWtOffset, 0.0f, 1.0f);
+
+        if (!v.initialized) {
+            v.smoothedGainL = targetGainL;
+            v.smoothedGainR = targetGainR;
+            v.smoothedWtPos = targetBaseWtPos;
+            v.initialized = true;
+        }
+
+        const float invFrames = 1.0f / static_cast<float>(numFrames);
+        const float stepGainL = (targetGainL - v.smoothedGainL) * invFrames;
+        const float stepGainR = (targetGainR - v.smoothedGainR) * invFrames;
+        const bool needQuadSelf = (baseWarp.enabled && (baseWarp.rmSelf > 1e-4f || std::fabs(voiceUnison.warpSpread) > 1e-4f));
+
+        for (int n = 0; n < numFrames; ++n) {
+            v.smoothedGainL += stepGainL;
+            v.smoothedGainR += stepGainR;
+            v.smoothedWtPos += (targetBaseWtPos - v.smoothedWtPos) * wtSmoothCoeff;
+
+            // Smooth S-curve attack envelope: starts at exact 0.0 on sample 0!
+            float atkEnv = 1.0f;
+            if (v.attackProgress < 1.0f) {
+                atkEnv = 0.5f * (1.0f - std::cos(kPi * v.attackProgress));
+                v.attackProgress = std::min(1.0f, v.attackProgress + attackStep);
+            }
+
+            // Smooth S-curve release envelope
+            float relEnv = 1.0f;
+            if (v.releasing) {
+                v.releaseProgress -= releaseStep;
+                if (v.releaseProgress <= 0.0f) {
+                    v.releaseProgress = 0.0f;
+                    v.active = false;
+                    v.lastOutL = 0.0f;
+                    v.lastOutR = 0.0f;
+                    if (outFinishedHostTags) {
+                        outFinishedHostTags[outFinishedCount++] = v.flHostVoiceTag;
+                    }
+                    break;
+                }
+                relEnv = 0.5f * (1.0f - std::cos(kPi * v.releaseProgress));
+            }
+
+            float sumL = 0.0f;
+            float sumR = 0.0f;
+
+            for (int u = 0; u < numSub; ++u) {
+                const auto& ud = dist.voices[u];
+                const auto& wp = subWarp[u];
+                float effWtPos = std::clamp(v.smoothedWtPos + ud.wtPosOffset, 0.0f, 1.0f);
+
+                float extSample = 0.0f;
+                if (hasValidExtMod && (wp.fmFrom > 1e-4f || wp.amFrom > 1e-4f || wp.rmFrom > 1e-4f)) {
+                    float mPrev = 0.5f * (v.subModPrevOut1[u] + v.subModPrevOut2[u]);
+                    WarpParams mWp = extModSource->selfWarp;
+                    mWp.hasExternalFrom = false;
+                    WarpedPhaseResult mRes = ApplyPhaseWarps(v.subModPhases[u], mWp, 0.0f, mPrev);
+                    float mRaw = extModSource->sampleFn(
+                        extModSource->samplerCtx, extModSource->core.wtPos, mRes.phase, subModPhaseInc[u] * mRes.freqScale) * mRes.windowGain;
+                    float mQuad = (mWp.enabled && mWp.rmSelf > 1e-4f)
+                        ? extModSource->sampleFn(
+                              extModSource->samplerCtx, extModSource->core.wtPos, wrapPhase01(mRes.phase + 0.25f), subModPhaseInc[u] * mRes.freqScale)
+                        : 0.0f;
+                    extSample = ApplyAmplitudeWarps(mRaw, v.subModPhases[u], mWp, 0.0f, mQuad);
+
+                    v.subModPrevOut2[u] = v.subModPrevOut1[u];
+                    v.subModPrevOut1[u] = extSample;
+                    v.subModPhases[u] = wrapPhase01(v.subModPhases[u] + subModPhaseInc[u]);
+                }
+
+                float selfPrev = 0.5f * (v.subPrevOut1[u] + v.subPrevOut2[u]);
+                float rawP = v.subPhases[u];
+                WarpedPhaseResult wRes = ApplyPhaseWarps(rawP, wp, extSample, selfPrev);
+
+                float effNormFreq = subPhaseInc[u] * wRes.freqScale;
+                float rawY = wt->sampleBandlimited(effWtPos, wRes.phase, effNormFreq) * wRes.windowGain;
+                float quadY = (needQuadSelf && wp.rmSelf > 1e-4f)
+                    ? wt->sampleBandlimited(effWtPos, wrapPhase01(wRes.phase + 0.25f), effNormFreq)
+                    : 0.0f;
+
+                float y = ApplyAmplitudeWarps(rawY, rawP, wp, extSample, quadY);
+
+                v.subPrevOut2[u] = v.subPrevOut1[u];
+                v.subPrevOut1[u] = y;
+                v.subPhases[u] = wrapPhase01(rawP + subPhaseInc[u]);
+
+                sumL += y * ud.gainL;
+                sumR += y * ud.gainR;
+            }
+
+            float env = atkEnv * relEnv;
+            float outL = sumL * v.smoothedGainL * env;
+            float outR = sumR * v.smoothedGainR * env;
+            v.lastOutL = outL;
+            v.lastOutR = outR;
+            outStereo[n][0] += outL;
+            outStereo[n][1] += outR;
+        }
+    }
+}
+
+} // namespace fwt::dsp

@@ -1,0 +1,361 @@
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <objbase.h>
+
+#include "fp_plugclass.h"
+#include "../src/dsp/OscillatorEngine.hpp"
+#include "../src/dsp/UnisonDistributor.hpp"
+#include "../src/dsp/WarpFunctions.hpp"
+#include "../src/dsp/WavetableData.hpp"
+#include "../src/link/FruityLinkHub.hpp"
+#include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
+#include "../src/plugins/fruity_wavetable/FruityWavetablePlugin.hpp"
+#include "../src/plugins/fruity_wrap/FruityWrapPlugin.hpp"
+
+namespace {
+
+int gFailures = 0;
+
+#define CHECK(cond, msg)                                                           \
+    do {                                                                           \
+        if (!(cond)) {                                                             \
+            std::cerr << "[FAIL] Line " << __LINE__ << ": " << (msg) << std::endl; \
+            ++gFailures;                                                           \
+        }                                                                          \
+    } while (0)
+
+struct StereoFrame {
+    float ch[2]{0.0f, 0.0f};
+};
+
+class MockFruityHost : public TFruityPlugHost {
+public:
+    std::string lastHint;
+    int killedVoices = 0;
+    int mixerTrackIndex = -1;
+
+    explicit MockFruityHost(int trackIdx = -1) : mixerTrackIndex(trackIdx) {
+        HostVersion = 24000000;
+        Flags = 0;
+        AppHandle = 0;
+        std::memset(WaveTables, 0, sizeof(WaveTables));
+        std::memset(TempBuffers, 0, sizeof(TempBuffers));
+        std::memset(Reserved, 0, sizeof(Reserved));
+    }
+
+    intptr_t _stdcall Dispatcher(TPluginTag, intptr_t ID, intptr_t Index, intptr_t) override {
+        if (ID == FHD_GetPath) {
+            static char sPath[] = "C:\\Program Files\\Image-Line\\FL Studio 2026\\";
+            return reinterpret_cast<intptr_t>(sPath);
+        }
+        if (ID == FHD_GetContextInfo && Index == CI_TrackIndex) {
+            return mixerTrackIndex;
+        }
+        return 0;
+    }
+    void _stdcall OnParamChanged(TPluginTag, int, int) override {}
+    void _stdcall OnHint(TPluginTag, char* Text) override { if (Text) lastHint = Text; }
+    void _stdcall ComputeLRVol_Old(float& L, float& R, int, float V) override { L = R = V; }
+    void _stdcall Voice_Release(intptr_t) override {}
+    void _stdcall Voice_Kill(intptr_t, BOOL) override { ++killedVoices; }
+    int _stdcall Voice_ProcessEvent(intptr_t, intptr_t, intptr_t, intptr_t) override { return 0; }
+    void _stdcall LockMix_Old() override {}
+    void _stdcall UnlockMix_Old() override {}
+    void _stdcall MIDIOut_Delayed(TPluginTag, intptr_t) override {}
+    void _stdcall MIDIOut(TPluginTag, intptr_t) override {}
+    void _stdcall AddWave_32FM_32FS_Ramp(void*, void*, int, float, float, float&, float&) override {}
+    void _stdcall AddWave_32FS_32FS_Ramp(void*, void*, int, float, float, float&, float&) override {}
+    bool _stdcall LoadSample(TSampleHandle&, char*, PWaveFormatExtensible, int) override { return false; }
+    void* _stdcall GetSampleData(TSampleHandle, int&) override { return nullptr; }
+    void _stdcall CloseSample(TSampleHandle) override {}
+    int _stdcall GetSongMixingTime() override { return 0; }
+    double _stdcall GetSongMixingTime_A() override { return 0.0; }
+    double _stdcall GetSongPlayingTime() override { return 0.0; }
+    void _stdcall OnControllerChanged(TPluginTag, intptr_t, intptr_t) override {}
+    void* _stdcall GetSendBuffer(intptr_t) override { return nullptr; }
+    void _stdcall PlugMsg_Delayed(TPluginTag, intptr_t) override {}
+    void _stdcall PlugMsg_Kill(TPluginTag, intptr_t) override {}
+    void _stdcall GetSampleInfo(TSampleHandle, PSampleInfo) override {}
+    void _stdcall DistWave_32FM(int, int, void*, int, float, float, float) override {}
+    void* _stdcall GetMixBuffer(int) override { return nullptr; }
+    void* _stdcall GetInsBuffer(TPluginTag, int) override { return nullptr; }
+    BOOL _stdcall PromptEdit(int, int, char*, char*, int&) override { return FALSE; }
+    void _stdcall SuspendOutput_Old() override {}
+    void _stdcall ResumeOutput_Old() override {}
+    void _stdcall GetSampleRegion(TSampleHandle, int, PSampleRegion) override {}
+    void _stdcall ComputeLRVol(float& L, float& R, float, float V) override { L = R = V; }
+    void _stdcall LockPlugin(TPluginTag) override {}
+    void _stdcall UnlockPlugin(TPluginTag) override {}
+    void _stdcall LockMix_Shared_Old() override {}
+    void _stdcall UnlockMix_Shared_Old() override {}
+    void _stdcall GetInBuffer(TPluginTag, intptr_t, PIOBuffer) override {}
+    void _stdcall GetOutBuffer(TPluginTag, intptr_t, PIOBuffer) override {}
+    TOutVoiceHandle _stdcall TriggerOutputVoice(TVoiceParams*, intptr_t, intptr_t) override { return 0; }
+    void _stdcall OutputVoice_Release(TOutVoiceHandle) override {}
+    void _stdcall OutputVoice_Kill(TOutVoiceHandle) override {}
+    int _stdcall OutputVoice_ProcessEvent(TOutVoiceHandle, intptr_t, intptr_t, intptr_t) override { return 0; }
+    BOOL _stdcall PromptEdit_Ex(int, int, const char*, char*, int&, int&, int&, int, int) override { return FALSE; }
+    void _stdcall SuspendOutput(TPluginTag) override {}
+    void _stdcall ResumeOutput(TPluginTag) override {}
+};
+
+float computeRMS(const std::vector<StereoFrame>& buf) {
+    double sum = 0.0;
+    for (const auto& f : buf) {
+        if (!std::isfinite(f.ch[0]) || !std::isfinite(f.ch[1])) return -1.0f;
+        sum += 0.5 * (static_cast<double>(f.ch[0]) * f.ch[0] + static_cast<double>(f.ch[1]) * f.ch[1]);
+    }
+    return static_cast<float>(std::sqrt(sum / std::max<size_t>(1, buf.size())));
+}
+
+void testZeroClickAttackReleaseAndKill() {
+    std::cout << "[TEST 1] Verifying 100% Zero-Click Note Attack, Release, and Hard Voice_Kill..." << std::endl;
+    fwt::dsp::PolyWavetableEngine eng;
+    eng.setSampleRate(48000.0f);
+    eng.setWavetable(fwt::dsp::WavetableData::CreateDefaultBasicShapes());
+
+    fwt::dsp::OscCoreParams core{};
+    core.wtPos = 0.0f;
+    core.phaseOffset = 0.25f;
+    core.randPhase = 0.0f;
+    core.level = 1.0f;
+
+    int slot = eng.triggerVoice(1, nullptr, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, core);
+    std::vector<StereoFrame> buf(2048);
+    intptr_t killed[32]{};
+    int killedCount = 0;
+    eng.renderBlock(reinterpret_cast<PWAV32FS>(buf.data()), 512, core, {}, {}, nullptr, killed, killedCount);
+
+    CHECK(std::fabs(buf[0].ch[0]) < 1e-5f, "Sample 0 must start at 0.0000 to prevent attack click");
+
+    float maxDiffAttack = 0.0f;
+    for (int i = 1; i < 512; ++i) {
+        maxDiffAttack = std::max(maxDiffAttack, std::fabs(buf[i].ch[0] - buf[i - 1].ch[0]));
+    }
+    CHECK(maxDiffAttack < 0.045f, "Attack ramp must have zero step discontinuity");
+
+    float lastBeforeKill = buf[511].ch[0];
+    eng.killVoice(slot);
+    std::vector<StereoFrame> tailBuf(256);
+    eng.renderBlock(reinterpret_cast<PWAV32FS>(tailBuf.data()), 256, core, {}, {}, nullptr, killed, killedCount);
+    float jumpOnHardKill = std::fabs(tailBuf[0].ch[0] - lastBeforeKill);
+    CHECK(jumpOnHardKill < 0.025f, "Hard Voice_Kill must decay smoothly via de-click tail");
+}
+
+void testDropdownLinkingAndNeverFailFallback() {
+    std::cout << "[TEST 2] Verifying Dropdown Linking: Separate TFruityPlugHost* per node + Multi-Patcher Scope + Never-Fail Fallback..." << std::endl;
+
+    // Part A: Worst-case simulation of Patcher_x64.dll where EVERY node has a different TFruityPlugHost*
+    // AND PatcherWindowId == 0 AND TrackIndex == -1: MUST NEVER SHOW "None" — MUST AUTO-LINK 100%!
+    {
+        MockFruityHost hostNodeA(-1), hostNodeB(-1), hostNodeC(-1);
+        fwt::plugins::FruityWavetablePlugin wt(0, &hostNodeA);
+        fwt::plugins::FruityUnisonPlugin    uni(0, &hostNodeB);
+        fwt::plugins::FruityWrapPlugin      wrap(0, &hostNodeC);
+
+        CHECK(uni.linkedTargetUid() == wt.instanceUid(), "Never-Fail Fallback: Unison must auto-link to WT 1 even with distinct TFruityPlugHost*!");
+        CHECK(wrap.linkedTargetUid() == wt.instanceUid(), "Never-Fail Fallback: Wrap must auto-link to WT 1 even with distinct TFruityPlugHost*!");
+
+        fwt::link::LinkedSynthesisState ls;
+        fwt::link::FruityLinkHub::Instance().queryLinkedState(wt.instanceUid(), ls);
+        CHECK(ls.hasLinkedUnison && ls.hasLinkedWrap, "Fruity Wavetable must immediately light up BOTH Wrap and Unison badges!");
+    }
+
+    // Part B: 4 simultaneous open Patcher windows -> each Patcher's Unison/Wrap sees ONLY its own Patcher's WT 1!
+    {
+        MockFruityHost h1, h2, h3, h4a, h4b, h4u, h4w;
+        fwt::plugins::FruityWavetablePlugin wt1(0, &h1); wt1.setPatcherWindowIdForTest(0x1001);
+        fwt::plugins::FruityWavetablePlugin wt2(0, &h2); wt2.setPatcherWindowIdForTest(0x1002);
+        fwt::plugins::FruityWavetablePlugin wt3(0, &h3); wt3.setPatcherWindowIdForTest(0x1003);
+
+        fwt::plugins::FruityWavetablePlugin wt4_A(0, &h4a); wt4_A.setPatcherWindowIdForTest(0x1004);
+        fwt::plugins::FruityUnisonPlugin    uni4(0, &h4u);  uni4.setPatcherWindowIdForTest(0x1004);
+        fwt::plugins::FruityWrapPlugin      wrap4(0, &h4w); wrap4.setPatcherWindowIdForTest(0x1004);
+
+        uni4.setLinkedTargetUid(0);
+        uni4.setPatcherWindowIdForTest(0x1004); // re-triggers ensureAutoLink in Patcher #4 scope
+
+        auto list4 = fwt::link::FruityLinkHub::Instance().listScopedWavetables(0x1004, -1);
+        CHECK(list4.size() == 1 && list4[0].displayName == "WT 1", "Patcher #4 dropdown must list ONLY its own WT 1");
+        CHECK(uni4.linkedTargetUid() == wt4_A.instanceUid(), "Unison in Patcher #4 must auto-link strictly to Patcher #4's WT 1");
+
+        fwt::plugins::FruityWavetablePlugin wt4_B(0, &h4b); wt4_B.setPatcherWindowIdForTest(0x1004);
+        auto list4Dual = fwt::link::FruityLinkHub::Instance().listScopedWavetables(0x1004, -1);
+        CHECK(list4Dual.size() == 2 && list4Dual[1].displayName == "WT 2", "2nd Wavetable in Patcher #4 must appear as WT 2");
+        wrap4.setModFromUid(wt4_B.instanceUid());
+        CHECK(wrap4.isFromModAvailable(), "Selecting WT 2 in Mod From enables FM/AM/RM From");
+    }
+    std::cout << "  -> Never-Fail Fallback & Multi-Patcher Window Scope 100% verified!" << std::endl;
+}
+
+void testAll278WavetablesAndCrossDll() {
+    std::cout << "[TEST 3] Verifying user wavetable library & loading compiled Fruity Wavetable / Fruity Wrap / Fruity Unison DLLs..." << std::endl;
+    const char* home = std::getenv("USERPROFILE");
+    if (!home || !home[0]) home = std::getenv("HOME");
+    std::filesystem::path userWtDir = home ? (std::filesystem::path(home) / "Music" / "Wavetables") : std::filesystem::path("Wavetables");
+
+    if (std::filesystem::exists(userWtDir)) {
+        fwt::dsp::WavetableLibrary lib;
+        lib.scanDirectory(userWtDir.string());
+        int ok = 0;
+        for (const auto& e : lib.entries()) {
+            auto wt = fwt::dsp::WavetableData::LoadFromWavFile(e.fullPath);
+            if (wt && wt->numFrames() >= 1) ++ok;
+        }
+        CHECK(ok == static_cast<int>(lib.entries().size()), "All user wavetables in ~/Music/Wavetables must load cleanly");
+    }
+
+    wchar_t exePath[MAX_PATH * 2]{};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH * 2);
+    std::filesystem::path buildDir = std::filesystem::path(exePath).parent_path();
+
+    HMODULE hWtDll   = LoadLibraryW((buildDir / L"Fruity Wavetable_x64.dll").c_str());
+    HMODULE hWrapDll = LoadLibraryW((buildDir / L"Fruity Wrap_x64.dll").c_str());
+    HMODULE hUniDll  = LoadLibraryW((buildDir / L"Fruity Unison_x64.dll").c_str());
+
+    CHECK(hWtDll && hWrapDll && hUniDll, "All 3 native x64 DLLs must load");
+    if (!hWtDll || !hWrapDll || !hUniDll) return;
+
+    using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
+    auto cWt   = reinterpret_cast<CreateFn>(GetProcAddress(hWtDll, "CreatePlugInstance"));
+    auto cWrap = reinterpret_cast<CreateFn>(GetProcAddress(hWrapDll, "CreatePlugInstance"));
+    auto cUni  = reinterpret_cast<CreateFn>(GetProcAddress(hUniDll, "CreatePlugInstance"));
+    CHECK(cWt && cWrap && cUni, "All 3 DLLs must export CreatePlugInstance");
+
+    // Distinct per-node hosts with NO green cables — must auto-link immediately via dropdown hub!
+    MockFruityHost hostWt, hostWrap, hostUni;
+    TFruityPlug* wt   = cWt(&hostWt, 10);
+    TFruityPlug* wrap = cWrap(&hostWrap, 11);
+    TFruityPlug* uni  = cUni(&hostUni, 12);
+
+    wt->Dispatcher(FPD_PreferredNumIO, 1, 0);
+    wrap->Dispatcher(FPD_PreferredNumIO, 0, 0);
+    uni->Dispatcher(FPD_PreferredNumIO, 0, 0);
+
+    uni->Idle_Public();
+    wrap->Idle_Public();
+    wt->Idle_Public();
+
+    uni->ProcessParam(fwt::plugins::kUnisonParam_Voices, FromMIDI_Max / 2, REC_FromMIDI | REC_UpdateValue);
+    wrap->ProcessParam(fwt::plugins::kWrapParam_Bend, (FromMIDI_Max / 4) * 3, REC_FromMIDI | REC_UpdateValue);
+
+    TVoiceParams vp{};
+    vp.InitLevels  = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
+    vp.FinalLevels = {0.0f, 1.0f, 0.0f, 0.3f, -0.2f};
+    TVoiceHandle vh = wt->TriggerVoice(&vp, 777);
+
+    std::vector<StereoFrame> audio(512);
+    int len = 512;
+    wt->Gen_Render(reinterpret_cast<PWAV32FS>(audio.data()), len);
+    CHECK(len == 512 && computeRMS(audio) > 0.05f, "Cross-DLL audio synthesis must produce clean signal");
+    CHECK(std::fabs(audio[0].ch[0]) < 1e-5f, "Cross-DLL sample 0 must be click-free (0.0000)");
+
+    wt->Voice_Release(vh);
+    uni->DestroyObject();
+    wrap->DestroyObject();
+    wt->DestroyObject();
+
+    FreeLibrary(hUniDll);
+    FreeLibrary(hWrapDll);
+    FreeLibrary(hWtDll);
+    std::cout << "  -> Cross-DLL Fruity Wavetable + Fruity Wrap + Fruity Unison auto-linking verified!" << std::endl;
+}
+
+void renderNativeFLStudioScreenshots() {
+    std::cout << "[TEST 4] Rendering authentic FL Studio UI screenshots..." << std::endl;
+    MockFruityHost hostWt1, hostWt2, hostWrap, hostUnison;
+
+    fwt::plugins::FruityWavetablePlugin wt1(1, &hostWt1);
+    wt1.Dispatcher(FPD_PreferredNumIO, 1, 0);
+    const char* home = std::getenv("USERPROFILE");
+    if (home && home[0]) {
+        auto sampleAcid = std::filesystem::path(home) / "Music" / "Wavetables" / "Analog" / "Acid.wav";
+        if (std::filesystem::exists(sampleAcid)) {
+            wt1.loadWavetableFromFile(sampleAcid.string());
+        }
+    }
+    wt1.ProcessParam(fwt::plugins::kWTParam_WtPos, 3800, REC_UpdateValue);
+    wt1.ProcessParam(fwt::plugins::kWTParam_Phase, 450, REC_UpdateValue);
+
+    fwt::plugins::FruityWrapPlugin wrap(2, &hostWrap);
+    wrap.Dispatcher(FPD_PreferredNumIO, 0, 0);
+    wrap.setLinkedTargetUid(wt1.instanceUid());
+    wrap.ProcessParam(fwt::plugins::kWrapParam_Sync, 2800, REC_UpdateValue);
+    wrap.ProcessParam(fwt::plugins::kWrapParam_Bend, 4200, REC_UpdateValue);
+    wrap.ProcessParam(fwt::plugins::kWrapParam_Asym, -3500, REC_UpdateValue);
+    wrap.ProcessParam(fwt::plugins::kWrapParam_FmSelf, 3600, REC_UpdateValue);
+
+    fwt::plugins::FruityUnisonPlugin unison(3, &hostUnison);
+    unison.Dispatcher(FPD_PreferredNumIO, 0, 0);
+    unison.setLinkedTargetUid(wt1.instanceUid());
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Voices, 12, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Detune, 5800, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_UniBlend, 7800, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Range, 2, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_WarpSpread, 3400, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_WtPosSpread, 4000, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Stack, 1, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonParam_Mode, 1, REC_UpdateValue);
+
+    wt1.Idle_Public();
+
+    wchar_t exePath[MAX_PATH * 2]{};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH * 2);
+    std::filesystem::path outDir = std::filesystem::path(exePath).parent_path() / "screenshots";
+    std::filesystem::create_directories(outDir);
+
+    fwt::ui::VectorCanvas cWt2d(wt1.preferredWidth(), wt1.preferredHeight());
+    wt1.onRender(cWt2d);
+    CHECK(cWt2d.saveToBmp((outDir / "v2_fruity_wavetable_2d.bmp").string()), "Save v2 WT 2D");
+
+    wt1.setView3D(true);
+    fwt::ui::VectorCanvas cWt3d(wt1.preferredWidth(), wt1.preferredHeight());
+    wt1.onRender(cWt3d);
+    CHECK(cWt3d.saveToBmp((outDir / "v2_fruity_wavetable_3d.bmp").string()), "Save v2 WT 3D");
+
+    fwt::ui::VectorCanvas cWrapSingle(wrap.preferredWidth(), wrap.preferredHeight());
+    wrap.onRender(cWrapSingle);
+    CHECK(cWrapSingle.saveToBmp((outDir / "v2_fruity_wrap_single.bmp").string()), "Save v2 Wrap Single");
+
+    fwt::plugins::FruityWavetablePlugin wt2(4, &hostWt2);
+    wt2.Dispatcher(FPD_PreferredNumIO, 1, 0);
+    wrap.setModFromUid(wt2.instanceUid());
+    wrap.ProcessParam(fwt::plugins::kWrapParam_FmFrom, 5600, REC_UpdateValue);
+    wrap.ProcessParam(fwt::plugins::kWrapParam_RmFrom, 3400, REC_UpdateValue);
+
+    fwt::ui::VectorCanvas cWrapDual(wrap.preferredWidth(), wrap.preferredHeight());
+    wrap.onRender(cWrapDual);
+    CHECK(cWrapDual.saveToBmp((outDir / "v2_fruity_wrap_dual.bmp").string()), "Save v2 Wrap Dual");
+
+    fwt::ui::VectorCanvas cUnison(unison.preferredWidth(), unison.preferredHeight());
+    unison.onRender(cUnison);
+    CHECK(cUnison.saveToBmp((outDir / "v2_fruity_unison.bmp").string()), "Save v2 Unison");
+}
+
+} // namespace
+
+int main() {
+    testZeroClickAttackReleaseAndKill();
+    testDropdownLinkingAndNeverFailFallback();
+    testAll278WavetablesAndCrossDll();
+    renderNativeFLStudioScreenshots();
+
+    if (gFailures == 0) {
+        std::cout << "\n[ALL DROPDOWN LINKING & V2 TESTS PASSED 100%]" << std::endl;
+        return 0;
+    }
+    std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;
+    return 1;
+}

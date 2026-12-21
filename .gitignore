@@ -1,0 +1,23 @@
+# Build directories & compiled binaries
+build/
+out/
+cmake-build-*/
+*.dll
+*.exe
+*.obj
+*.o
+*.lib
+*.a
+*.exp
+*.pdb
+*.ilk
+*.dylib
+*.so
+
+# IDE & OS files
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+.DS_Store
+Thumbs.db

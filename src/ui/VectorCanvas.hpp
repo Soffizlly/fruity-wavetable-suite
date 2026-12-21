@@ -1,0 +1,76 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "FLTheme.hpp"
+
+namespace fwt::ui {
+
+struct PointF {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+class VectorCanvas {
+public:
+    VectorCanvas(int width = 1, int height = 1);
+
+    void resize(int width, int height);
+    int width() const noexcept { return m_width; }
+    int height() const noexcept { return m_height; }
+    uint32_t* pixels() noexcept { return m_pixels.data(); }
+    const uint32_t* pixels() const noexcept { return m_pixels.data(); }
+
+    void clear(Color color) noexcept;
+    void pushClip(const RectI& r) noexcept;
+    void resetClip() noexcept;
+
+    void fillRect(int x, int y, int w, int h, Color color) noexcept;
+    void strokeRect1px(int x, int y, int w, int h, Color color) noexcept;
+    void fillVerticalGradient(int x, int y, int w, int h, Color topColor, Color bottomColor) noexcept;
+
+    // Flat panel with 1px dark outer groove & optional 1px inner top bevel (classic Ogun/Slicex/VFX section)
+    void drawFLFlatPanel(int x, int y, int w, int h, Color bgColor, bool innerTopBevel = true) noexcept;
+
+    // Chamfered (45-deg cut top corners) tab exactly like VFX Envelope's "Velocity | Pitch | Pan | Mod X | Mod Y"
+    void drawFLChamferTab(int x, int y, int w, int h, int chamferPx, Color fillColor, Color borderColor, bool openBottom) noexcept;
+
+    void fillRoundedRect(float x, float y, float w, float h, float radius, Color fillColor) noexcept;
+    void fillRoundedRectGradient(float x, float y, float w, float h, float radius,
+                                 Color topColor, Color bottomColor,
+                                 Color borderColor = 0, float borderThickness = 0.0f) noexcept;
+
+    void fillCircle(float cx, float cy, float radius, Color color) noexcept;
+    void fillCircleGradient(float cx, float cy, float radius, Color topColor, Color bottomColor) noexcept;
+    void strokeCircle(float cx, float cy, float radius, float thickness, Color color) noexcept;
+
+    // Matte crisp vector arc (glowRadius defaults to 0.0f for authentic matte FL Studio vector look)
+    void drawArc(float cx, float cy, float radius, float thickness,
+                 float startAngleRad, float endAngleRad, Color color, float glowRadius = 0.0f) noexcept;
+
+    void drawLineAA(float x0, float y0, float x1, float y1, float thickness, Color color) noexcept;
+    void drawPolylineAA(const PointF* pts, int count, float thickness, Color color) noexcept;
+
+    void fillWaveformToZero(const PointF* pts, int count, float zeroY, Color nearCurveColor, Color nearZeroColor) noexcept;
+    void fillSliceOcclusionSkirt(const PointF* pts, int count, float baselineOffsetY, Color fillColor) noexcept;
+
+    // Typography supporting official FL Studio Cuprum.ttf + slanted Ogun/VFX headers + Segoe UI
+    void drawText(float x, float y, const std::string& text, float fontSizePx,
+                  Color color, TextAlign align = TextAlign::Left, bool bold = false) noexcept;
+    void drawTextRole(float x, float y, const std::string& text, float fontSizePx,
+                      Color color, FontRole role, TextAlign align = TextAlign::Left) noexcept;
+    float measureTextWidthRole(const std::string& text, float fontSizePx, FontRole role) noexcept;
+
+    bool saveToBmp(const std::string& filePath) const;
+    void blendPixel(int px, int py, Color src) noexcept;
+
+private:
+    int m_width = 1;
+    int m_height = 1;
+    RectI m_clip{0, 0, 1, 1};
+    std::vector<uint32_t> m_pixels;
+};
+
+} // namespace fwt::ui
