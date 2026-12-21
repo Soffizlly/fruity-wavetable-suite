@@ -124,13 +124,13 @@ namespace fwt::ui::FLWidgets {
     };
 
     struct PhatVisFlags {
-        bool editorPeaks  = true;  // '׀' green bar under TMEnvEditor: live input curtain on transfer curve
+        bool editorPeaks  = true;  // '׀' green bar
         bool inputPeaks   = false; // '׀' purple bar: pre-comp input peak trace
-        bool outputPeaks  = false; // '\uf096' green icon: post-comp output peak trace
+        bool outputPeaks  = true;  // '\uf096' green icon: shaded post-comp output peak envelope (on by default like Fruity Limiter!)
         bool analysisEnv  = true;  // '\uf049' magenta S-curve: detector analysis envelope
-        bool gainEnv      = true;  // '\uf049' green/white S-curve: dynamic gain envelope around 0 dB
-        bool allBandsEnv  = true;  // '\uf049\uf049' orange double S-curve: LOW + MID + HIGH envelopes
-        bool levelMarkers = true;  // '=' purple icon: horizontal threshold/ceiling reference lines
+        bool gainEnv      = true;  // '\uf049' lime-green S-curve: bidirectional OTT gain envelope around 0 dB
+        bool allBandsEnv  = true;  // '\uf049' 3-band LOW + MID + HIGH envelopes
+        bool levelMarkers = false; // subtle threshold markers
     };
 
     // Exact Maximus Log9 transfer law: u(A) = log9(1 + 2*A), mapping -inf -> 0.0, 0 dB -> 0.5, +12.04 dB -> 1.0
@@ -219,16 +219,36 @@ namespace fwt::ui::FLWidgets {
         int selectedBand,
         bool showInputCurtain = true);
 
-    // 1:1 Maximus Top-Right Visual Display (433x181: MONITOR | BANDS | OTT)
-    void DrawFLPhatMainDisplay(
+    // Panoramic Fruity Limiter / Maximus Dual-Zone Real-Time Monitor (always visible above OTT deck in v0.1.6!)
+    void DrawFLPhatPanoramicMonitor(
         VectorCanvas& c,
         const RectI& bounds,
-        PhatDisplayMode mode,
         const dsp::PhatEngineParams& params,
-        const dsp::PhatMeterSnapshot& meters,
         const dsp::PhatMonitorFrame* monitorFrames,
         int monitorCount,
-        int selectedBand,
         const PhatVisFlags& visFlags = {});
+
+    // 1:1 Ableton OTT Simultaneous 3-Band Below/Above Matrix (with Below, Bar, Above & Att/Rel interactive columns)
+    struct OttMatrixGeometry {
+        int laneY[3]{};      // Top Y of Row 0 (HIGH), Row 1 (MID), Row 2 (LOW)
+        int laneH[3]{};      // Height of each row
+        int belowColX = 0;   // Left X of Below Thres / Ratio text zone
+        int belowColW = 0;
+        int barX = 0;        // Left X of -80..0 dB interactive bar
+        int barW = 0;
+        int aboveColX = 0;   // Left X of Above Thres / Ratio text zone
+        int aboveColW = 0;
+        int envColX = 0;     // Left X of Att / Rel ms text zone
+        int envColW = 0;
+    };
+
+    OttMatrixGeometry ComputeOttMatrixGeometry(const RectI& bounds) noexcept;
+
+    void DrawFLPhatOttMatrix(
+        VectorCanvas& c,
+        const RectI& bounds,
+        const dsp::PhatEngineParams& params,
+        const dsp::PhatMeterSnapshot& meters,
+        int hoveredParamId = -1);
 
 } // namespace fwt::ui::FLWidgets

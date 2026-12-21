@@ -998,12 +998,13 @@ void DrawFLToolbarIconBtn(
                           2.5f, 0xFF363E44);
     }
     Color col = active ? activeColor : (hovered ? 0xFF7D8B90 : 0xFF4B565B);
+    const bool compact = (rect.h <= 17);
     if (useGlyphFont && VectorCanvas::hasQuickFontFace(QuickFontFace::ILGlyphs)) {
-        QuickFontStyle gs{QuickFontFace::ILGlyphs, 15.0f, 1.0f, 0.0f, 0.0f, -1.0f};
-        c.drawQuickText(rect.centerX(), rect.centerY() - 10.5f, utf8Glyph, col, gs, TextAlign::Center);
+        QuickFontStyle gs{QuickFontFace::ILGlyphs, compact ? 13.0f : 15.0f, 1.0f, 0.0f, 0.0f, -1.0f};
+        c.drawQuickText(rect.centerX(), rect.centerY() - (compact ? 9.2f : 10.5f), utf8Glyph, col, gs, TextAlign::Center);
     } else {
-        QuickFontStyle as{QuickFontFace::Arial, 14.0f, 1.0f, 0.75f, 0.0f, 0.0f};
-        c.drawQuickText(rect.centerX(), rect.centerY() - 8.2f, utf8Glyph, col, as, TextAlign::Center);
+        QuickFontStyle as{QuickFontFace::Arial, compact ? 11.5f : 14.0f, 1.0f, 0.75f, 0.0f, 0.0f};
+        c.drawQuickText(rect.centerX(), rect.centerY() - (compact ? 6.8f : 8.2f), utf8Glyph, col, as, TextAlign::Center);
     }
 }
 
@@ -1024,8 +1025,8 @@ void DrawFLTogglePill(
         static_cast<float>(rect.x), static_cast<float>(rect.y),
         static_cast<float>(rect.w), static_cast<float>(rect.h),
         rad, topC, botC, 0xFF1B2024, 1.0f);
-    QuickFontStyle st{QuickFontFace::Arial, 11.5f, 0.96f, active ? 0.30f : 0.10f, 0.30f, 0.25f};
-    c.drawQuickText(rect.centerX(), static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f,
+    QuickFontStyle st{QuickFontFace::Arial, 10.5f, 0.94f, active ? 0.30f : 0.10f, 0.28f, 0.25f};
+    c.drawQuickText(rect.centerX(), static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 12.5f) * 0.5f,
                     text, txtC, st, TextAlign::Center);
 }
 
@@ -1233,343 +1234,309 @@ void DrawFLPhatTransferGraph(
     c.resetClip();
 }
 
-void DrawFLPhatMainDisplay(
+void DrawFLPhatPanoramicMonitor(
     VectorCanvas& c,
     const RectI& bounds,
-    PhatDisplayMode mode,
     const dsp::PhatEngineParams& params,
-    const dsp::PhatMeterSnapshot& meters,
     const dsp::PhatMonitorFrame* monitorFrames,
     int monitorCount,
-    int selectedBand,
     const PhatVisFlags& visFlags)
 {
+    // Panoramic Fruity Limiter / Maximus Real-Time Monitor:
+    // - Upper zone (> 0 dB): #262F31
+    // - Center 0 dB horizontal line: #86CCFF sky-blue 1px line
+    // - Lower zone (< 0 dB): #3C363E plum-tinted gain-reduction zone
     c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, MaximusTheme::kGraphBg);
-    c.strokeRect1px(bounds.x, bounds.y, bounds.w, bounds.h, 0xFF1C2225);
+    c.strokeRect1px(bounds.x, bounds.y, bounds.w, bounds.h, 0xFF1B2124);
 
     RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
     c.pushClip(inner);
 
-    if (mode == PhatDisplayMode::Monitor) {
-        // 1:1 Maximus MONITOR Oscilloscope:
-        // - Upper zone (> 0 dB): clean #262F31
-        // - Center 0 dB line: #86CCFF sky-blue 1px line at exact u = 0.5
-        // - Lower zone (< 0 dB): #3C363E plum-tinted gain-reduction zone!
-        const int zeroY = inner.y + inner.h / 2;
-        c.fillRect(inner.x, zeroY + 1, inner.w, inner.bottom() - (zeroY + 1), MaximusTheme::kMonitorNegBg);
-        c.fillRect(inner.x, zeroY, inner.w, 1, MaximusTheme::kMonitorZeroLine);
+    const int zeroY = inner.y + inner.h / 2;
+    c.fillRect(inner.x, zeroY + 1, inner.w, inner.bottom() - (zeroY + 1), MaximusTheme::kMonitorNegBg);
+    c.fillRect(inner.x, zeroY, inner.w, 1, MaximusTheme::kMonitorZeroLine);
 
-        auto dbToMonY = [&](float db) noexcept -> float {
-            float u = MaximusDbToNorm(db);
-            return static_cast<float>(inner.bottom() - 1) - u * static_cast<float>(inner.h - 1);
-        };
+    auto dbToMonY = [&](float db) noexcept -> float {
+        float u = MaximusDbToNorm(db);
+        return static_cast<float>(inner.bottom() - 1) - u * static_cast<float>(inner.h - 1);
+    };
 
-        // Optional horizontal threshold/ceiling level markers ('=' VisLBtn)
-        if (visFlags.levelMarkers) {
-            int refB = (selectedBand >= 0 && selectedBand < 3) ? selectedBand : 1;
-            float aboveY = dbToMonY(params.bands[refB].aboveThresDb + 24.0f);
-            c.fillRect(inner.x, static_cast<int>(std::lround(aboveY)), inner.w - 22, 1, 0x559B6BF2);
-        }
-
-        if (monitorFrames && monitorCount > 1) {
-            const int plotCount = std::min(monitorCount, inner.w);
-            const int startIdx = monitorCount - plotCount;
-            std::vector<PointF> tracePts(plotCount);
-
-            // 1. Optional Input / Output peak silhouettes
-            if (visFlags.inputPeaks) {
-                for (int i = 0; i < plotCount; ++i) {
-                    float px = static_cast<float>(inner.right() - plotCount + i);
-                    // Display input envelope lifted into Maximus [+12..-24 dB] visual window
-                    tracePts[i] = PointF{px, dbToMonY(monitorFrames[startIdx + i].inDb + 12.0f)};
-                }
-                c.drawPolylineAA(tracePts.data(), plotCount, 1.15f, 0xAA9A6BFF);
-            }
-            if (visFlags.outputPeaks) {
-                for (int i = 0; i < plotCount; ++i) {
-                    float px = static_cast<float>(inner.right() - plotCount + i);
-                    tracePts[i] = PointF{px, dbToMonY(monitorFrames[startIdx + i].outDb + 6.0f)};
-                }
-                c.fillWaveformToZero(tracePts.data(), plotCount, static_cast<float>(inner.bottom() - 1),
-                                     0x3478AE56, 0x1078AE56);
-                c.drawPolylineAA(tracePts.data(), plotCount, 1.2f, 0xCC8BFC56);
-            }
-
-            // 2. Multi-band envelope traces (LOW #EC6458, MID #F5A342, HIGH #ECEF56) when '\uf049\uf049' is active
-            if (visFlags.allBandsEnv) {
-                for (int b = 0; b < 3; ++b) {
-                    if (selectedBand >= 0 && selectedBand < 3 && b != selectedBand) continue;
-                    for (int i = 0; i < plotCount; ++i) {
-                        float px = static_cast<float>(inner.right() - plotCount + i);
-                        // Map band envelope into upper monitor region (+18 dB visual calibration matching Maximus!)
-                        float visDb = std::clamp(monitorFrames[startIdx + i].bandOutDb[b] + 15.0f, -18.0f, 11.8f);
-                        tracePts[i] = PointF{px, dbToMonY(visDb)};
-                    }
-                    c.drawPolylineAA(tracePts.data(), plotCount, 1.35f, MaximusBandTraceColor(b));
-                }
-            }
-
-            // 3. Magenta Analysis Envelope ('\uf049' VisABtn)
-            if (visFlags.analysisEnv) {
-                int ab = (selectedBand >= 0 && selectedBand < 3) ? selectedBand : 1;
-                for (int i = 0; i < plotCount; ++i) {
-                    float px = static_cast<float>(inner.right() - plotCount + i);
-                    float detApprox = monitorFrames[startIdx + i].bandOutDb[ab] - monitorFrames[startIdx + i].bandDynDb[ab] * 0.45f + 16.0f;
-                    tracePts[i] = PointF{px, dbToMonY(std::clamp(detApprox, -20.0f, 11.8f))};
-                }
-                c.drawPolylineAA(tracePts.data(), plotCount, 1.35f, MaximusTheme::kAnalysisMagenta);
-            }
-
-            // 4. Primary Net Dynamic Gain Envelope ('\uf049' VisGBtn) in bright Maximus Lime Green (#88EC3C)!
-            //    Centered on 0 dB (#86CCFF): dips into plum-purple (<0 dB) during downward compression,
-            //    and rises above 0 dB during OTT upward expansion!
-            if (visFlags.gainEnv) {
-                for (int i = 0; i < plotCount; ++i) {
-                    float px = static_cast<float>(inner.right() - plotCount + i);
-                    float gDb = (selectedBand >= 0 && selectedBand < 3)
-                        ? monitorFrames[startIdx + i].bandDynDb[selectedBand]
-                        : monitorFrames[startIdx + i].netDynDb;
-                    // Compress large +36 dB OTT range gently by 0.35x so +/-30 dB fits cleanly inside +/-11 dB monitor scale
-                    float scaledGainDb = std::clamp(gDb * 0.35f, -24.0f, 11.5f);
-                    tracePts[i] = PointF{px, dbToMonY(scaledGainDb)};
-                }
-                Color gCol = (selectedBand >= 0 && selectedBand < 3)
-                    ? MaximusBandTraceColor(selectedBand)
-                    : MaximusTheme::kBandMasterTrace;
-                c.drawPolylineAA(tracePts.data(), plotCount, 1.65f, gCol);
-            }
-        }
-
-        // Right-edge dB ticks (9, 6, 3, -3, -6, -9, -12, -18) exact Maximus MONITOR scale
-        static constexpr int kMonTicks[8] = {9, 6, 3, -3, -6, -9, -12, -18};
-        QuickFontStyle tickFont{QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.35f, 0.0f, 0.2f};
-        for (int tDb : kMonTicks) {
-            int ty = static_cast<int>(std::lround(dbToMonY(static_cast<float>(tDb))));
-            c.fillRect(inner.right() - 3, ty, 3, 1, MaximusTheme::kGridTick);
-            char buf[8]{};
-            std::snprintf(buf, sizeof(buf), "%d", tDb);
-            c.drawQuickText(static_cast<float>(inner.right()) - 5.0f, static_cast<float>(ty) - 5.5f,
-                            buf, 0xFF8B9C9F, tickFont, TextAlign::Right);
-        }
-    } else if (mode == PhatDisplayMode::Bands) {
-        // 1:1 Maximus BANDS View:
-        // Exact rendered zone colors (#5C4241/#8F5350 LOW, #5C5541/#8C7650 MID, #5A6541/#86944F HIGH) + log Hz grid + right dB ruler!
-        const float xLowSplit  = static_cast<float>(inner.x) + FreqToLogNorm(params.lowSplitHz) * static_cast<float>(inner.w);
-        const float xHighSplit = static_cast<float>(inner.x) + FreqToLogNorm(params.highSplitHz) * static_cast<float>(inner.w);
-
-        const int x0 = inner.x;
-        const int x1 = std::clamp(static_cast<int>(std::lround(xLowSplit)), inner.x + 14, inner.right() - 28);
-        const int x2 = std::clamp(static_cast<int>(std::lround(xHighSplit)), x1 + 14, inner.right() - 14);
-        const int x3 = inner.right();
-        const int bxs[4] = {x0, x1, x2, x3};
-
-        static constexpr Color kTopCols[3] = {
-            MaximusTheme::kZoneLowTop, MaximusTheme::kZoneMidTop, MaximusTheme::kZoneHighTop
-        };
-        static constexpr Color kBarCols[3] = {
-            MaximusTheme::kZoneLowBar, MaximusTheme::kZoneMidBar, MaximusTheme::kZoneHighBar
-        };
-
+    if (visFlags.levelMarkers) {
         for (int b = 0; b < 3; ++b) {
-            int bx = bxs[b];
-            int bw = bxs[b + 1] - bx;
-            const bool muted = (params.bands[b].state == dsp::PhatBandState::Mute);
+            if (params.bands[b].state == dsp::PhatBandState::Mute) continue;
+            float ay = dbToMonY(params.bands[b].aboveThresDb + 26.0f);
+            c.fillRect(inner.x, static_cast<int>(std::lround(ay)), inner.w - 22, 1,
+                       WithAlpha(MaximusBandLedColor(b), 0x3A));
+        }
+    }
 
-            Color topC = muted ? 0xFF343C3E : kTopCols[b];
-            Color barC = muted ? 0xFF454F52 : kBarCols[b];
-            if (selectedBand >= 0 && selectedBand < 3 && selectedBand != b) {
-                topC = LerpColor(topC, MaximusTheme::kGraphBg, 0.25f);
-                barC = LerpColor(barC, MaximusTheme::kGraphBg, 0.25f);
+    if (monitorFrames && monitorCount > 1) {
+        const int plotCount = std::min(monitorCount, inner.w);
+        const int startIdx = monitorCount - plotCount;
+        std::vector<PointF> tracePts(plotCount);
+
+        if (visFlags.inputPeaks) {
+            for (int i = 0; i < plotCount; ++i) {
+                float px = static_cast<float>(inner.right() - plotCount + i);
+                tracePts[i] = PointF{px, dbToMonY(std::clamp(monitorFrames[startIdx + i].inDb + 1.5f, -72.0f, 11.8f))};
             }
-
-            c.fillRect(bx, inner.y, bw, inner.h, topC);
-
-            // Dynamic band level bar mapped smoothly via Maximus log9 scale
-            float visOutDb = std::clamp(meters.bandOutDb[b] + 10.0f, -24.0f, 11.0f);
-            float fillNorm = std::clamp(MaximusDbToNorm(visOutDb), 0.08f, 0.96f);
-            int fillH = static_cast<int>(std::lround(fillNorm * static_cast<float>(inner.h - 14)));
-            c.fillRect(bx, inner.bottom() - fillH, bw, fillH, barC);
-            c.fillRect(bx, inner.bottom() - fillH, bw, 1, LerpColor(barC, 0xFFFFFFFF, 0.16f));
+            c.drawPolylineAA(tracePts.data(), plotCount, 1.15f, 0xAA9A6BFF);
         }
 
-        // Logarithmic minor & major vertical frequency lines (20 Hz .. 20 kHz)
-        static constexpr float kSubGridHz[] = {
-            20,30,40,50,60,70,80,90, 100,200,300,400,500,600,700,800,900, 1000,2000,3000,4000,5000,6000,7000,8000,9000, 10000,15000
+        if (visFlags.outputPeaks) {
+            for (int i = 0; i < plotCount; ++i) {
+                float px = static_cast<float>(inner.right() - plotCount + i);
+                tracePts[i] = PointF{px, dbToMonY(std::clamp(monitorFrames[startIdx + i].outDb + 1.5f, -72.0f, 11.8f))};
+            }
+            c.fillWaveformToZero(tracePts.data(), plotCount, static_cast<float>(inner.bottom() - 1),
+                                 0x366E9E56, 0x10557A44);
+            c.drawPolylineAA(tracePts.data(), plotCount, 1.15f, 0x9984D858);
+        }
+
+        if (visFlags.allBandsEnv) {
+            for (int b = 0; b < 3; ++b) {
+                if (params.bands[b].state == dsp::PhatBandState::Mute) continue;
+                for (int i = 0; i < plotCount; ++i) {
+                    float px = static_cast<float>(inner.right() - plotCount + i);
+                    float visDb = std::clamp(monitorFrames[startIdx + i].bandOutDb[b] + 2.5f, -72.0f, 11.5f);
+                    tracePts[i] = PointF{px, dbToMonY(visDb)};
+                }
+                c.drawPolylineAA(tracePts.data(), plotCount, 1.20f, WithAlpha(MaximusBandTraceColor(b), 0xCC));
+            }
+        }
+
+        if (visFlags.analysisEnv) {
+            for (int i = 0; i < plotCount; ++i) {
+                float px = static_cast<float>(inner.right() - plotCount + i);
+                float detApprox = std::clamp(monitorFrames[startIdx + i].inDb + 3.0f, -72.0f, 11.5f);
+                tracePts[i] = PointF{px, dbToMonY(detApprox)};
+            }
+            c.drawPolylineAA(tracePts.data(), plotCount, 1.25f, MaximusTheme::kAnalysisMagenta);
+        }
+
+        if (visFlags.gainEnv) {
+            for (int i = 0; i < plotCount; ++i) {
+                float px = static_cast<float>(inner.right() - plotCount + i);
+                // Pure dynamic OTT action (netDynDb minus static makeup offset) centered on 0 dB sky-blue line:
+                // Dips below 0 dB on loud hits (downward compression) & rises above 0 dB on quiet tails (upward boost)!
+                float avgMakeup = (params.bands[0].outGainDb + params.bands[1].outGainDb + params.bands[2].outGainDb) / 3.0f;
+                float pureDynDb = monitorFrames[startIdx + i].netDynDb - avgMakeup * std::clamp(params.amount, 0.0f, 1.0f);
+                float scaledGainDb = std::clamp(pureDynDb * 0.48f, -22.0f, 11.2f);
+                tracePts[i] = PointF{px, dbToMonY(scaledGainDb)};
+            }
+            c.drawPolylineAA(tracePts.data(), plotCount, 1.75f, MaximusTheme::kBandMasterTrace);
+        }
+    }
+
+    // Right-edge Maximus dB scale (9, 6, 3, -3, -6, -9, -12, -18)
+    static constexpr int kMonTicks[8] = {9, 6, 3, -3, -6, -9, -12, -18};
+    QuickFontStyle tickFont{QuickFontFace::OpenSansCondLight, 9.0f, 1.0f, 0.35f, 0.0f, 0.2f};
+    for (int tDb : kMonTicks) {
+        int ty = static_cast<int>(std::lround(dbToMonY(static_cast<float>(tDb))));
+        if (ty < inner.y + 5 || ty > inner.bottom() - 6) continue;
+        c.fillRect(inner.right() - 3, ty, 3, 1, MaximusTheme::kGridTick);
+        char buf[8]{};
+        std::snprintf(buf, sizeof(buf), "%d", tDb);
+        c.drawQuickText(static_cast<float>(inner.right()) - 5.0f, static_cast<float>(ty) - 5.5f,
+                        buf, 0xFF8B9C9F, tickFont, TextAlign::Right);
+    }
+
+    c.resetClip();
+}
+
+OttMatrixGeometry ComputeOttMatrixGeometry(const RectI& bounds) noexcept {
+    OttMatrixGeometry g{};
+    const RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
+    const int headerH = 16;
+    const int footerH = 15;
+    const int laneAreaY = inner.y + headerH;
+    const int laneAreaH = std::max(30, inner.h - headerH - footerH);
+    const int baseLaneH = laneAreaH / 3;
+
+    for (int row = 0; row < 3; ++row) {
+        g.laneY[row] = laneAreaY + row * baseLaneH;
+        g.laneH[row] = (row == 2) ? (laneAreaY + laneAreaH - g.laneY[row]) : baseLaneH;
+    }
+
+    g.belowColX = inner.x + 4;
+    g.belowColW = 52;
+    g.barX      = g.belowColX + g.belowColW + 2;
+    g.envColW   = 50;
+    g.aboveColW = 50;
+    g.envColX   = inner.right() - g.envColW - 3;
+    g.aboveColX = g.envColX - g.aboveColW - 4;
+    g.barW      = std::max(40, g.aboveColX - g.barX - 6);
+    return g;
+}
+
+void DrawFLPhatOttMatrix(
+    VectorCanvas& c,
+    const RectI& bounds,
+    const dsp::PhatEngineParams& params,
+    const dsp::PhatMeterSnapshot& meters,
+    int hoveredParamId)
+{
+    // 1:1 Ableton Live OTT Center Matrix (Below | -80..0 dB Bars | Above | Att/Rel)
+    // Rendered in pure FL Studio Maximus / Fruity Limiter vector typography & palette!
+    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, MaximusTheme::kGraphBg);
+    c.strokeRect1px(bounds.x, bounds.y, bounds.w, bounds.h, 0xFF1A2023);
+
+    const RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
+    c.pushClip(inner);
+
+    const OttMatrixGeometry gm = ComputeOttMatrixGeometry(bounds);
+    static const int kRowBandOrder[3] = {2, 1, 0}; // Row 0 = HIGH (2), Row 1 = MID (1), Row 2 = LOW (0)
+
+    QuickFontStyle hdrFont{QuickFontFace::OpenSansCondLight, 10.0f, 1.0f, 0.55f, 0.0f, 0.45f};
+    QuickFontStyle valFont{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.60f, 0.0f, 0.35f};
+    QuickFontStyle subFont{QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.45f, 0.0f, 0.30f};
+
+    // Column Headers matching Ableton OTT ("Below", "Upward / Downward", "Above", "Att/Rel")
+    c.drawQuickText(static_cast<float>(gm.belowColX) + 2.0f, static_cast<float>(inner.y) + 2.0f,
+                    "BELOW", MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
+    c.drawQuickText(static_cast<float>(gm.barX + gm.barW / 2), static_cast<float>(inner.y) + 2.0f,
+                    "UPWARD  /  DOWNWARD", MaximusTheme::kScaleText, hdrFont, TextAlign::Center);
+    c.drawQuickText(static_cast<float>(gm.aboveColX) + 2.0f, static_cast<float>(inner.y) + 2.0f,
+                    "ABOVE", MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
+    c.drawQuickText(static_cast<float>(gm.envColX) + 2.0f, static_cast<float>(inner.y) + 2.0f,
+                    "ATT / REL", MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
+
+    // Vertical subtle column separator between Above and Att/Rel (exact Ableton OTT divider!)
+    const int matrixTop = gm.laneY[0];
+    const int matrixH   = (gm.laneY[2] + gm.laneH[2]) - matrixTop;
+    c.fillRect(gm.envColX - 3, inner.y + 3, 1, inner.h - 18, 0xFF313E41);
+
+    auto dbToBarX = [&](float db) noexcept -> float {
+        float t = (std::clamp(db, -80.0f, 0.0f) + 80.0f) / 80.0f;
+        return static_cast<float>(gm.barX) + t * static_cast<float>(gm.barW);
+    };
+
+    // -80..0 dB Bar Backdrop + 10 dB Grid Lines + Bottom 80..0 Ruler
+    c.fillRect(gm.barX, matrixTop, gm.barW, matrixH, 0xFF1D2427);
+    for (int g = 0; g <= 8; ++g) {
+        float db = -80.0f + static_cast<float>(g) * 10.0f;
+        int gx = static_cast<int>(std::lround(dbToBarX(db)));
+        c.fillRect(gx, matrixTop, 1, matrixH, (g % 2 == 0) ? 0xFF2E3A3D : 0xFF242E31);
+
+        char dLbl[12]{};
+        std::snprintf(dLbl, sizeof(dLbl), "%d", static_cast<int>(std::fabs(db)));
+        c.drawQuickText(static_cast<float>(gx), static_cast<float>(matrixTop + matrixH) + 1.5f,
+                        dLbl, MaximusTheme::kLabelText, hdrFont, TextAlign::Center);
+    }
+    c.strokeRect1px(gm.barX, matrixTop, gm.barW, matrixH, 0xFF161B1D);
+
+    for (int row = 0; row < 3; ++row) {
+        const int b = kRowBandOrder[row];
+        const auto& bp = params.bands[b];
+        const bool muted = (bp.state == dsp::PhatBandState::Mute);
+        const bool bypassed = (bp.state == dsp::PhatBandState::Bypass);
+        const Color traceCol = muted ? 0xFF5D686B : MaximusBandTraceColor(b);
+        const Color subCol   = muted ? 0xFF4F595C : MaximusTheme::kSwitchText;
+
+        const int ly = gm.laneY[row];
+        const int lh = gm.laneH[row];
+        const RectI box{gm.barX + 1, ly + 4, gm.barW - 2, lh - 8};
+
+        if (row > 0) {
+            c.fillRect(inner.x + 3, ly, inner.w - 6, 1, 0xFF2D393C);
+        }
+
+        // Parameter IDs matching FruityPhatBandOffset (stride 10: 2=BelowThres, 3=BelowRatio, 4=AboveThres, 5=AboveRatio, 6=Att, 7=Rel)
+        const int pidBase = b * 10;
+        const float textTop1 = static_cast<float>(ly) + std::floor((static_cast<float>(lh) - 30.0f) * 0.5f);
+        const float textTop2 = textTop1 + 16.5f;
+        auto drawCellHighlight = [&](int offset, int colX, int colW, float ty) {
+            if (hoveredParamId == pidBase + offset) {
+                c.fillRoundedRect(static_cast<float>(colX), ty - 1.0f, static_cast<float>(colW - 2), 15.0f, 2.0f, 0xFF324045);
+            }
         };
-        for (float hz : kSubGridHz) {
-            int fx = inner.x + static_cast<int>(std::lround(FreqToLogNorm(hz) * static_cast<float>(inner.w)));
-            c.fillRect(fx, inner.y + 13, 1, inner.h - 13, 0x1E000000);
-        }
-
-        // Center 0 dB faint horizontal line + right dB ticks
-        const int zeroY = inner.y + inner.h / 2;
-        c.fillRect(inner.x, zeroY, inner.w, 1, 0x26FFFFFF);
-
-        static constexpr float kLabelTicks[9] = {20.f, 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f};
-        static const char* kLabelNames[9] = {"20", "50", "100", "200", "500", "1k", "2k", "5k", "10k"};
-        QuickFontStyle hzFont{QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.45f, 0.0f, 0.3f};
-        for (int f = 0; f < 9; ++f) {
-            int fx = inner.x + static_cast<int>(std::lround(FreqToLogNorm(kLabelTicks[f]) * static_cast<float>(inner.w)));
-            c.drawQuickText(static_cast<float>(fx) + 1.5f, static_cast<float>(inner.y) + 1.0f,
-                            kLabelNames[f], 0xFFB8C6C8, hzFont, TextAlign::Left);
-        }
-
-        // Crisp draggable split lines
-        c.fillRect(x1, inner.y, 1, inner.h, 0x88262F31);
-        c.fillRect(x1 + 1, inner.y, 1, inner.h, 0x55FFFFFF);
-        c.fillRect(x2, inner.y, 1, inner.h, 0x88262F31);
-        c.fillRect(x2 + 1, inner.y, 1, inner.h, 0x55FFFFFF);
-
-        // Right-edge dB ticks (9, 6, 3, -3, -6, -9, -12, -18)
-        static constexpr int kBndTicks[8] = {9, 6, 3, -3, -6, -9, -12, -18};
-        for (int tDb : kBndTicks) {
-            float u = MaximusDbToNorm(static_cast<float>(tDb));
-            int ty = inner.bottom() - 1 - static_cast<int>(std::lround(u * static_cast<float>(inner.h - 1)));
-            c.fillRect(inner.right() - 3, ty, 3, 1, 0x77FFFFFF);
-            char buf[8]{};
-            std::snprintf(buf, sizeof(buf), "%d", tDb);
-            c.drawQuickText(static_cast<float>(inner.right()) - 5.0f, static_cast<float>(ty) - 5.5f,
-                            buf, 0xCCC9D5D4, hzFont, TextAlign::Right);
-        }
-    } else {
-        // OTT BARS View: Ableton OTT 3-Band Below/Above Interactive Matrix in Authentic Maximus Typography & Palette!
-        static const int kRowBandOrder[3] = {2, 1, 0}; // Top-to-bottom: HIGH, MID, LOW
-        static const char* kBandLabels[3] = {"LOW", "MID", "HIGH"};
-
-        const int headerH = 15;
-        const int footerH = 14;
-        const int barX = inner.x + 82;
-        const int barW = inner.w - 178;
-        const int laneAreaY = inner.y + headerH;
-        const int laneAreaH = inner.h - headerH - footerH;
-        const int laneH = laneAreaH / 3;
-
-        QuickFontStyle hdrFont{QuickFontFace::OpenSansCondLight, 10.0f, 1.0f, 0.50f, 0.0f, 0.4f};
-        QuickFontStyle valFont{QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.35f};
-        QuickFontStyle bandFont{QuickFontFace::Arial, 11.5f, 1.0f, 0.25f, 0.30f, 0.2f};
-
-        c.drawQuickText(static_cast<float>(inner.x) + 6.0f, static_cast<float>(inner.y) + 1.5f,
-                        "BELOW", MaximusTheme::kScaleText, hdrFont, TextAlign::Left);
-        c.drawQuickText(static_cast<float>(barX + barW / 2), static_cast<float>(inner.y) + 1.5f,
-                        "UPWARD  |  OTT THRESHOLDS  |  DOWNWARD", MaximusTheme::kScaleText, hdrFont, TextAlign::Center);
-        c.drawQuickText(static_cast<float>(inner.right()) - 6.0f, static_cast<float>(inner.y) + 1.5f,
-                        "ABOVE / ENV", MaximusTheme::kScaleText, hdrFont, TextAlign::Right);
-
-        auto dbToBarX = [&](float db) noexcept -> float {
-            float t = (std::clamp(db, -80.0f, 0.0f) + 80.0f) / 80.0f;
-            return static_cast<float>(barX) + t * static_cast<float>(barW);
+        auto hiColor = [&](int offset, Color normal) -> Color {
+            return (hoveredParamId == pidBase + offset) ? 0xFFFFFFFF : normal;
         };
 
-        c.fillRect(barX, laneAreaY, barW, laneAreaH, 0xFF1E2628);
-        for (int g = 0; g <= 8; ++g) {
-            float db = -80.0f + static_cast<float>(g) * 10.0f;
-            int gx = static_cast<int>(std::lround(dbToBarX(db)));
-            c.fillRect(gx, laneAreaY, 1, laneAreaH, (g % 2 == 0) ? 0xFF2D393C : 0xFF252F32);
+        // 1. Left "Below" Column (-40.8 dB / 1 : 4.17) — directly draggable!
+        char bThrTxt[24]{}, bRatTxt[24]{};
+        std::snprintf(bThrTxt, sizeof(bThrTxt), "%.1f dB", bp.belowThresDb);
+        dsp::FormatAbletonRatio(bp.belowSlope, bRatTxt, sizeof(bRatTxt));
+        drawCellHighlight(2, gm.belowColX, gm.belowColW, textTop1);
+        drawCellHighlight(3, gm.belowColX, gm.belowColW, textTop2);
+        c.drawQuickText(static_cast<float>(gm.belowColX) + 2.0f, textTop1,
+                        bThrTxt, hiColor(2, traceCol), valFont, TextAlign::Left);
+        c.drawQuickText(static_cast<float>(gm.belowColX) + 2.0f, textTop2,
+                        bRatTxt, hiColor(3, subCol), subFont, TextAlign::Left);
 
-            char dLbl[12]{};
-            std::snprintf(dLbl, sizeof(dLbl), "%d", static_cast<int>(std::fabs(db)));
-            c.drawQuickText(static_cast<float>(gx), static_cast<float>(inner.bottom() - footerH) + 1.0f,
-                            dLbl, MaximusTheme::kScaleText, hdrFont, TextAlign::Center);
+        // 2. Center Bar: Upward (Below) Cyan Block + "+36.1" Cap + Downward (Above) Slate/Rose Block
+        int xBelow = static_cast<int>(std::lround(dbToBarX(bp.belowThresDb)));
+        int xAbove = static_cast<int>(std::lround(dbToBarX(bp.aboveThresDb)));
+        int belowW = std::max(0, xBelow - box.x);
+        if (belowW > 1) {
+            c.fillRect(box.x, box.y, belowW, box.h, muted ? 0x223E4A4E : 0x3200AEC1);
+            for (int rx = box.x + 5; rx < xBelow - 2; rx += 5) {
+                c.fillRect(rx, box.y + 2, 1, box.h - 4, muted ? 0x14566468 : 0x1C00CAF4);
+            }
+            c.strokeRect1px(box.x, box.y, belowW, box.h, muted ? 0x6649565A : 0x9923889D);
+            c.fillRect(xBelow - 2, box.y, 2, box.h, muted ? 0xFF566367 : MaximusTheme::kArcCompCyan);
+
+            float effMaxBoost = (!muted && !bypassed && bp.belowSlope > 0.0f)
+                ? (dsp::kAbletonMaxUpwardBoostDb * std::clamp(params.upwardMacro, 0.0f, 1.5f) * std::clamp(params.amount, 0.0f, 2.0f))
+                : 0.0f;
+            if (belowW > 30 && effMaxBoost > 0.05f) {
+                char capTxt[16]{};
+                std::snprintf(capTxt, sizeof(capTxt), "+%.1f", effMaxBoost);
+                c.drawQuickText(static_cast<float>(box.x) + 4.0f, static_cast<float>(box.bottom()) - 14.0f,
+                                capTxt, 0xFF7CF0FF, valFont, TextAlign::Left);
+            }
         }
-        c.strokeRect1px(barX, laneAreaY, barW, laneAreaH, 0xFF171D1F);
 
-        for (int row = 0; row < 3; ++row) {
-            const int b = kRowBandOrder[row];
-            const auto& bp = params.bands[b];
-            const bool isSel = (selectedBand == b || selectedBand == 3);
-            const Color ledCol   = MaximusBandLedColor(b);
-            const Color traceCol = MaximusBandTraceColor(b);
-
-            const int ly = laneAreaY + row * laneH;
-            const int lh = (row == 2) ? (laneAreaY + laneAreaH - ly) : laneH;
-            const RectI box{barX + 1, ly + 3, barW - 2, lh - 6};
-
-            if (selectedBand == b) {
-                c.fillRect(inner.x + 1, ly, inner.w - 2, lh, WithAlpha(ledCol, 0x16));
-            }
-            if (row > 0) {
-                c.fillRect(inner.x + 2, ly, inner.w - 4, 1, 0xFF2E3A3D);
-            }
-
-            // Left Column: 4px Maximus Band LED + Band Name + Below Thres/Ratio
-            c.fillRect(inner.x + 3, ly + 4, 4, lh - 8, (bp.state == dsp::PhatBandState::Mute) ? 0xFF4B5358 : ledCol);
-            c.drawQuickText(static_cast<float>(inner.x) + 11.0f, static_cast<float>(ly) + 2.0f,
-                            kBandLabels[b], isSel ? 0xFFFFFFFF : MaximusTheme::kLabelText, bandFont, TextAlign::Left);
-
-            char bThrTxt[24]{}, bRatTxt[24]{};
-            std::snprintf(bThrTxt, sizeof(bThrTxt), "%.1fdB", bp.belowThresDb);
-            dsp::FormatAbletonRatio(bp.belowSlope, bRatTxt, sizeof(bRatTxt));
-            c.drawQuickText(static_cast<float>(inner.x) + 11.0f, static_cast<float>(ly) + 16.5f,
-                            bThrTxt, traceCol, valFont, TextAlign::Left);
-            c.drawQuickText(static_cast<float>(inner.x) + 11.0f, static_cast<float>(ly) + 29.0f,
-                            bRatTxt, MaximusTheme::kSwitchText, hdrFont, TextAlign::Left);
-
-            // Center Below Block (Cyan-Teal tint like Limiter COMP / Maximus Post)
-            int xBelow = static_cast<int>(std::lround(dbToBarX(bp.belowThresDb)));
-            int xAbove = static_cast<int>(std::lround(dbToBarX(bp.aboveThresDb)));
-            int belowW = std::max(0, xBelow - box.x);
-            if (belowW > 1) {
-                c.fillRect(box.x, box.y, belowW, box.h, 0x3000AEC1);
-                for (int rx = box.x + 5; rx < xBelow - 2; rx += 5) {
-                    c.fillRect(rx, box.y + 2, 1, box.h - 4, 0x1A00CAF4);
-                }
-                c.strokeRect1px(box.x, box.y, belowW, box.h, 0x9923889D);
-                c.fillRect(xBelow - 2, box.y, 2, box.h, MaximusTheme::kArcCompCyan);
-
-                float effMaxBoost = (bp.belowSlope > 0.0f)
-                    ? (dsp::kAbletonMaxUpwardBoostDb * std::clamp(params.upwardMacro, 0.0f, 1.5f) * std::clamp(params.amount, 0.0f, 2.0f))
-                    : 0.0f;
-                if (belowW > 28 && effMaxBoost > 0.05f) {
-                    char capTxt[16]{};
-                    std::snprintf(capTxt, sizeof(capTxt), "+%.1f", effMaxBoost);
-                    c.drawQuickText(static_cast<float>(box.x) + 4.0f, static_cast<float>(box.bottom()) - 13.0f,
-                                    capTxt, 0xFF7AF0FF, valFont, TextAlign::Left);
-                }
-            }
-
-            // Center Above Block (Maximus slate/rose-magenta edge)
-            int aboveW = std::max(0, box.right() - xAbove);
-            if (aboveW > 1) {
-                c.fillRect(xAbove, box.y, aboveW, box.h, 0x484E5A60);
-                c.strokeRect1px(xAbove, box.y, aboveW, box.h, 0xFF5D6B70);
-                c.fillRect(xAbove, box.y, 2, box.h, MaximusTheme::kArcSatRose);
-            }
-
-            // Live Bidirectional Gain Action Bar + Input Detector Needle
-            if (bp.state == dsp::PhatBandState::On && params.enabled) {
-                float netDb = meters.bandNetDynDb[b];
-                if (netDb > 0.15f) {
-                    int boostPx = std::clamp(static_cast<int>(std::lround((netDb / 80.0f) * static_cast<float>(barW))), 1, std::max(1, box.right() - xBelow));
-                    c.fillRect(xBelow, box.y + box.h / 2 - 3, boostPx, 7, 0xD888EC3C);
-                } else if (netDb < -0.15f) {
-                    int attenPx = std::clamp(static_cast<int>(std::lround((-netDb / 80.0f) * static_cast<float>(barW))), 1, std::max(1, xAbove - box.x));
-                    c.fillRect(xAbove - attenPx, box.y + box.h / 2 - 3, attenPx, 7, 0xD8E54E87);
-                }
-
-                if (meters.bandDetDb[b] > -79.5f) {
-                    float needleX = dbToBarX(meters.bandDetDb[b]);
-                    c.drawLineAA(needleX, static_cast<float>(box.y) + 1.0f,
-                                 needleX, static_cast<float>(box.bottom()) - 1.0f,
-                                 1.6f, 0xFFE8F6F8);
-                }
-            }
-
-            // Right Column: Above Thres / Ratio + Effective Attack / Release + Out Gain
-            char aThrTxt[24]{}, aRatTxt[24]{}, arTxt[32]{};
-            std::snprintf(aThrTxt, sizeof(aThrTxt), "%.1fdB", bp.aboveThresDb);
-            dsp::FormatAbletonRatio(bp.aboveSlope, aRatTxt, sizeof(aRatTxt));
-            std::snprintf(arTxt, sizeof(arTxt), "%.1f / %.0fms",
-                          bp.attackMs * params.timeScale, bp.releaseMs * params.timeScale);
-
-            const float rx = static_cast<float>(barX + barW) + 6.0f;
-            c.drawQuickText(rx, static_cast<float>(ly) + 3.0f, aThrTxt, traceCol, valFont, TextAlign::Left);
-            c.drawQuickText(rx + 42.0f, static_cast<float>(ly) + 3.0f, aRatTxt, MaximusTheme::kLabelText, valFont, TextAlign::Left);
-            c.drawQuickText(rx, static_cast<float>(ly) + 16.5f, arTxt, MaximusTheme::kSwitchText, hdrFont, TextAlign::Left);
-
-            char outGainTxt[24]{};
-            std::snprintf(outGainTxt, sizeof(outGainTxt), "Out %+.1fdB", bp.outGainDb);
-            c.drawQuickText(rx, static_cast<float>(ly) + 29.0f, outGainTxt, MaximusTheme::kScaleText, hdrFont, TextAlign::Left);
+        int aboveW = std::max(0, box.right() - xAbove);
+        if (aboveW > 1) {
+            c.fillRect(xAbove, box.y, aboveW, box.h, 0x4A4E5A60);
+            c.strokeRect1px(xAbove, box.y, aboveW, box.h, 0xFF5E6C72);
+            c.fillRect(xAbove, box.y, 2, box.h, muted ? 0xFF566367 : MaximusTheme::kArcSatRose);
         }
+
+        // Live Bidirectional Gain Action Bar + Input Level Needle
+        if (bp.state == dsp::PhatBandState::On && params.enabled) {
+            float netDb = meters.bandNetDynDb[b];
+            if (netDb > 0.15f) {
+                int boostPx = std::clamp(static_cast<int>(std::lround((netDb / 80.0f) * static_cast<float>(gm.barW))),
+                                         1, std::max(1, box.right() - xBelow));
+                c.fillRect(xBelow, box.y + box.h / 2 - 4, boostPx, 8, 0xDD88EC3C);
+            } else if (netDb < -0.15f) {
+                int attenPx = std::clamp(static_cast<int>(std::lround((-netDb / 80.0f) * static_cast<float>(gm.barW))),
+                                         1, std::max(1, xAbove - box.x));
+                c.fillRect(xAbove - attenPx, box.y + box.h / 2 - 4, attenPx, 8, 0xDDE54E87);
+            }
+
+            if (meters.bandDetDb[b] > -79.5f) {
+                float needleX = dbToBarX(meters.bandDetDb[b]);
+                c.drawLineAA(needleX, static_cast<float>(box.y) + 1.0f,
+                             needleX, static_cast<float>(box.bottom()) - 1.0f,
+                             1.6f, 0xFFEAF8FA);
+            }
+        }
+
+        // 3. Right "Above" Column (-35.5 dB / 1 : Inf) — directly draggable!
+        char aThrTxt[24]{}, aRatTxt[24]{};
+        std::snprintf(aThrTxt, sizeof(aThrTxt), "%.1f dB", bp.aboveThresDb);
+        dsp::FormatAbletonRatio(bp.aboveSlope, aRatTxt, sizeof(aRatTxt));
+        drawCellHighlight(4, gm.aboveColX, gm.aboveColW, textTop1);
+        drawCellHighlight(5, gm.aboveColX, gm.aboveColW, textTop2);
+        c.drawQuickText(static_cast<float>(gm.aboveColX) + 2.0f, textTop1,
+                        aThrTxt, hiColor(4, traceCol), valFont, TextAlign::Left);
+        c.drawQuickText(static_cast<float>(gm.aboveColX) + 2.0f, textTop2,
+                        aRatTxt, hiColor(5, subCol), subFont, TextAlign::Left);
+
+        // 4. Rightmost "Att / Rel" Column (13.5 ms / 132 ms) — directly draggable!
+        char attTxt[24]{}, relTxt[24]{};
+        std::snprintf(attTxt, sizeof(attTxt), "%.1f ms", bp.attackMs * params.timeScale);
+        std::snprintf(relTxt, sizeof(relTxt), "%.0f ms", bp.releaseMs * params.timeScale);
+        drawCellHighlight(6, gm.envColX, gm.envColW, textTop1);
+        drawCellHighlight(7, gm.envColX, gm.envColW, textTop2);
+        c.drawQuickText(static_cast<float>(gm.envColX) + 2.0f, textTop1,
+                        attTxt, hiColor(6, traceCol), valFont, TextAlign::Left);
+        c.drawQuickText(static_cast<float>(gm.envColX) + 2.0f, textTop2,
+                        relTxt, hiColor(7, subCol), subFont, TextAlign::Left);
     }
 
     c.resetClip();

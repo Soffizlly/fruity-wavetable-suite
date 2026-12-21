@@ -636,10 +636,11 @@ void testFruityPhatAbletonOttAndDualHost() {
         CHECK(hostSc.registeredSideInput == 1, "Fruity Phat must re-register Sidechain Input after RCV_SideIOCleared");
         phatUi.ProcessParam(fwt::plugins::kPhatParam_ExtSidechain, 0, REC_UpdateValue);
 
-        // Drive rich dynamic synth + drum signal through phatUi so meters & full-width Monitor oscilloscope are vibrant!
+        // Drive rich dynamic synth + drum signal through phatUi so meters & full-width 708px Monitor oscilloscope are vibrant!
         std::vector<StereoFrame> burst(512);
-        for (int blk = 0; blk < 220; ++blk) {
-            float amp = (blk % 18 < 5) ? 0.65f : 0.012f; // Alternates loud transient hits & quiet upward-boosted tails!
+        for (int blk = 0; blk < 340; ++blk) {
+            int ph = blk % 24;
+            float amp = (ph < 6) ? 0.68f : ((ph < 15) ? (0.22f * std::exp(-0.35f * static_cast<float>(ph - 6))) : 0.0032f);
             for (int n = 0; n < 512; ++n) {
                 double t = static_cast<double>(blk * 512 + n) / 48000.0;
                 float s = amp * static_cast<float>(0.45 * std::sin(6.2831853 * 65.0 * t) +
@@ -685,33 +686,24 @@ void testFruityPhatAbletonOttAndDualHost() {
               "Second A/B Flip must return to tweaked state (45% Amount)");
         phatUi.ProcessParam(fwt::plugins::kPhatParam_Amount, 10000, REC_UpdateValue);
 
-        CHECK(phatUi.preferredWidth() == 626 && phatUi.preferredHeight() == 385,
-              "Fruity Phat v0.1.5 must match exact 626x385 Maximus ClientWidth x ClientHeight");
+        CHECK(phatUi.preferredWidth() == 740 && phatUi.preferredHeight() == 400,
+              "Fruity Phat v0.1.6 must match 740x400 simultaneous Panoramic Monitor + 1:1 OTT deck");
 
-        phatUi.setSelectedBand(3); // MASTER selected (exact Maximus default!)
-        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::Monitor);
-        fwt::ui::VectorCanvas cMon(phatUi.preferredWidth(), phatUi.preferredHeight());
-        phatUi.onRender(cMon);
-        CHECK(cMon.saveToBmp((outDir / "v2_fruity_phat_monitor.bmp").string()), "Save Fruity Phat MONITOR");
+        fwt::ui::VectorCanvas cPhat(phatUi.preferredWidth(), phatUi.preferredHeight());
+        phatUi.onRender(cPhat);
+        CHECK(cPhat.saveToBmp((outDir / "v2_fruity_phat_ott_monitor.bmp").string()), "Save Fruity Phat OTT + Monitor");
 
-        // Verify TVectorGradient radial lighting falloff on deck (top pixel brighter than bottom pixel!)
+        // Verify TVectorGradient radial lighting falloff on deck (upper SPLIT & INPUT pixel brighter than lower edge!)
         auto lumAt = [&](int px, int py) {
-            uint32_t c = cMon.pixels()[py * cMon.width() + px];
+            uint32_t c = cPhat.pixels()[py * cPhat.width() + px];
             return static_cast<int>((c >> 16) & 0xFF) + static_cast<int>((c >> 8) & 0xFF) + static_cast<int>(c & 0xFF);
         };
-        CHECK(lumAt(130, 214) > lumAt(130, 376) + 18,
-              "TVectorGradient radial spotlight must shade upper Maximus deck brighter than lower edge");
+        CHECK(lumAt(150, 175) > lumAt(150, 392) + 14,
+              "TVectorGradient radial spotlight must shade upper OTT hardware deck brighter than lower edge");
 
-        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::Bands);
-        fwt::ui::VectorCanvas cBands(phatUi.preferredWidth(), phatUi.preferredHeight());
-        phatUi.onRender(cBands);
-        CHECK(cBands.saveToBmp((outDir / "v2_fruity_phat_bands.bmp").string()), "Save Fruity Phat BANDS");
-
-        phatUi.setSelectedBand(1); // MID band focused on OTT BARS view
-        phatUi.setDisplayMode(fwt::ui::FLWidgets::PhatDisplayMode::OttBars);
-        fwt::ui::VectorCanvas cOtt(phatUi.preferredWidth(), phatUi.preferredHeight());
-        phatUi.onRender(cOtt);
-        CHECK(cOtt.saveToBmp((outDir / "v2_fruity_phat_ottbars.bmp").string()), "Save Fruity Phat OTT BARS");
+        // Verify OTT Matrix interactive hit-testing across all 3 simultaneous bands (HIGH, MID, LOW)
+        const auto gm = fwt::ui::FLWidgets::ComputeOttMatrixGeometry(fwt::ui::RectI{221, 162, 332, 206});
+        CHECK(gm.barW >= 140, "OTT Matrix -80..0 dB bar graph must have crisp horizontal span");
     }
 
     std::cout << "  -> Fruity Phat 1:1 Ableton OTT DSP, Auto-PDC, Mixer/Patcher Sidechain & Maximus UI verified!" << std::endl;

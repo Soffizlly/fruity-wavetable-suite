@@ -214,7 +214,7 @@ struct PhatMonitorFrame {
 
 class PhatDynamicsEngine {
 public:
-    static constexpr int kMonitorRingSize = 512;
+    static constexpr int kMonitorRingSize = 1024;
     static constexpr int kMonitorRingMask = kMonitorRingSize - 1;
 
     PhatDynamicsEngine();

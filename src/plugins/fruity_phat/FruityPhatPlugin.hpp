@@ -60,9 +60,9 @@ enum FruityPhatParamId : int {
 
 class FruityPhatPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    // Exact 1:1 Maximus ClientWidth x ClientHeight at 100% (96 PPI)!
-    static constexpr int kEditorWidth  = 626;
-    static constexpr int kEditorHeight = 385;
+    // Panoramic Fruity Limiter / Maximus Dual-Zone Monitor + Simultaneous 1:1 Ableton OTT Deck (740 x 400 px)!
+    static constexpr int kEditorWidth  = 740;
+    static constexpr int kEditorHeight = 400;
 
     FruityPhatPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityPhatPlugin() override;
@@ -131,8 +131,9 @@ private:
     ui::PlatformWindow m_window;
     ui::FLWidgets::PhatDisplayMode m_displayMode = ui::FLWidgets::PhatDisplayMode::Monitor;
     ui::FLWidgets::PhatVisFlags m_visFlags{};
-    int m_selectedBand = 3; // 0=LOW, 1=MID, 2=HIGH, 3=MASTER (Maximus default!)
+    int m_selectedBand = 3; // Saved for backward state stream compatibility
     int m_hoveredBandTab = -1;
+    bool m_linkBands = false;
     bool m_freezeMonitor = false;
     int m_monitorSpeed = 4; // 1 (fast) .. 12 (slow)
 
@@ -147,8 +148,6 @@ private:
         None = 0,
         OttBelowEdge,
         OttAboveEdge,
-        BandsLowSplit,
-        BandsHighSplit,
         SpeedSlider,
         ScDigiWheel
     };
