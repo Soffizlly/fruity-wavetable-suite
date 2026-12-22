@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fruity Wavetable & Dynamics Suite (v0.1.10 beta) - One-Command macOS Apple Silicon / Universal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.11 beta) - One-Command macOS Apple Silicon / Universal Installer
 # Usage:
-#   curl -fsSL https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install_mac.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_mac.sh | bash
 
 set -euo pipefail
 
@@ -22,14 +22,14 @@ fi
 
 FL_FRUITY="$TARGET_APP/Contents/Resources/FL/Plugins/Fruity"
 echo ""
-echo "=== Fruity Wavetable & Dynamics Suite v0.1.10 beta - macOS Installer ==="
+echo "=== Fruity Wavetable & Dynamics Suite v0.1.11 beta - macOS Installer ==="
 echo "Detected FL Studio: $TARGET_APP"
 
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 
-ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableSuite-MacUniversal.zip"
-echo "Downloading v0.1.10 beta native macOS Universal2 (_x64.dylib) binaries..."
+ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.11-beta/FruityWavetableSuite-MacUniversal.zip"
+echo "Downloading v0.1.11 beta native macOS Universal2 (_x64.dylib) binaries..."
 curl -fsSL "$ZIP_URL" -o "$STAGING/mac.zip"
 unzip -q "$STAGING/mac.zip" -d "$STAGING/bin"
 
@@ -53,6 +53,6 @@ install_plug "Fruity Unison_x64.dylib"          "Effects/Fruity Unison"
 install_plug "Multiband Dynamics_x64.dylib"     "Effects/Multiband Dynamics"
 
 echo ""
-echo "[OK] Installed v0.1.10 beta native macOS plugins into:"
+echo "[OK] Installed v0.1.11 beta native macOS plugins into:"
 echo "     $FL_FRUITY"
-echo "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once to register all 4 plugins!"
+echo "Restart FL Studio completely so the new v0.1.11 beta plugins load!"

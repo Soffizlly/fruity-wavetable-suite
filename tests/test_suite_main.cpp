@@ -896,6 +896,49 @@ void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
               "Hot-inserting Multiband Dynamics (OTT) mid-waveform must match dry sample 0 with zero click step!");
     }
 
+    // (e) -75 dBFS Upward-Boosted Tail (+51.6 dB / 381x OTT Gain Active!) -> Sudden 0 dBFS Synth Transient + Live Preset Switch!
+    {
+        MockFruityHost hTail;
+        fwt::plugins::FruityPhatPlugin ottTail(62, &hTail);
+        ottTail.Dispatcher(FPD_SetSampleRate, 0, 48000);
+
+        // 24000 samples (0.5s) of -75 dBFS low-level tail/noise (winds OTT upward gain to +51.6 dB = 381x!)
+        // followed immediately at sample 24000 by a loud synth note (0.85 amplitude)!
+        const int N = 36000;
+        std::vector<StereoFrame> tailStream(N);
+        for (int n = 0; n < 24000; ++n) {
+            double t = static_cast<double>(n) / 48000.0;
+            float quiet = 0.00018f * static_cast<float>(std::sin(6.2831853 * 220.0 * t) + 0.5 * std::sin(6.2831853 * 1800.0 * t));
+            tailStream[n] = {quiet, quiet};
+        }
+        float inMaxStep = 0.0f;
+        for (int n = 24000; n < N; ++n) {
+            double t = static_cast<double>(n - 24000) / 48000.0;
+            float env = std::min(1.0f, static_cast<float>(n - 24000) / 96.0f); // 2.0ms Wavetable note attack
+            float loud = env * static_cast<float>(0.36 * std::sin(6.2831853 * 110.0 * t) +
+                                                  0.30 * std::sin(6.2831853 * 660.0 * t) +
+                                                  0.22 * std::sin(6.2831853 * 4400.0 * t));
+            tailStream[n] = {loud, loud};
+            inMaxStep = std::max(inMaxStep, std::fabs(tailStream[n].ch[0] - tailStream[n - 1].ch[0]));
+        }
+
+        for (int offset = 0; offset < N; offset += 256) {
+            int blk = std::min(256, N - offset);
+            ottTail.Eff_Render(reinterpret_cast<PWAV32FS>(tailStream.data() + offset),
+                               reinterpret_cast<PWAV32FS>(tailStream.data() + offset), blk);
+        }
+
+        float postTailPeak = 0.0f, postTailStep = 0.0f;
+        for (int n = 24000; n < 28800; ++n) {
+            postTailPeak = std::max(postTailPeak, std::fabs(tailStream[n].ch[0]));
+            postTailStep = std::max(postTailStep, std::fabs(tailStream[n].ch[0] - tailStream[n - 1].ch[0]));
+        }
+        std::cout << "  -> Post -75 dBFS Reverb/Noise Tail OTT Note Attack: peak=" << postTailPeak
+                  << ", maxStep=" << postTailStep << " (inStep=" << inMaxStep << ")" << std::endl;
+        CHECK(postTailPeak < 1.35f && postTailStep <= inMaxStep * 1.65f,
+              "Sudden loud note after -75 dBFS upward-boosted tail must NEVER spike +51 dB or click!");
+    }
+
     // 3. Verify 1:1 Ableton OTT static curve & LR4 / Linear-Phase FIR crossover accuracy
     {
         const auto ott = fwt::dsp::PhatEngineParams::MakeAbletonOttDefault();

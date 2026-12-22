@@ -1,10 +1,10 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.10 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.11 beta`)
 
 Native **FL Studio** C++20 synthesis, distortion & multiband dynamics suite built **100% exclusively on the official FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** for **Windows x64 (`_x64.dll`)** and **macOS Apple Silicon M1+ / Universal2 (`_x64.dylib`)** — zero VST / VST3 / AU / CLAP wrappers.
 
 ---
 
-## Modules Included (`v0.1.10 beta`)
+## Modules Included (`v0.1.11 beta`)
 
 ### 1. `Multiband Dynamics` (Native FL Mixer & Patcher 3-Band Upward/Downward Dynamics Processor)
 - **`OTT` Loaded by Default & 100% Zero-Click Engine:**

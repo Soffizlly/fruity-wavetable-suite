@@ -402,6 +402,7 @@ void FruityPhatPlugin::applyFactoryPreset(int presetIdx) {
     setRaw(kPhatParam_MasterOut,     static_cast<int>(std::lround(p.masterOutDb * 100.0f)));
     setRaw(kPhatParam_SoftCeiling,   p.softCeiling ? 1 : 0);
 
+    m_engine.notifyPresetChange();
     updateHostLatencyAndSidechainRegistration();
     if (m_host) {
         char hint[128]{};
@@ -656,6 +657,7 @@ void _stdcall FruityPhatPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
                 m_window.setUserScale(savedScale, m_window.isOpen());
             }
         }
+        m_engine.notifyPresetChange();
         updateHostLatencyAndSidechainRegistration();
         m_window.requestRepaint();
     }

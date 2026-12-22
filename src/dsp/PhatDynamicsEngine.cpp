@@ -69,9 +69,10 @@ void PhatDynamicsEngine::reset() noexcept {
     for (auto& bs : m_bandState) {
         bs.envPowerSq = kPowerFloor;
         bs.fastCrestSq = kPowerFloor;
-        bs.smoothedTotalGainLin = 1.0f;
+        bs.smoothedGainDb = 0.0f;
     }
     m_waitingFirstAudio = true;
+    m_reseedSubUnityNextBlock = false;
     m_wakeFade = 0.0f;
     m_enableFade = 1.0f;
     m_silentSamples = 0;
@@ -82,6 +83,12 @@ void PhatDynamicsEngine::reset() noexcept {
     m_monPeakOutSq = 0.0f;
     for (int b = 0; b < 3; ++b) m_monPeakBandSq[b] = 0.0f;
     m_visGen.fetch_add(1u, std::memory_order_relaxed);
+}
+
+void PhatDynamicsEngine::notifyPresetChange() noexcept {
+    // Keep crossover filter delays warm (no filter-clear pop), re-clamp any sub-unity envelopes, and smooth-crossfade!
+    m_reseedSubUnityNextBlock = true;
+    m_wakeFade = 0.0f;
 }
 
 int PhatDynamicsEngine::configureAndGetLatency(const PhatEngineParams& params) noexcept {
@@ -111,15 +118,18 @@ void PhatDynamicsEngine::processBlock(
     }
 
     const float fs = static_cast<float>(m_sampleRate);
-    // Ultra-short 0.6 ms anti-zipper gain smoother so extreme limiting never produces sample steps
-    const float alphaVcaSmooth = std::exp(-1.0f / std::max(1.0f, 0.0006f * fs));
-    // Fast 0.6 ms attack / 35 ms release peak-crest follower preventing OTT transient overshoot bursts after quiet intros
+    // Log-dB anti-zipper gain smoother (0.6 ms normal, 0.12 ms fast excess-upward-boost release)
+    const float alphaVcaSmooth     = std::exp(-1.0f / std::max(1.0f, 0.0006f * fs));
+    const float alphaVcaFastDrop   = std::exp(-1.0f / std::max(1.0f, 0.00012f * fs));
+    // Fast 0.4 ms sub-unity wake-up so stale +15..+51 dB upward boost from quiet tails/noise never hits a new note!
+    const float alphaSubUnityWake  = std::exp(-1.0f / std::max(1.0f, 0.0004f * fs));
+    // Fast 0.6 ms attack / 35 ms release peak-crest follower preventing OTT transient overshoot bursts
     const float alphaFastAtt   = std::exp(-1.0f / std::max(1.0f, 0.0006f * fs));
     const float alphaFastRel   = std::exp(-1.0f / std::max(1.0f, 0.0350f * fs));
     // Smooth 20 ms silence relaxation toward unity equilibrium during true digital silence (< -100 dBFS for > 15 ms)
     const float alphaSilenceRelax = std::exp(-1.0f / std::max(1.0f, 0.0200f * fs));
     const int silenceHoldSamples  = std::max(32, static_cast<int>(0.015f * fs));
-    // 8.0 ms smoothstep wake-up crossfade from raw dry input so hot-inserting on playing audio has ZERO step click!
+    // 8.0 ms smoothstep wake-up crossfade from raw dry input so hot-inserting or switching presets has ZERO step click!
     const float wakeFadeStep   = 1.0f / std::max(64.0f, 0.0080f * fs);
     const float enableFadeStep = 1.0f / std::max(48.0f, 0.0060f * fs);
 
@@ -136,6 +146,16 @@ void PhatDynamicsEngine::processBlock(
         alphaRel[b]       = std::exp(-1.0f / (relSec * fs));
         inGainLin[b]      = dbToLinear(bp.inGainDb);
         unityEqPowerSq[b] = dbToPower(computeBandUnityEquilibriumDb(bp, params));
+    }
+
+    if (m_reseedSubUnityNextBlock) {
+        m_reseedSubUnityNextBlock = false;
+        for (int b = 0; b < 3; ++b) {
+            auto& bs = m_bandState[b];
+            if (bs.envPowerSq < unityEqPowerSq[b])  bs.envPowerSq = unityEqPowerSq[b];
+            if (bs.fastCrestSq < unityEqPowerSq[b]) bs.fastCrestSq = unityEqPowerSq[b];
+            if (bs.smoothedGainDb > 0.0f)           bs.smoothedGainDb = 0.0f;
+        }
     }
 
     const float masterOutLin = dbToLinear(params.masterOutDb);
@@ -217,9 +237,7 @@ void PhatDynamicsEngine::processBlock(
                 bs.fastCrestSq = bs.envPowerSq;
                 const float seedDb = powerToDb(bs.envPowerSq);
                 const BandGainBreakdown gb = EvaluateBandDynamicCurve(seedDb, seedDb, bp, params);
-                bs.smoothedTotalGainLin = (bp.state == PhatBandState::Mute || (anySolo && !bp.solo))
-                    ? 0.0f
-                    : dbToLinear(gb.totalAppliedDb);
+                bs.smoothedGainDb = std::min(0.0f, gb.totalAppliedDb);
             }
         }
 
@@ -242,13 +260,20 @@ void PhatDynamicsEngine::processBlock(
             const float peakPowerSq = std::max(sqL, sqR);
             const float linkedPowerSq = params.rmsMode ? (0.5f * (sqL + sqR)) : peakPowerSq;
 
-            // 2. Single-Stage 1st-Order Power Envelope Ballistics + Silence Equilibrium Relaxation
+            // 2. Single-Stage 1st-Order Power Envelope Ballistics + Sub-Unity Wake + Silence Equilibrium Relaxation
             if (inSustainedDigitalSilence) {
                 // During pure digital silence (< -100 dBFS) between notes, smoothly relax detector to 0 dB unity equilibrium
                 // so Note 2..N NEVER hits a +51.6 dB (381x) or +15.5 dB (6x) OTT gain spike!
                 bs.envPowerSq  = alphaSilenceRelax * bs.envPowerSq  + (1.0f - alphaSilenceRelax) * unityEqPowerSq[b];
                 bs.fastCrestSq = alphaSilenceRelax * bs.fastCrestSq + (1.0f - alphaSilenceRelax) * unityEqPowerSq[b];
             } else {
+                if (bs.envPowerSq < unityEqPowerSq[b] && linkedPowerSq > bs.envPowerSq) {
+                    // Fast 0.4ms wake through the sub-unity upward zone (< ~-20 dBFS) so stale +15..+51 dB upward boost
+                    // from a quiet reverb/release tail or noise floor never hits a new loud note, while preserving the
+                    // full 13.5..47.8 ms Ableton RMS attack above unity equilibrium!
+                    const float subUnityTarget = std::min(linkedPowerSq, unityEqPowerSq[b]);
+                    bs.envPowerSq = alphaSubUnityWake * bs.envPowerSq + (1.0f - alphaSubUnityWake) * subUnityTarget;
+                }
                 const float coeff = (linkedPowerSq > bs.envPowerSq) ? alphaAtt[b] : alphaRel[b];
                 bs.envPowerSq = coeff * bs.envPowerSq + (1.0f - coeff) * linkedPowerSq;
                 if (bs.envPowerSq < kPowerFloor) bs.envPowerSq = kPowerFloor;
@@ -261,21 +286,29 @@ void PhatDynamicsEngine::processBlock(
 
             // Above-Threshold Crest Protection (-6 dB below 0.6ms fast RMS crest):
             // 0.000 dB impact on steady-state & musical < 6 dB crests, while capping violent post-silence transient overshoots!
-            const float aboveDetSq  = std::max(bs.envPowerSq, bs.fastCrestSq * 0.25f);
-            const float detLevelDb  = powerToDb(aboveDetSq);
-            const float belowGuardDb = powerToDb(std::max({bs.envPowerSq, bs.fastCrestSq, 0.5f * peakPowerSq}));
+            const float aboveDetSq   = std::max(bs.envPowerSq, bs.fastCrestSq * 0.25f);
+            const float detLevelDb   = powerToDb(aboveDetSq);
+            const float belowGuardDb = powerToDb(std::max({bs.envPowerSq, bs.fastCrestSq, peakPowerSq}));
             const BandGainBreakdown gb = EvaluateBandDynamicCurve(detLevelDb, belowGuardDb, bp, params);
 
-            const float targetGainLin = (bp.state == PhatBandState::Mute || (anySolo && !bp.solo))
+            const bool bandMuted = (bp.state == PhatBandState::Mute || (anySolo && !bp.solo));
+            const float targetGainDb = bandMuted ? -80.0f : gb.totalAppliedDb;
+
+            // Log-dB VCA Smoothing: never holds 381x (+51.6 dB) linear gain when a 0 dBFS transient arrives after a quiet tail!
+            if (peakPowerSq > unityEqPowerSq[b] && bs.smoothedGainDb > targetGainDb && bs.smoothedGainDb > 1.5f) {
+                bs.smoothedGainDb = std::min(bs.smoothedGainDb, std::max(targetGainDb + 1.5f, 1.5f));
+            }
+            const float vcaAlpha = (targetGainDb < bs.smoothedGainDb && bs.smoothedGainDb > 0.0f)
+                ? alphaVcaFastDrop
+                : alphaVcaSmooth;
+            bs.smoothedGainDb = vcaAlpha * bs.smoothedGainDb + (1.0f - vcaAlpha) * targetGainDb;
+
+            const float appliedGainLin = (bandMuted && bs.smoothedGainDb < -75.0f)
                 ? 0.0f
-                : dbToLinear(gb.totalAppliedDb);
+                : dbToLinear(bs.smoothedGainDb);
 
-            bs.smoothedTotalGainLin = alphaVcaSmooth * bs.smoothedTotalGainLin +
-                                      (1.0f - alphaVcaSmooth) * targetGainLin;
-            if (bs.smoothedTotalGainLin < 1e-8f) bs.smoothedTotalGainLin = 0.0f;
-
-            const float outBL = bandsL[b] * bs.smoothedTotalGainLin;
-            const float outBR = bandsR[b] * bs.smoothedTotalGainLin;
+            const float outBL = bandsL[b] * appliedGainLin;
+            const float outBR = bandsR[b] * appliedGainLin;
 
             wetSumL += outBL;
             wetSumR += outBR;

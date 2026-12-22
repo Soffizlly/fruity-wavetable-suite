@@ -280,6 +280,7 @@ public:
     double sampleRate() const noexcept { return m_sampleRate; }
 
     void reset() noexcept;
+    void notifyPresetChange() noexcept;
 
     int configureAndGetLatency(const PhatEngineParams& params) noexcept;
 
@@ -306,10 +307,11 @@ private:
     struct BandRuntimeState {
         float envPowerSq = 1e-12f; // True 1st-order power envelope (zero 2nd-order cascade lag!)
         float fastCrestSq = 1e-12f; // Fast 0.6ms peak crest guard preventing +15.5 dB OTT burst clicks after silence!
-        float smoothedTotalGainLin = 1.0f;
+        float smoothedGainDb = 0.0f; // Log-dB VCA gain state (never holds 381x linear gain into a new transient!)
     };
     std::array<BandRuntimeState, 3> m_bandState{};
     bool m_waitingFirstAudio = true;
+    bool m_reseedSubUnityNextBlock = false;
     float m_wakeFade = 0.0f;
     float m_enableFade = 1.0f;
     int m_silentSamples = 0;
