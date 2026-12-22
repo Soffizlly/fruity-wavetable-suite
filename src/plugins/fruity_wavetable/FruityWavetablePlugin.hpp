@@ -75,6 +75,7 @@ public:
     void onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) override;
     void onMouseLeave() override;
     ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
+    bool isContinuousDragActive() const noexcept override { return m_draggingParam >= 0 || m_scrubbingViewer; }
     void onUserScaleChanged(float newUserScale) override;
 
     bool canAcceptDrop() const noexcept override { return m_inPatcher; }

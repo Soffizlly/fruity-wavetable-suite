@@ -307,17 +307,28 @@ inline WarpedPhaseResult ApplyPhaseWarps(
         }
     }
 
-    // 2. BEND
+    // 2. BEND (C^infinity regularized negative bend + exact instantaneous derivative bandlimiting!)
     if (std::fabs(wp.bend) > kEps) {
-        float expFactor = std::pow(3.5f, wp.bend);
-        if (p < 0.5f) {
-            float u = 1.0f - 2.0f * p;
-            p = 0.5f * (1.0f - std::pow(u, expFactor));
+        const float expFactor = std::pow(3.5f, wp.bend);
+        const bool firstHalf = (p < 0.5f);
+        const float u = firstHalf ? (1.0f - 2.0f * p) : (2.0f * p - 1.0f);
+        float shaped = u;
+        float localSlope = 1.0f;
+        if (expFactor >= 1.0f) {
+            shaped = std::pow(u, expFactor);
+            localSlope = expFactor * std::pow(std::max(1e-3f, u), expFactor - 1.0f);
         } else {
-            float u = 2.0f * p - 1.0f;
-            p = 0.5f * (1.0f + std::pow(u, expFactor));
+            // Regularize u -> sqrt(u^2 + eps^2) when expFactor < 1 so slope at p=0.5 stays smooth & bounded!
+            constexpr float kReg2 = 0.0036f; // (0.06)^2
+            const float halfExp = 0.5f * expFactor;
+            const float n0 = std::pow(kReg2, halfExp);
+            const float n1 = std::pow(1.0f + kReg2, halfExp);
+            const float u2 = u * u + kReg2;
+            shaped = (std::pow(u2, halfExp) - n0) / std::max(1e-5f, n1 - n0);
+            localSlope = (expFactor * u * std::pow(u2, halfExp - 1.0f)) / std::max(1e-5f, n1 - n0);
         }
-        slope *= std::max(1.0f, expFactor);
+        p = firstHalf ? (0.5f * (1.0f - shaped)) : (0.5f * (1.0f + shaped));
+        slope *= std::max(1.0f, localSlope);
     }
 
     // 3. PWM
@@ -331,38 +342,60 @@ inline WarpedPhaseResult ApplyPhaseWarps(
         }
     }
 
-    // 4. MIRROR
+    // 4. MIRROR (1:1 Serum continuous moving-split mirror: f(0)=0, f(split)=1, f(1)=0 — zero cycle-wrap jump!)
     if (wp.mirror > kEps) {
-        float mirrored = 1.0f - std::fabs(2.0f * p - 1.0f);
-        p = p + (mirrored - p) * wp.mirror;
-        slope *= (1.0f + wp.mirror);
+        float split = 1.0f - 0.5f * std::clamp(wp.mirror, 0.0f, 1.0f);
+        if (p < split) {
+            p = p / split;
+            slope /= split;
+        } else {
+            float rem = std::max(1e-3f, 1.0f - split);
+            p = (1.0f - p) / rem;
+            slope /= rem;
+        }
     }
 
-    // 5. FORMANT
+    // 5. FORMANT (keep phase continuous/unwrapped into SYNC + fast C1 Tukey edge window so cycle wrap never clicks!)
     if (std::fabs(wp.formant) > kEps) {
         float scale = std::pow(2.0f, 2.2f * wp.formant);
         float centered = (p - 0.5f) * scale + 0.5f;
-        float edgeEnv = std::sin(kPi * rawPhase);
-        float tukey = std::clamp(edgeEnv * 2.2f, 0.0f, 1.0f);
-        window *= (1.0f - std::fabs(wp.formant)) + std::fabs(wp.formant) * tukey;
-        p = wrapPhase01(centered);
+        float edgeDist = std::min(rawPhase, 1.0f - rawPhase);
+        float tukey = (edgeDist < 0.12f)
+            ? (0.5f - 0.5f * std::cos(kPi * (edgeDist / 0.12f)))
+            : 1.0f;
+        float winAmt = std::min(1.0f, std::fabs(wp.formant) * 40.0f);
+        window *= (1.0f - winAmt) + winAmt * tukey;
+        p = centered;
         slope *= std::max(1.0f, scale);
     }
 
-    // 6. SYNC
+    // 6. SYNC (quadratic smooth onset + dual-edge C1 raised-cosine window eliminates all mid-cycle & wrap clicks!)
     if (wp.sync > kEps) {
-        float ratio = 1.0f + 15.0f * (wp.sync * wp.sync * 0.65f + wp.sync * 0.35f);
-        float syncWin = (rawPhase > 0.90f) ? (0.5f + 0.5f * std::cos(kPi * (rawPhase - 0.90f) / 0.10f)) : 1.0f;
-        window *= syncWin;
-        p = wrapPhase01(p * ratio);
+        float ratio = 1.0f + 15.0f * (wp.sync * wp.sync);
+        float syncTukey = 1.0f;
+        if (rawPhase < 0.06f) {
+            syncTukey = 0.5f - 0.5f * std::cos(kPi * (rawPhase / 0.06f));
+        } else if (rawPhase > 0.90f) {
+            syncTukey = 0.5f + 0.5f * std::cos(kPi * ((rawPhase - 0.90f) / 0.10f));
+        }
+        float winAmt = std::min(1.0f, wp.sync * 25.0f);
+        window *= (1.0f - winAmt) + winAmt * syncTukey;
+        p = p * ratio;
         slope *= ratio;
     }
 
-    // 7. QUANTIZE
+    p = wrapPhase01(p);
+
+    // 7. QUANTIZE (smooth step-count crossfade eliminates discrete integer-step jumps while sweeping knob!)
     if (wp.quantize > kEps) {
         float inv = 1.0f - wp.quantize;
-        float steps = std::max(2.0f, std::floor(2.0f + 94.0f * inv * inv * inv));
-        p = std::floor(p * steps) / steps;
+        float rawSteps = std::max(2.0f, 2.0f + 62.0f * inv * inv * inv);
+        float s0 = std::floor(rawSteps);
+        float s1 = s0 + 1.0f;
+        float frac = rawSteps - s0;
+        float p0 = std::floor(p * s0) / s0;
+        float p1 = std::floor(p * s1) / s1;
+        p = p0 + (p1 - p0) * frac;
     }
 
     // 8. FM FROM
@@ -398,11 +431,13 @@ inline float ApplyAmplitudeWarps(
     float y = sample;
     constexpr float kEps = 1e-4f;
 
-    // 10. FLIP
+    // 10. FLIP (smooth soft-ramp at both flip point and cycle wrap so non-zero-crossing frames never click)
     if (wp.flip > kEps) {
-        float dist = rawPhase - wp.flip;
-        float pol = std::clamp(dist / 0.012f, -1.0f, 1.0f);
-        y *= pol;
+        float polFlip  = std::clamp((rawPhase - wp.flip) / 0.012f, -1.0f, 1.0f);
+        float edgeDist = std::min(rawPhase, 1.0f - rawPhase);
+        float edgeRamp = std::clamp(edgeDist / 0.012f, 0.0f, 1.0f);
+        float flipAmt  = std::min(1.0f, wp.flip * 25.0f);
+        y *= (1.0f - flipAmt) + flipAmt * (polFlip * edgeRamp);
     }
 
     // 11. AM FROM

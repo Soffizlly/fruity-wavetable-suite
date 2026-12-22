@@ -95,7 +95,7 @@ namespace Layout {
     constexpr ui::RectI kPanelVfx{216, 274, 172, 80};
     constexpr ui::RectI kPanelOut{392, 274, 120, 80};
 
-    constexpr float kKnobY = 313.0f;
+    constexpr float kKnobY = 309.0f;
     constexpr float kKnobR = 12.5f;
     constexpr float kKnobX[5] = {44.0f, 110.0f, 176.0f, 426.0f, 480.0f};
     constexpr int   kKnobParamIds[5] = {
@@ -550,9 +550,9 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
         &voiceSnap);
 
     if (m_hubSlot >= 0) {
-        const uint64_t blockHash = link::CableTracer::ComputeAudioBlockHash(
-            reinterpret_cast<const float (*)[2]>(DestBuffer), Length);
-        hub.publishWavetableRenderBlock(m_hubSlot, blockHash, &voiceSnap);
+        const auto* outStereo = reinterpret_cast<const float (*)[2]>(DestBuffer);
+        const uint64_t blockHash = link::CableTracer::ComputeAudioBlockHash(outStereo, Length);
+        hub.publishWavetableRenderBlock(m_hubSlot, blockHash, &voiceSnap, outStereo, Length);
     }
 
     if (m_host) {
@@ -721,7 +721,8 @@ void FruityWavetablePlugin::setParamFromUI(int paramIdx, int newRawVal, bool sho
     if (paramIdx < 0 || paramIdx >= kWTParam_Count) return;
     const auto& spec = kParamSpecs[paramIdx];
     int clamped = std::clamp(newRawVal, spec.minVal, spec.maxVal);
-    m_params[paramIdx].store(clamped, std::memory_order_relaxed);
+    int prev = m_params[paramIdx].exchange(clamped, std::memory_order_relaxed);
+    if (prev == clamped) return;
     syncToLinkHub();
     if (m_host) {
         m_host->OnParamChanged(HostTag, paramIdx, clamped);
@@ -733,10 +734,14 @@ void FruityWavetablePlugin::setParamFromUI(int paramIdx, int newRawVal, bool sho
 }
 
 int FruityWavetablePlugin::hitTestParam(int x, int y) const noexcept {
-    if (Layout::kOctBox.contains(x, y)) return kWTParam_Octave;
-    if (Layout::kSemBox.contains(x, y)) return kWTParam_Semitones;
-    if (Layout::kFinBox.contains(x, y)) return kWTParam_Fine;
-    if (Layout::kCrsBox.contains(x, y)) return kWTParam_Coarse;
+    // Include left label ("Oct", "Sem", "Fin", "Crs") + Burgundy DigiWheel pill so hovering either shows SizeNS!
+    auto hitBoxWithLeftLbl = [x, y](const ui::RectI& r) noexcept -> bool {
+        return x >= r.x - 22 && x < r.right() && y >= r.y && y < r.bottom();
+    };
+    if (hitBoxWithLeftLbl(Layout::kOctBox)) return kWTParam_Octave;
+    if (hitBoxWithLeftLbl(Layout::kSemBox)) return kWTParam_Semitones;
+    if (hitBoxWithLeftLbl(Layout::kFinBox)) return kWTParam_Fine;
+    if (hitBoxWithLeftLbl(Layout::kCrsBox)) return kWTParam_Coarse;
     if (Layout::kModXDrop.contains(x, y)) return kWTParam_ModXTarget;
     if (Layout::kModYDrop.contains(x, y)) return kWTParam_ModYTarget;
 
@@ -753,7 +758,6 @@ int FruityWavetablePlugin::hitTestParam(int x, int y) const noexcept {
 void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     if (!m_inPatcher) {
         ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
-        c.drawResizeCornerGrip(false);
         return;
     }
 
@@ -781,6 +785,7 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
         c.drawTextRole(static_cast<float>(Layout::kPanelVfx.x) + 9.0f, 301.0f, "Mod X", 11.5f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
         c.drawTextRole(static_cast<float>(Layout::kPanelVfx.x) + 9.0f, 327.0f, "Mod Y", 11.5f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
+        ui::FLWidgets::DrawFLVersionCorner(c, 506.0f, 340.5f, ui::TextAlign::Right, 0xFF8C8E92);
 
         c.saveBackdrop(kBackdropKey);
     }
@@ -890,8 +895,6 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
     ui::FLWidgets::DrawFLDropdown(c, Layout::kModXDrop, dsp::VoiceModTargetName(core.modXTarget), m_hoveredParam == kWTParam_ModXTarget);
     ui::FLWidgets::DrawFLDropdown(c, Layout::kModYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget);
-
-    c.drawResizeCornerGrip(false);
 }
 
 void FruityWavetablePlugin::onTimerTick() {
@@ -1180,6 +1183,23 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         int sel = m_window.showPopupList(box.x, box.bottom(), targets, m_params[pid].load());
         if (sel >= 0) setParamFromUI(pid, sel);
         return;
+    }
+
+    if (pid == kWTParam_Octave || pid == kWTParam_Semitones ||
+        pid == kWTParam_Fine   || pid == kWTParam_Coarse) {
+        const ui::RectI* box = &Layout::kOctBox;
+        if (pid == kWTParam_Semitones) box = &Layout::kSemBox;
+        else if (pid == kWTParam_Fine) box = &Layout::kFinBox;
+        else if (pid == kWTParam_Coarse) box = &Layout::kCrsBox;
+
+        // Also support single-click up/down chevron stepping on right 10px of Oct/Sem/Fin/Crs DigiWheels
+        // while pressing & dragging anywhere else on the readout hides cursor & scrubs smoothly!
+        if (x >= box->right() - 10 && x < box->right()) {
+            int step = (pid == kWTParam_Coarse) ? 100 : 1;
+            int dir = (y < box->y + box->h / 2) ? 1 : -1;
+            setParamFromUI(pid, m_params[pid].load() + dir * step);
+            return;
+        }
     }
 
     if (pid >= 0) {

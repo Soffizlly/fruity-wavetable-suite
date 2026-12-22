@@ -125,7 +125,10 @@ int PolyWavetableEngine::triggerVoice(
         v.subPrevOut2[u] = 0.0f;
         v.subModPrevOut1[u] = 0.0f;
         v.subModPrevOut2[u] = 0.0f;
+        v.subGainL[u] = 0.0f;
+        v.subGainR[u] = 0.0f;
     }
+    v.prevNumSub = 0;
 
     return chosen;
 }
@@ -299,6 +302,11 @@ void PolyWavetableEngine::renderBlock(
             v.smoothedGainL = targetGainL;
             v.smoothedGainR = targetGainR;
             v.smoothedWtPos = targetBaseWtPos;
+            for (int u = 0; u < kMaxUnisonVoices; ++u) {
+                v.subGainL[u] = (u < numSub) ? dist.voices[u].gainL : 0.0f;
+                v.subGainR[u] = (u < numSub) ? dist.voices[u].gainR : 0.0f;
+            }
+            v.prevNumSub = numSub;
             v.initialized = true;
         }
 
@@ -307,12 +315,30 @@ void PolyWavetableEngine::renderBlock(
         const float stepGainR = (targetGainR - v.smoothedGainR) * invFrames;
         const bool needQuadSelf = (baseWarp.enabled && (baseWarp.rmSelf > 1e-4f || std::fabs(voiceUnison.warpSpread) > 1e-4f));
 
+        const int renderSubCount = std::max(numSub, v.prevNumSub);
+        std::array<float, kMaxUnisonVoices> stepSubGainL{};
+        std::array<float, kMaxUnisonVoices> stepSubGainR{};
+        for (int u = 0; u < renderSubCount; ++u) {
+            const float tgtL = (u < numSub) ? dist.voices[u].gainL : 0.0f;
+            const float tgtR = (u < numSub) ? dist.voices[u].gainR : 0.0f;
+            stepSubGainL[u] = (tgtL - v.subGainL[u]) * invFrames;
+            stepSubGainR[u] = (tgtR - v.subGainR[u]) * invFrames;
+            if (u >= numSub) {
+                subPhaseInc[u] = subPhaseInc[0];
+                subModPhaseInc[u] = subModPhaseInc[0];
+                subWarp[u] = baseWarp;
+            }
+        }
+        v.prevNumSub = numSub;
+
         // Capture exact start-of-block voice state for downstream direct-cable Warp Distortion / Unison coupling
         if (outCouplingSnap && outCouplingSnap->activeCount < kMaxPolyNotes) {
             auto& cs = outCouplingSnap->voices[outCouplingSnap->activeCount++];
             double centerCents = static_cast<double>(noteBaseCents + basePitchOffsetCents);
             double centerHz = std::clamp(kReferenceC5Hz * std::exp2(centerCents * kCentsToOctave),
                                          1.0, static_cast<double>(m_sampleRate) * 0.48);
+            const float endWtPos = targetBaseWtPos + (v.smoothedWtPos - targetBaseWtPos) *
+                                   std::pow(1.0f - wtSmoothCoeff, static_cast<float>(numFrames));
             cs.basePhase       = v.subPhases[0];
             cs.phaseInc        = static_cast<float>(centerHz) * m_invSampleRate;
             cs.startGainL      = v.smoothedGainL;
@@ -324,7 +350,8 @@ void PolyWavetableEngine::renderBlock(
             cs.releaseProgress = v.releaseProgress;
             cs.releaseStep     = releaseStep;
             cs.releasing       = v.releasing;
-            cs.wtPos           = targetBaseWtPos;
+            cs.wtPos           = v.smoothedWtPos;
+            cs.wtPosStep       = (endWtPos - v.smoothedWtPos) * invFrames;
             cs.voiceDetuneMod  = voiceDetuneMod;
             cs.voiceWarpMod    = voiceWarpMod;
             cs.randomSeed      = v.randomSeed;
@@ -332,8 +359,8 @@ void PolyWavetableEngine::renderBlock(
             cs.subDriftPhases  = v.subDriftPhases;
         }
 
-        // Advance reserve sub-phases (u >= numSub) at fundamental rate so voices stay decorrelated when downstream Unison engages
-        for (int u = numSub; u < kMaxUnisonVoices; ++u) {
+        // Advance reserve sub-phases (u >= renderSubCount) at fundamental rate so voices stay decorrelated when downstream Unison engages
+        for (int u = renderSubCount; u < kMaxUnisonVoices; ++u) {
             v.subPhases[u] = wrapPhase01(v.subPhases[u] + subPhaseInc[0] * static_cast<float>(numFrames));
         }
 
@@ -369,10 +396,12 @@ void PolyWavetableEngine::renderBlock(
             float sumL = 0.0f;
             float sumR = 0.0f;
 
-            for (int u = 0; u < numSub; ++u) {
-                const auto& ud = dist.voices[u];
+            for (int u = 0; u < renderSubCount; ++u) {
+                v.subGainL[u] += stepSubGainL[u];
+                v.subGainR[u] += stepSubGainR[u];
+                const float wtOff = (u < numSub) ? dist.voices[u].wtPosOffset : 0.0f;
                 const auto& wp = subWarp[u];
-                float effWtPos = std::clamp(v.smoothedWtPos + ud.wtPosOffset, 0.0f, 1.0f);
+                float effWtPos = std::clamp(v.smoothedWtPos + wtOff, 0.0f, 1.0f);
 
                 float extSample = 0.0f;
                 if (hasValidExtMod && (wp.fmFrom > 1e-4f || wp.amFrom > 1e-4f || wp.rmFrom > 1e-4f)) {
@@ -412,8 +441,8 @@ void PolyWavetableEngine::renderBlock(
                 v.subPrevOut1[u] = y;
                 v.subPhases[u] = wrapPhase01(rawP + subPhaseInc[u]);
 
-                sumL += y * ud.gainL;
-                sumR += y * ud.gainR;
+                sumL += y * v.subGainL[u];
+                sumR += y * v.subGainR[u];
             }
 
             float env = atkEnv * relEnv;

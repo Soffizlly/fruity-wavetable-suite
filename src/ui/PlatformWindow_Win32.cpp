@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 
 namespace fwt::ui {
 
@@ -85,27 +87,34 @@ struct Win32OwnerDrawMenuItem {
 struct FLMenuGdiResources {
     HBRUSH bgBrush = nullptr;
     HBRUSH hoverBrush = nullptr;
-    HFONT fontRegular = nullptr;
-    HFONT fontBold = nullptr;
+    mutable std::mutex fontMutex;
+    mutable std::unordered_map<int, HFONT> fonts;
 
     FLMenuGdiResources() {
         bgBrush = CreateSolidBrush(kFLMenuBgCol);
         hoverBrush = CreateSolidBrush(kFLMenuHoverCol);
-        fontRegular = CreateFontW(
-            -12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-        fontBold = CreateFontW(
-            -12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     }
 
     ~FLMenuGdiResources() {
         if (bgBrush) DeleteObject(bgBrush);
         if (hoverBrush) DeleteObject(hoverBrush);
-        if (fontRegular) DeleteObject(fontRegular);
-        if (fontBold) DeleteObject(fontBold);
+        for (auto& kv : fonts) {
+            if (kv.second) DeleteObject(kv.second);
+        }
+    }
+
+    HFONT getFont(int pxHeight, bool bold) const {
+        pxHeight = std::clamp(pxHeight, 10, 36);
+        const int key = (pxHeight << 1) | (bold ? 1 : 0);
+        std::lock_guard<std::mutex> lock(fontMutex);
+        auto it = fonts.find(key);
+        if (it != fonts.end()) return it->second;
+        HFONT f = CreateFontW(
+            -pxHeight, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        fonts.emplace(key, f);
+        return f;
     }
 
     static const FLMenuGdiResources& Instance() {
@@ -269,6 +278,23 @@ struct Win32Bridge {
 
             case WM_SETCURSOR: {
                 if (LOWORD(lParam) == HTCLIENT) {
+                    if (self->m_cursorHidden) {
+                        SetCursor(nullptr);
+                        return TRUE;
+                    }
+                    if (!self->m_resizingGrip && !self->m_mouseDragging) {
+                        POINT pt{};
+                        if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt)) {
+                            const int lx = self->toLogicalX(static_cast<float>(pt.x));
+                            const int ly = self->toLogicalY(static_cast<float>(pt.y));
+                            const bool hovGrip = self->isInResizeGrip(lx, ly);
+                            if (hovGrip != self->m_hoveringGrip) {
+                                self->m_hoveringGrip = hovGrip;
+                                InvalidateRect(hwnd, nullptr, FALSE);
+                            }
+                            self->m_activeCursor = hovGrip ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
+                        }
+                    }
                     SetCursor(resolveWin32Cursor(self->m_activeCursor));
                     return TRUE;
                 }
@@ -280,6 +306,7 @@ struct Win32Bridge {
                 float newDpi = queryWindowDpiScale(hwnd);
                 if (std::fabs(newDpi - self->m_dpiScale) > 0.01f) {
                     self->m_dpiScale = newDpi;
+                    self->m_ignoreParentSyncUntilMs = GetTickCount64() + 250ULL;
                     self->applyNativeWindowSize();
                     view->onUserScaleChanged(self->m_userScale);
                 }
@@ -287,7 +314,8 @@ struct Win32Bridge {
             }
 
             case WM_SIZE: {
-                if (!self->m_inInternalResize && !self->m_resizingGrip) {
+                if (!self->m_inInternalResize && !self->m_resizingGrip &&
+                    GetTickCount64() >= self->m_ignoreParentSyncUntilMs) {
                     int cw = std::max(1, static_cast<int>(LOWORD(lParam)));
                     int ch = std::max(1, static_cast<int>(HIWORD(lParam)));
                     const int baseW = std::max(1, view->preferredWidth());
@@ -325,7 +353,8 @@ struct Win32Bridge {
                 }
 
                 view->onRender(self->m_canvas);
-                self->m_canvas.drawResizeCornerGrip(self->m_hoveringGrip || self->m_resizingGrip);
+                self->m_canvas.drawResizeCornerGrip(self->m_hoveringGrip || self->m_resizingGrip,
+                                                    view->resizeGripAccentColor());
 
                 const int bmpW = self->m_canvas.physWidth();
                 const int bmpH = self->m_canvas.physHeight();
@@ -349,8 +378,9 @@ struct Win32Bridge {
 
             case WM_TIMER:
                 if (wParam == kRepaintTimerId) {
-                    // Also check if FL host resized our parent window directly via FPD_WindowMinMax!
-                    if (!self->m_resizingGrip && self->m_parentHandle) {
+                    // Check if FL host resized our parent window directly via FPD_WindowMinMax (after post-attach/zoom grace window!)
+                    if (!self->m_resizingGrip && self->m_parentHandle &&
+                        GetTickCount64() >= self->m_ignoreParentSyncUntilMs) {
                         HWND hParent = reinterpret_cast<HWND>(self->m_parentHandle);
                         if (IsWindow(hParent)) {
                             RECT prc{}, crc{};
@@ -366,6 +396,8 @@ struct Win32Bridge {
                                 float targetUser = std::clamp(std::min(sx, sy), PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
                                 if (std::fabs(targetUser - self->m_userScale) > 0.008f) {
                                     self->setUserScale(targetUser, false);
+                                } else {
+                                    self->applyNativeWindowSize();
                                 }
                             }
                         }
@@ -376,6 +408,7 @@ struct Win32Bridge {
 
             case WM_LBUTTONDOWN:
             case WM_LBUTTONDBLCLK: {
+                self->endHiddenParameterDrag();
                 SetCapture(hwnd);
                 const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
                 const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
@@ -400,12 +433,23 @@ struct Win32Bridge {
 
                 self->m_mouseDragging = true;
                 self->m_activeCursor  = view->onQueryCursor(lx, ly);
-                SetCursor(resolveWin32Cursor(self->m_activeCursor));
                 view->onMouseDown(lx, ly, MouseButton::Left, currentMods(), msg == WM_LBUTTONDBLCLK);
+
+                if (view->isContinuousDragActive()) {
+                    // Hide & lock mouse cursor immediately on parameter press (exact native FL Studio feel!)
+                    self->beginHiddenParameterDrag(lx, ly);
+                } else {
+                    // Popup menus or single-click buttons may have consumed the click synchronously
+                    if (!view->isContinuousDragActive() && GetCapture() != hwnd) {
+                        self->m_mouseDragging = false;
+                    }
+                    SetCursor(resolveWin32Cursor(self->m_activeCursor));
+                }
                 return 0;
             }
 
             case WM_RBUTTONDOWN: {
+                self->endHiddenParameterDrag();
                 const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
                 const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
                 if (self->isInResizeGrip(lx, ly)) {
@@ -417,6 +461,7 @@ struct Win32Bridge {
             }
 
             case WM_MBUTTONDOWN: {
+                self->endHiddenParameterDrag();
                 const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
                 const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
                 view->onMouseDown(lx, ly, MouseButton::Middle, currentMods(), false);
@@ -441,6 +486,26 @@ struct Win32Bridge {
                     return 0;
                 }
 
+                if (self->m_cursorHidden && view->isContinuousDragActive()) {
+                    POINT spt{};
+                    if (GetCursorPos(&spt)) {
+                        const int dx = spt.x - self->m_dragAnchorScreenX;
+                        const int dy = spt.y - self->m_dragAnchorScreenY;
+                        if (dx != 0 || dy != 0) {
+                            const float sc = self->effectiveLayoutScale();
+                            self->m_virtualDragX += static_cast<float>(dx) / sc;
+                            self->m_virtualDragY += static_cast<float>(dy) / sc;
+                            SetCursorPos(self->m_dragAnchorScreenX, self->m_dragAnchorScreenY);
+                            view->onMouseMove(
+                                static_cast<int>(std::lround(self->m_virtualDragX)),
+                                static_cast<int>(std::lround(self->m_virtualDragY)),
+                                currentMods());
+                        }
+                    }
+                    SetCursor(nullptr);
+                    return 0;
+                }
+
                 const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
                 const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
                 const bool hovGrip = !self->m_mouseDragging && self->isInResizeGrip(lx, ly);
@@ -452,28 +517,53 @@ struct Win32Bridge {
                 view->onMouseMove(lx, ly, currentMods());
 
                 if (!self->m_mouseDragging) {
-                    CursorKind nextCur = hovGrip ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
-                    self->m_activeCursor = nextCur;
+                    self->m_activeCursor = hovGrip ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
                 }
                 SetCursor(resolveWin32Cursor(self->m_activeCursor));
                 return 0;
             }
 
             case WM_MOUSELEAVE:
-                if (self->m_hoveringGrip) {
-                    self->m_hoveringGrip = false;
-                    InvalidateRect(hwnd, nullptr, FALSE);
+                if (!self->m_cursorHidden) {
+                    if (self->m_hoveringGrip) {
+                        self->m_hoveringGrip = false;
+                        InvalidateRect(hwnd, nullptr, FALSE);
+                    }
+                    if (!self->m_mouseDragging && !self->m_resizingGrip) {
+                        self->m_activeCursor = CursorKind::Arrow;
+                    }
+                    view->onMouseLeave();
                 }
-                if (!self->m_mouseDragging && !self->m_resizingGrip) {
-                    self->m_activeCursor = CursorKind::Arrow;
-                }
-                view->onMouseLeave();
                 return 0;
 
+            case WM_CAPTURECHANGED:
+            case WM_CANCELMODE: {
+                const bool wasHidden = self->m_cursorHidden;
+                const int endLx = wasHidden ? static_cast<int>(std::lround(self->m_virtualDragX)) : 0;
+                const int endLy = wasHidden ? static_cast<int>(std::lround(self->m_virtualDragY)) : 0;
+                self->endHiddenParameterDrag();
+                if (self->m_resizingGrip) {
+                    self->m_resizingGrip = false;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                if (self->m_mouseDragging) {
+                    self->m_mouseDragging = false;
+                    view->onMouseUp(endLx, endLy, MouseButton::Left, currentMods());
+                }
+                return 0;
+            }
+
             case WM_LBUTTONUP: {
+                const bool wasHidden = self->m_cursorHidden;
+                int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+                if (wasHidden) {
+                    lx = static_cast<int>(std::lround(self->m_virtualDragX));
+                    ly = static_cast<int>(std::lround(self->m_virtualDragY));
+                }
+                self->endHiddenParameterDrag();
                 if (GetCapture() == hwnd) ReleaseCapture();
-                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
-                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+
                 if (self->m_resizingGrip) {
                     self->m_resizingGrip = false;
                     self->m_hoveringGrip = self->isInResizeGrip(lx, ly);
@@ -484,7 +574,18 @@ struct Win32Bridge {
                 }
                 self->m_mouseDragging = false;
                 view->onMouseUp(lx, ly, MouseButton::Left, currentMods());
-                self->m_activeCursor = self->isInResizeGrip(lx, ly) ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
+
+                // Refresh hover state & cursor at the restored anchor position
+                POINT cpt{};
+                if (GetCursorPos(&cpt) && ScreenToClient(hwnd, &cpt)) {
+                    const int hlx = self->toLogicalX(static_cast<float>(cpt.x));
+                    const int hly = self->toLogicalY(static_cast<float>(cpt.y));
+                    self->m_hoveringGrip = self->isInResizeGrip(hlx, hly);
+                    view->onMouseMove(hlx, hly, currentMods());
+                    self->m_activeCursor = self->m_hoveringGrip ? CursorKind::SizeNWSE : view->onQueryCursor(hlx, hly);
+                } else {
+                    self->m_activeCursor = self->isInResizeGrip(lx, ly) ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
+                }
                 SetCursor(resolveWin32Cursor(self->m_activeCursor));
                 return 0;
             }
@@ -528,13 +629,15 @@ struct Win32Bridge {
                 auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
                 if (mis && mis->CtlType == ODT_MENU && mis->itemData != 0) {
                     const auto* item = reinterpret_cast<const Win32OwnerDrawMenuItem*>(mis->itemData);
+                    const float mScale = std::clamp(self->m_dpiScale, 1.0f, 2.5f);
                     if (item->isSeparator) {
-                        mis->itemWidth = 48;
-                        mis->itemHeight = 7;
+                        mis->itemWidth = static_cast<UINT>(std::lround(48.0f * mScale));
+                        mis->itemHeight = static_cast<UINT>(std::max(6, static_cast<int>(std::lround(7.0f * mScale))));
                     } else {
                         const auto& res = FLMenuGdiResources::Instance();
+                        const int fontPx = static_cast<int>(std::lround(12.0f * mScale));
                         HDC hdc = GetDC(hwnd);
-                        HGDIOBJ oldFont = SelectObject(hdc, item->bold ? res.fontBold : res.fontRegular);
+                        HGDIOBJ oldFont = SelectObject(hdc, res.getFont(fontPx, item->bold));
                         SIZE sz{};
                         if (!item->wLabel.empty()) {
                             GetTextExtentPoint32W(hdc, item->wLabel.c_str(),
@@ -543,8 +646,10 @@ struct Win32Bridge {
                         SelectObject(hdc, oldFont);
                         ReleaseDC(hwnd, hdc);
 
-                        mis->itemWidth = static_cast<UINT>(20 + sz.cx + (item->hasSubmenu ? 24 : 14));
-                        mis->itemHeight = 20;
+                        const int leftGutter = static_cast<int>(std::lround(22.0f * mScale));
+                        const int rightGutter = static_cast<int>(std::lround((item->hasSubmenu ? 24.0f : 14.0f) * mScale));
+                        mis->itemWidth = static_cast<UINT>(leftGutter + sz.cx + rightGutter);
+                        mis->itemHeight = static_cast<UINT>(std::max(18, static_cast<int>(std::lround(20.0f * mScale))));
                     }
                     return TRUE;
                 }
@@ -556,6 +661,9 @@ struct Win32Bridge {
                 if (dis && dis->CtlType == ODT_MENU && dis->itemData != 0) {
                     const auto* item = reinterpret_cast<const Win32OwnerDrawMenuItem*>(dis->itemData);
                     const auto& res = FLMenuGdiResources::Instance();
+                    const float mScale = std::clamp(self->m_dpiScale, 1.0f, 2.5f);
+                    const int fontPx = static_cast<int>(std::lround(12.0f * mScale));
+                    const int leftGutter = static_cast<int>(std::lround(22.0f * mScale));
                     HDC hdc = dis->hDC;
                     RECT rc = dis->rcItem;
 
@@ -589,42 +697,43 @@ struct Win32Bridge {
                         : (hovered ? kFLMenuTextHovCol : kFLMenuTextCol);
 
                     if (item->checked) {
-                        int cx = rc.left + 6;
+                        int cx = rc.left + static_cast<int>(std::lround(6.0f * mScale));
                         int cy = (rc.top + rc.bottom) / 2;
-                        HPEN chkPen = CreatePen(PS_SOLID, 1, txtCol);
+                        int d1 = static_cast<int>(std::lround(3.0f * mScale));
+                        int d2 = static_cast<int>(std::lround(8.0f * mScale));
+                        HPEN chkPen = CreatePen(PS_SOLID, std::max(1, static_cast<int>(std::lround(mScale))), txtCol);
                         HGDIOBJ oldPen = SelectObject(hdc, chkPen);
                         MoveToEx(hdc, cx, cy, nullptr);
-                        LineTo(hdc, cx + 3, cy + 3);
-                        LineTo(hdc, cx + 8, cy - 3);
-                        MoveToEx(hdc, cx, cy + 1, nullptr);
-                        LineTo(hdc, cx + 3, cy + 4);
-                        LineTo(hdc, cx + 8, cy - 2);
+                        LineTo(hdc, cx + d1, cy + d1);
+                        LineTo(hdc, cx + d2, cy - d1);
                         SelectObject(hdc, oldPen);
                         DeleteObject(chkPen);
                     }
 
                     SetBkMode(hdc, TRANSPARENT);
                     SetTextColor(hdc, txtCol);
-                    HGDIOBJ oldFont = SelectObject(hdc, item->bold ? res.fontBold : res.fontRegular);
+                    HGDIOBJ oldFont = SelectObject(hdc, res.getFont(fontPx, item->bold));
 
-                    RECT textRc{rc.left + 20, rc.top, rc.right - (item->hasSubmenu ? 18 : 6), rc.bottom};
+                    const int rightPad = static_cast<int>(std::lround((item->hasSubmenu ? 18.0f : 6.0f) * mScale));
+                    RECT textRc{rc.left + leftGutter, rc.top, rc.right - rightPad, rc.bottom};
                     DrawTextW(hdc, item->wLabel.c_str(), static_cast<int>(item->wLabel.size()),
                               &textRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
                     SelectObject(hdc, oldFont);
 
                     if (item->hasSubmenu) {
-                        int ax = rc.right - 11;
+                        int ax = rc.right - static_cast<int>(std::lround(11.0f * mScale));
                         int ay = (rc.top + rc.bottom) / 2;
-                        HPEN arrPen = CreatePen(PS_SOLID, 1, txtCol);
+                        int ar = static_cast<int>(std::lround(4.0f * mScale));
+                        HPEN arrPen = CreatePen(PS_SOLID, std::max(1, static_cast<int>(std::lround(mScale))), txtCol);
                         HGDIOBJ oldPen = SelectObject(hdc, arrPen);
-                        MoveToEx(hdc, ax, ay - 4, nullptr);
-                        LineTo(hdc, ax + 4, ay);
-                        LineTo(hdc, ax - 1, ay + 5);
+                        MoveToEx(hdc, ax, ay - ar, nullptr);
+                        LineTo(hdc, ax + ar, ay);
+                        LineTo(hdc, ax - 1, ay + ar + 1);
                         SelectObject(hdc, oldPen);
                         DeleteObject(arrPen);
 
-                        ExcludeClipRect(hdc, rc.right - 20, rc.top, rc.right, rc.bottom);
+                        ExcludeClipRect(hdc, rc.right - static_cast<int>(std::lround(20.0f * mScale)), rc.top, rc.right, rc.bottom);
                     }
                     return TRUE;
                 }
@@ -654,14 +763,55 @@ int PlatformWindow::windowClientHeight() const noexcept {
     return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredHeight()) * uiLayoutScale())));
 }
 
+float PlatformWindow::effectiveLayoutScale() const noexcept {
+    if (m_nativeHandle && m_view) {
+        RECT rc{};
+        if (GetClientRect(reinterpret_cast<HWND>(m_nativeHandle), &rc)) {
+            const int cw = rc.right - rc.left;
+            const int ch = rc.bottom - rc.top;
+            const int bw = std::max(1, m_view->preferredWidth());
+            const int bh = std::max(1, m_view->preferredHeight());
+            if (cw > 16 && ch > 16) {
+                return std::clamp(
+                    std::min(static_cast<float>(cw) / static_cast<float>(bw),
+                             static_cast<float>(ch) / static_cast<float>(bh)),
+                    0.25f, 4.0f);
+            }
+        }
+    }
+    return std::max(0.25f, uiLayoutScale());
+}
+
 int PlatformWindow::toLogicalX(float clientX) const noexcept {
-    const float sc = std::max(0.25f, uiLayoutScale());
-    return static_cast<int>(std::lround(clientX / sc));
+    const float sc = effectiveLayoutScale();
+    return static_cast<int>(std::floor(clientX / sc));
 }
 
 int PlatformWindow::toLogicalY(float clientY) const noexcept {
-    const float sc = std::max(0.25f, uiLayoutScale());
-    return static_cast<int>(std::lround(clientY / sc));
+    const float sc = effectiveLayoutScale();
+    return static_cast<int>(std::floor(clientY / sc));
+}
+
+void PlatformWindow::beginHiddenParameterDrag(int startLogicalX, int startLogicalY) noexcept {
+    if (m_cursorHidden) return;
+    POINT spt{};
+    if (GetCursorPos(&spt)) {
+        m_dragAnchorScreenX = spt.x;
+        m_dragAnchorScreenY = spt.y;
+    }
+    m_virtualDragX = static_cast<float>(startLogicalX);
+    m_virtualDragY = static_cast<float>(startLogicalY);
+    m_cursorHidden = true;
+    ShowCursor(FALSE);
+    SetCursor(nullptr);
+}
+
+void PlatformWindow::endHiddenParameterDrag() noexcept {
+    if (!m_cursorHidden) return;
+    m_cursorHidden = false;
+    SetCursorPos(m_dragAnchorScreenX, m_dragAnchorScreenY);
+    ShowCursor(TRUE);
+    SetCursor(resolveWin32Cursor(m_activeCursor));
 }
 
 bool PlatformWindow::isInResizeGrip(int logicalX, int logicalY) const noexcept {
@@ -708,6 +858,9 @@ void PlatformWindow::setUserScale(float userScale, bool notifyView) noexcept {
     float clamped = std::clamp(userScale, kMinUserScale, kMaxUserScale);
     if (std::fabs(clamped - m_userScale) < 0.002f && !notifyView) return;
     m_userScale = clamped;
+    if (notifyView) {
+        m_ignoreParentSyncUntilMs = GetTickCount64() + 250ULL;
+    }
     applyNativeWindowSize();
     if (notifyView && m_view) {
         m_view->onUserScaleChanged(m_userScale);
@@ -774,11 +927,13 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
     }
 
     SetTimer(hwnd, kRepaintTimerId, 33, nullptr);
+    m_ignoreParentSyncUntilMs = GetTickCount64() + 250ULL;
     InvalidateRect(hwnd, nullptr, FALSE);
     return true;
 }
 
 void PlatformWindow::detach() {
+    endHiddenParameterDrag();
     if (m_nativeHandle) {
         HWND hwnd = reinterpret_cast<HWND>(m_nativeHandle);
         KillTimer(hwnd, kRepaintTimerId);
@@ -806,6 +961,7 @@ void PlatformWindow::requestRepaint() noexcept {
 
 int PlatformWindow::showPopupMenu(int x, int y, const std::vector<PopupMenuNode>& nodes) {
     if (!m_nativeHandle || nodes.empty()) return -1;
+    endHiddenParameterDrag();
     HWND hwnd = reinterpret_cast<HWND>(m_nativeHandle);
 
     std::vector<std::unique_ptr<Win32OwnerDrawMenuItem>> drawPool;
@@ -877,7 +1033,7 @@ int PlatformWindow::showPopupMenu(int x, int y, const std::vector<PopupMenuNode>
     HMENU hRoot = buildWin32Menu(buildWin32Menu, nodes, nodes.size() > 40);
     if (!hRoot) return -1;
 
-    const float sc = uiLayoutScale();
+    const float sc = effectiveLayoutScale();
     POINT pt{
         static_cast<LONG>(std::lround(static_cast<float>(x) * sc)),
         static_cast<LONG>(std::lround(static_cast<float>(y) * sc))

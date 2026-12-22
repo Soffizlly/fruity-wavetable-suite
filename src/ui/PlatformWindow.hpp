@@ -63,6 +63,16 @@ public:
         return CursorKind::Arrow;
     }
 
+    // True while user is pressing & dragging a continuous control (hides & locks mouse cursor like native FL Studio!)
+    virtual bool isContinuousDragActive() const noexcept {
+        return false;
+    }
+
+    // Accent color for the bottom-right resize corner grip when hovered
+    virtual Color resizeGripAccentColor() const noexcept {
+        return FLTheme::kFLAmber;
+    }
+
     // Called when the user resizes the plugin editor (so plugin can notify host via FHD_EditorResized)
     virtual void onUserScaleChanged(float newUserScale) {
         (void)newUserScale;
@@ -108,6 +118,7 @@ public:
         return m_userScale * m_dpiScale;
 #endif
     }
+    float effectiveLayoutScale() const noexcept;
     float renderScale() const noexcept { return m_userScale * m_dpiScale; }
 
     int windowClientWidth() const noexcept;
@@ -148,9 +159,18 @@ private:
     float m_resizeStartScale = 1.0f;
     CursorKind m_activeCursor = CursorKind::Arrow;
 
+    bool m_cursorHidden = false;
+    int m_dragAnchorScreenX = 0;
+    int m_dragAnchorScreenY = 0;
+    float m_virtualDragX = 0.0f;
+    float m_virtualDragY = 0.0f;
+    uint64_t m_ignoreParentSyncUntilMs = 0;
+
     int toLogicalX(float clientX) const noexcept;
     int toLogicalY(float clientY) const noexcept;
     void applyNativeWindowSize() noexcept;
+    void beginHiddenParameterDrag(int startLogicalX, int startLogicalY) noexcept;
+    void endHiddenParameterDrag() noexcept;
 
     friend struct Win32Bridge;
     friend struct MacBridge;

@@ -19,6 +19,7 @@ inline constexpr float kBeaconAmplitude = 1.0e-11f;
 inline constexpr float kMinBeaconAmp    = 0.35e-11f;
 inline constexpr float kMaxBeaconAmp    = 3.00e-11f;
 inline constexpr int   kPacketFrames    = 8;
+inline constexpr int   kMaxTraceFrames  = 4096;
 
 inline uint8_t makeBeaconWord(int slotIndex) noexcept {
     const uint8_t slot6 = static_cast<uint8_t>(slotIndex & 0x3F);
@@ -121,6 +122,66 @@ inline uint64_t ComputeAudioBlockHash(const float (*stereoBuf)[2], int numFrames
         h *= 1099511628211ULL;
     }
     return (h == 0) ? 1ULL : h;
+}
+
+// Finds exact sample offset [0 .. storedFrames - subFrames] where subBuf[0..subFrames-1]
+// matches storedBuf[offset .. offset + subFrames - 1] bit-for-bit on a Patcher audio cable.
+// Ensures FL Studio PPQ sub-block slicing during live knob drags NEVER drops direct coupling!
+inline int FindSubBlockOffset(
+    const float (*storedBuf)[2],
+    int storedFrames,
+    const float (*subBuf)[2],
+    int subFrames) noexcept
+{
+    if (!storedBuf || !subBuf || subFrames <= 0 || storedFrames < subFrames) return -1;
+    const int cappedStored = (storedFrames < kMaxTraceFrames) ? storedFrames : kMaxTraceFrames;
+    if (cappedStored < subFrames) return -1;
+
+    auto normBits = [](float v) noexcept -> uint32_t {
+        uint32_t u = 0;
+        std::memcpy(&u, &v, sizeof(uint32_t));
+        return (u == 0x80000000u) ? 0u : u;
+    };
+
+    const uint32_t targetL0 = normBits(subBuf[0][0]);
+    const uint32_t targetR0 = normBits(subBuf[0][1]);
+    const int maxOffset = cappedStored - subFrames;
+    const int iMid1 = subFrames / 3;
+    const int iMid2 = (2 * subFrames) / 3;
+    const int iEnd  = subFrames - 1;
+
+    for (int off = 0; off <= maxOffset; ++off) {
+        if (normBits(storedBuf[off][0]) != targetL0 ||
+            normBits(storedBuf[off][1]) != targetR0) {
+            continue;
+        }
+        if (normBits(storedBuf[off + iEnd][0])  != normBits(subBuf[iEnd][0])  ||
+            normBits(storedBuf[off + iEnd][1])  != normBits(subBuf[iEnd][1])) {
+            continue;
+        }
+        if (normBits(storedBuf[off + iMid1][0]) != normBits(subBuf[iMid1][0]) ||
+            normBits(storedBuf[off + iMid1][1]) != normBits(subBuf[iMid1][1])) {
+            continue;
+        }
+        if (normBits(storedBuf[off + iMid2][0]) != normBits(subBuf[iMid2][0]) ||
+            normBits(storedBuf[off + iMid2][1]) != normBits(subBuf[iMid2][1])) {
+            continue;
+        }
+
+        bool match = true;
+        if (subFrames >= 8) {
+            const int step = (subFrames > 16) ? (subFrames / 8) : 1;
+            for (int k = step; k < subFrames; k += step) {
+                if (normBits(storedBuf[off + k][0]) != normBits(subBuf[k][0]) ||
+                    normBits(storedBuf[off + k][1]) != normBits(subBuf[k][1])) {
+                    match = false;
+                    break;
+                }
+            }
+        }
+        if (match) return off;
+    }
+    return -1;
 }
 
 } // namespace CableTracer

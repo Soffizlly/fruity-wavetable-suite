@@ -156,6 +156,17 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     for (auto& pol : m_polarities) {
         pol.store(static_cast<uint8_t>(dsp::KnobPolarityMode::Bipolar_PM), std::memory_order_relaxed);
     }
+    for (int s = 0; s < kNumPolarizableKnobs; ++s) {
+        float kx = 0.0f, ky = 0.0f, kr = 12.5f;
+        if (getKnobPosAndRadius(paramForPolarizableSlot(s), kx, ky, kr)) {
+            const float outerR = kr + 3.2f;
+            m_polarityBadgeRects[s] = ui::RectI{
+                static_cast<int>(std::lround(kx + outerR - 1.0f)),
+                static_cast<int>(std::lround(ky - outerR - 4.0f)),
+                16, 12
+            };
+        }
+    }
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -741,7 +752,8 @@ void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestB
     // 2. Automatic Cable Tracer on Main Input 1 (-220 dBFS beacon on load + 64-bit FNV-1a block hash when playing!)
     bool inAllZero = false;
     const bool inSilentOrBeacon = link::CableTracer::IsBufferSilentOrBeacon(srcStereo, Length, &inAllZero);
-    const link::CableTraceMatch trace = hub.traceIncomingCable(srcStereo, Length, m_hubSlot, -1);
+    const link::CableTraceMatch trace = hub.traceIncomingCable(
+        srcStereo, Length, m_hubSlot, -1, m_targetWtUid.load(std::memory_order_relaxed));
     bool hubNeedsSync = (prevScActive != (scStereo != nullptr));
 
     if (trace.wavetableUid != 0) {
@@ -782,6 +794,7 @@ void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestB
         if (hub.readDirectWavetableSnapshot(trace.wavetableSlot, trace.wavetableUid, voiceSnap, retainedWtBlob)) {
             directCtx.voiceSnap = &voiceSnap;
             directCtx.wtBlob = retainedWtBlob;
+            directCtx.subBlockOffset = trace.subBlockOffset;
             hasDirectCtx = true;
         }
     }
@@ -822,12 +835,12 @@ void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestB
         retainedWtBlob->release();
     }
 
-    // 5. Publish output audio block hash so downstream Fruity Unison chained after Warp Distortion auto-traces too!
+    // 5. Publish output audio block hash & sub-block slice so downstream Fruity Unison chained after Warp Distortion auto-traces too!
     if (m_hubSlot >= 0) {
-        const uint64_t outHash = link::CableTracer::IsBufferSilentOrBeacon(dstStereo, Length)
-            ? 0ULL
-            : link::CableTracer::ComputeAudioBlockHash(dstStereo, Length);
-        hub.publishWrapOutputHash(m_hubSlot, outHash, passthroughBeaconSlot);
+        const bool outSilent = link::CableTracer::IsBufferSilentOrBeacon(dstStereo, Length);
+        const uint64_t outHash = outSilent ? 0ULL : link::CableTracer::ComputeAudioBlockHash(dstStereo, Length);
+        hub.publishWrapOutputHash(m_hubSlot, outHash, passthroughBeaconSlot,
+                                  outSilent ? nullptr : dstStereo, Length, trace.subBlockOffset);
     }
 }
 
@@ -904,7 +917,8 @@ void FruityWrapPlugin::setParamFromUI(int paramIdx, int newRawVal, bool showHint
     if (paramIdx < 0 || paramIdx >= kWrapParam_Count) return;
     const auto& spec = kWrapSpecs[paramIdx];
     int clamped = std::clamp(newRawVal, spec.minVal, spec.maxVal);
-    m_params[paramIdx].store(clamped, std::memory_order_relaxed);
+    int prev = m_params[paramIdx].exchange(clamped, std::memory_order_relaxed);
+    if (prev == clamped) return;
     syncToLinkHub();
     if (m_host) m_host->OnParamChanged(HostTag, paramIdx, clamped);
     if (showHint) sendParamHint(paramIdx);
@@ -937,7 +951,6 @@ int FruityWrapPlugin::hitTestKnob(int x, int y) const noexcept {
 void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     if (!m_inPatcher) {
         ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
-        c.drawResizeCornerGrip(false);
         return;
     }
 
@@ -973,6 +986,37 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                                               static_cast<float>(modPanels[p].y) + 5.0f, modTitles[p]);
         }
         ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(WrapLayout::kDistPanel.x) + 10.0f, 47.0f, "DISTORTION");
+        ui::FLWidgets::DrawFLVersionCorner(c, 666.0f, 326.0f, ui::TextAlign::Right, 0xFF8C8E92);
+
+        // Pre-bake Distortion Scope background/grid + all 22 FL Studio Straight-Bevel Knob bodies!
+        {
+            const auto& sc = WrapLayout::kDistScope;
+            c.fillRect(sc.x, sc.y, sc.w, sc.h, ui::FLTheme::kGraphBg);
+            c.strokeRect1px(sc.x, sc.y, sc.w, sc.h, ui::FLTheme::kGrooveDark);
+            ui::RectI inner{sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2};
+            c.pushClip(inner);
+            for (int gx = 1; gx < 8; ++gx) {
+                int px = inner.x + (inner.w * gx) / 8;
+                c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
+            }
+            for (int gy = 1; gy < 4; ++gy) {
+                int py = inner.y + (inner.h * gy) / 4;
+                c.fillRect(inner.x, py, inner.w, 1, (gy == 2) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
+            }
+            c.drawLineAA(static_cast<float>(inner.x), static_cast<float>(inner.bottom() - 1),
+                         static_cast<float>(inner.right() - 1), static_cast<float>(inner.y),
+                         1.0f, 0x38788694);
+            c.resetClip();
+        }
+        auto bakeKnob = [&](int pid, bool bakedEn) {
+            float kx = 0.0f, ky = 0.0f, kr = 12.5f;
+            if (getKnobPosAndRadius(pid, kx, ky, kr)) {
+                ui::FLWidgets::DrawFLKnobStaticBody(c, kx, ky, kr, bakedEn, ui::FLTheme::kFLAmber);
+            }
+        };
+        for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) bakeKnob(i, true);
+        for (int i = kWrapParam_FmFrom; i <= kWrapParam_RmSelf; ++i) bakeKnob(i, !isFromParam(i));
+        for (int k = 0; k < 8; ++k) bakeKnob(WrapLayout::kDistGridParams[k], true);
 
         c.saveBackdrop(kBackdropKey);
     }
@@ -1044,27 +1088,11 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                                   dsp::WarpDistortionModeName(wp.distMode),
                                   m_hoveredParam == kWrapParam_DistMode, true, enabled);
 
-    // 3. Live #212830 Gridded Waveshaper Transfer Curve + Real-Time Audio Scope
+    // 3. Live #212830 Gridded Waveshaper Transfer Curve + Real-Time Audio Scope (grid pre-baked in backdrop!)
     {
         const auto& sc = WrapLayout::kDistScope;
-        c.fillRect(sc.x, sc.y, sc.w, sc.h, ui::FLTheme::kGraphBg);
-        c.strokeRect1px(sc.x, sc.y, sc.w, sc.h, ui::FLTheme::kGrooveDark);
-
         ui::RectI inner{sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2};
         c.pushClip(inner);
-
-        for (int gx = 1; gx < 8; ++gx) {
-            int px = inner.x + (inner.w * gx) / 8;
-            c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
-        }
-        for (int gy = 1; gy < 4; ++gy) {
-            int py = inner.y + (inner.h * gy) / 4;
-            c.fillRect(inner.x, py, inner.w, 1, (gy == 2) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
-        }
-        // Subtle 1:1 linear unity reference diagonal
-        c.drawLineAA(static_cast<float>(inner.x), static_cast<float>(inner.bottom() - 1),
-                     static_cast<float>(inner.right() - 1), static_cast<float>(inner.y),
-                     1.0f, 0x38788694);
 
         // Live real-time post-warp/distortion audio oscilloscope trace (background slate-amber)
         std::array<float, dsp::WarpDistortionEngine::kScopeSize> scopeWave{};
@@ -1112,15 +1140,12 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
         const auto& spec = kWrapSpecs[pid];
         const int raw = m_params[pid].load(std::memory_order_relaxed);
         const float norm = core::NormalizeParam(raw, spec.minVal, spec.maxVal);
-        char vbuf[32]{};
-        formatParamValue(pid, raw, vbuf, sizeof(vbuf));
 
         const int polSlot = polarizableSlotForParam(pid);
         bool drawCenteredArc = spec.bipolar;
         const char* badgeTxt = nullptr;
         ui::RectI* badgeOutRect = nullptr;
         bool badgeHov = false;
-
         if (polSlot >= 0) {
             const auto polMode = knobPolarityMode(pid);
             drawCenteredArc = (polMode == dsp::KnobPolarityMode::Bipolar_PM);
@@ -1129,12 +1154,23 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             badgeHov = (m_hoveredPolaritySlot == polSlot);
         }
 
-        ui::FLWidgets::DrawFLKnob(
-            c, kx, ky, kr,
-            norm, drawCenteredArc, knobEnabled,
-            m_hoveredParam == pid || m_draggingParam == pid,
-            spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber,
-            badgeTxt, badgeOutRect, badgeHov);
+        const bool isHov = (m_hoveredParam == pid || m_draggingParam == pid);
+        const bool bakedEn = !isFromParam(pid);
+        if (!isHov && knobEnabled == bakedEn) {
+            ui::FLWidgets::DrawFLKnobDynamicOverlay(
+                c, kx, ky, kr,
+                norm, drawCenteredArc, knobEnabled,
+                spec.shortLabel, false, ui::FLTheme::kFLAmber,
+                badgeTxt, badgeOutRect, badgeHov);
+        } else {
+            char vbuf[32]{};
+            formatParamValue(pid, raw, vbuf, sizeof(vbuf));
+            ui::FLWidgets::DrawFLKnob(
+                c, kx, ky, kr,
+                norm, drawCenteredArc, knobEnabled, isHov,
+                spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber,
+                badgeTxt, badgeOutRect, badgeHov);
+        }
     };
 
     for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) {
@@ -1146,8 +1182,6 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     for (int k = 0; k < 8; ++k) {
         drawParamKnob(WrapLayout::kDistGridParams[k], enabled);
     }
-
-    c.drawResizeCornerGrip(false);
 }
 
 void FruityWrapPlugin::onTimerTick() {

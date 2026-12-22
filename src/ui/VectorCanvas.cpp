@@ -999,23 +999,40 @@ void VectorCanvas::drawLineAA(float x0, float y0, float x1, float y1, float thic
 
     const float dx = x1 - x0;
     const float dy = y1 - y0;
-    const bool useRowSpan = (std::fabs(dy) > 1.0f) && ((bx1 - bx0) > 10);
+    const float len2 = dx * dx + dy * dy;
+    const float invLen2 = (len2 > 1e-6f) ? (1.0f / len2) : 0.0f;
+    const float outerCut = halfT + 0.5f;
+    const float outerCut2 = outerCut * outerCut;
+    const float innerSolid = std::max(0.0f, halfT - 0.5f);
+    const float innerSolid2 = innerSolid * innerSolid;
+
+    const bool useRowSpan = (std::fabs(dy) > 1.0f) && ((bx1 - bx0) > 8);
     const float invDy = useRowSpan ? (dx / dy) : 0.0f;
-    const float spanHalfW = useRowSpan ? ((halfT + 1.5f) * std::sqrt(1.0f + invDy * invDy) + 1.5f) : 0.0f;
+    const float spanHalfW = useRowSpan ? ((halfT + 1.2f) * std::sqrt(1.0f + invDy * invDy) + 1.2f) : 0.0f;
 
     for (int py = by0; py < by1; ++py) {
         const float fy = static_cast<float>(py) + 0.5f;
+        const float wy = fy - y0;
         int rx0 = bx0;
         int rx1 = bx1;
         if (useRowSpan) {
-            const float lineX = x0 + (fy - y0) * invDy;
+            const float lineX = x0 + wy * invDy;
             rx0 = std::max(bx0, static_cast<int>(std::floor(lineX - spanHalfW)));
             rx1 = std::min(bx1, static_cast<int>(std::ceil(lineX + spanHalfW)));
         }
         for (int px = rx0; px < rx1; ++px) {
             const float fx = static_cast<float>(px) + 0.5f;
-            const float d = distToSegment(fx, fy, x0, y0, x1, y1) - halfT;
-            const float cov = smoothCoverage(d);
+            const float wx = fx - x0;
+            const float t = (invLen2 > 0.0f) ? std::clamp((wx * dx + wy * dy) * invLen2, 0.0f, 1.0f) : 0.0f;
+            const float ex = wx - t * dx;
+            const float ey = wy - t * dy;
+            const float d2 = ex * ex + ey * ey;
+            if (d2 >= outerCut2) continue;
+            if (innerSolid > 0.0f && d2 <= innerSolid2) {
+                blendPixel(px, py, color);
+                continue;
+            }
+            const float cov = smoothCoverage(std::sqrt(d2) - halfT);
             if (cov > 0.0f) {
                 blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));
             }
@@ -1034,25 +1051,51 @@ void VectorCanvas::fillWaveformToZero(const PointF* pts, int count, float zeroY,
     if (!pts || count < 2) return;
     const float s = m_scale;
     const float pZeroY = zeroY * s;
+
+    const int a0 = static_cast<int>((nearCurveColor >> 24) & 0xFFu);
+    const int r0 = static_cast<int>((nearCurveColor >> 16) & 0xFFu);
+    const int g0 = static_cast<int>((nearCurveColor >> 8)  & 0xFFu);
+    const int b0 = static_cast<int>( nearCurveColor        & 0xFFu);
+
+    const int da = static_cast<int>((nearZeroColor >> 24) & 0xFFu) - a0;
+    const int dr = static_cast<int>((nearZeroColor >> 16) & 0xFFu) - r0;
+    const int dg = static_cast<int>((nearZeroColor >> 8)  & 0xFFu) - g0;
+    const int db = static_cast<int>( nearZeroColor        & 0xFFu) - b0;
+
     for (int i = 0; i < count - 1; ++i) {
-        float xA = pts[i].x * s;
-        float xB = pts[i + 1].x * s;
-        float yA = pts[i].y * s;
-        float yB = pts[i + 1].y * s;
+        const float xA = pts[i].x * s;
+        const float xB = pts[i + 1].x * s;
         if (xB <= xA) continue;
-        int ix0 = std::max(m_clip.x, static_cast<int>(std::ceil(xA)));
-        int ix1 = std::min(m_clip.right(), static_cast<int>(std::ceil(xB)));
+        const float yA = pts[i].y * s;
+        const float yB = pts[i + 1].y * s;
+        const int ix0 = std::max(m_clip.x, static_cast<int>(std::ceil(xA)));
+        const int ix1 = std::min(m_clip.right(), static_cast<int>(std::ceil(xB)));
+        if (ix0 >= ix1) continue;
+        const float invDx = 1.0f / (xB - xA);
+
         for (int px = ix0; px < ix1; ++px) {
-            float t = std::clamp((static_cast<float>(px) - xA) / (xB - xA), 0.0f, 1.0f);
-            float curveY = yA + (yB - yA) * t;
-            int iy0 = static_cast<int>(std::floor(std::min(curveY, pZeroY)));
-            int iy1 = static_cast<int>(std::ceil(std::max(curveY, pZeroY)));
-            iy0 = std::max(iy0, m_clip.y);
-            iy1 = std::min(iy1, m_clip.bottom());
-            float span = std::max(1.0f, std::fabs(curveY - pZeroY));
-            for (int py = iy0; py < iy1; ++py) {
-                float distFromCurve = std::fabs(static_cast<float>(py) - curveY) / span;
-                blendPixel(px, py, LerpColor(nearCurveColor, nearZeroColor, distFromCurve));
+            const float t = std::clamp((static_cast<float>(px) - xA) * invDx, 0.0f, 1.0f);
+            const float curveY = yA + (yB - yA) * t;
+            int iy0 = std::max(m_clip.y, static_cast<int>(std::floor(std::min(curveY, pZeroY))));
+            int iy1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(std::max(curveY, pZeroY))));
+            if (iy0 >= iy1) continue;
+
+            const float invSpan256 = 256.0f / std::max(1.0f, std::fabs(curveY - pZeroY));
+            uint32_t* colPtr = m_pixels.data() + static_cast<size_t>(iy0) * m_width + px;
+            for (int py = iy0; py < iy1; ++py, colPtr += m_width) {
+                int w256 = static_cast<int>(std::fabs(static_cast<float>(py) - curveY) * invSpan256);
+                if (w256 > 256) w256 = 256;
+                const uint32_t sa = static_cast<uint32_t>(a0 + ((da * w256) >> 8));
+                if (sa == 0) continue;
+                const uint32_t sr = static_cast<uint32_t>(r0 + ((dr * w256) >> 8));
+                const uint32_t sg = static_cast<uint32_t>(g0 + ((dg * w256) >> 8));
+                const uint32_t sb = static_cast<uint32_t>(b0 + ((db * w256) >> 8));
+                const uint32_t dst = *colPtr;
+                const uint32_t invA = 255u - sa;
+                const uint32_t outR = (sr * sa + ((dst >> 16) & 0xFFu) * invA + 127u) >> 8;
+                const uint32_t outG = (sg * sa + ((dst >> 8)  & 0xFFu) * invA + 127u) >> 8;
+                const uint32_t outB = (sb * sa + ( dst        & 0xFFu) * invA + 127u) >> 8;
+                *colPtr = 0xFF000000u | (outR << 16) | (outG << 8) | outB;
             }
         }
     }

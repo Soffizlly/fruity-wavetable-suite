@@ -27,7 +27,7 @@ const std::array<core::ParamSpec, kUnisonParam_Count> kUnisonSpecs = {{
     {"Enable Unison", "ENABLE",    0,      1,     1,     false, PT_Number},
     {"Stereo Pan Fan","PAN FAN",   0,      10000, 10000, false, PT_Percent}, // 100% = Serum Hard L/R Alternating
     {"Phase Scatter", "RAND",      0,      10000, 10000, false, PT_Percent}, // 100% = Shuffled Uniform Phase Scatter
-    {"Analog Drift",  "DRIFT",     0,      10000, 1000,  false, PT_Percent}, // 10% = Subtle Organic Analog Micro-Drift
+    {"Analog Drift",  "DRIFT",     0,      10000, 0,     false, PT_Percent}, // 0% = Pure 1:1 Xfer Serum Crystal Phase (optional analog drift!)
     {"Dry / Wet Mix", "MIX",       0,      10000, 10000, false, PT_Percent}, // 100% Wet default
 }};
 
@@ -442,7 +442,8 @@ void _stdcall FruityUnisonPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS Des
     // 1. Automatic Cable Tracer (-220 dBFS startup beacon + 64-bit FNV-1a active audio hash, even through Warp Distortion!)
     bool inAllZero = false;
     const bool inSilentOrBeacon = link::CableTracer::IsBufferSilentOrBeacon(srcStereo, Length, &inAllZero);
-    const link::CableTraceMatch trace = hub.traceIncomingCable(srcStereo, Length, -1, m_hubSlot);
+    const link::CableTraceMatch trace = hub.traceIncomingCable(
+        srcStereo, Length, -1, m_hubSlot, m_targetWtUid.load(std::memory_order_relaxed));
     bool hubNeedsSync = false;
 
     if (trace.wavetableUid != 0) {
@@ -482,6 +483,7 @@ void _stdcall FruityUnisonPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS Des
         if (hub.readDirectWavetableSnapshot(trace.wavetableSlot, trace.wavetableUid, voiceSnap, retainedBlob)) {
             directCtx.voiceSnap = &voiceSnap;
             directCtx.wtBlob = retainedBlob;
+            directCtx.subBlockOffset = trace.subBlockOffset;
             directCtx.hasUpstreamWarp = trace.hasUpstreamWarp;
             directCtx.upstreamWarp = trace.upstreamWarp;
             hasDirectCtx = true;
@@ -504,12 +506,12 @@ void _stdcall FruityUnisonPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS Des
         retainedBlob->release();
     }
 
-    // 4. Publish output hash so downstream chained Fruity Warp Distortion also auto-traces cleanly!
+    // 4. Publish output hash & sub-block slice so downstream chained Fruity Warp Distortion also auto-traces cleanly!
     if (m_hubSlot >= 0) {
-        const uint64_t outHash = link::CableTracer::IsBufferSilentOrBeacon(dstStereo, Length)
-            ? 0ULL
-            : link::CableTracer::ComputeAudioBlockHash(dstStereo, Length);
-        hub.publishUnisonOutputHash(m_hubSlot, outHash, passthroughBeaconSlot);
+        const bool outSilent = link::CableTracer::IsBufferSilentOrBeacon(dstStereo, Length);
+        const uint64_t outHash = outSilent ? 0ULL : link::CableTracer::ComputeAudioBlockHash(dstStereo, Length);
+        hub.publishUnisonOutputHash(m_hubSlot, outHash, passthroughBeaconSlot,
+                                    outSilent ? nullptr : dstStereo, Length, trace.subBlockOffset);
     }
 }
 
@@ -590,7 +592,8 @@ void FruityUnisonPlugin::setParamFromUI(int paramIdx, int newRawVal, bool showHi
     if (paramIdx < 0 || paramIdx >= kUnisonParam_Count) return;
     const auto& spec = kUnisonSpecs[paramIdx];
     int clamped = std::clamp(newRawVal, spec.minVal, spec.maxVal);
-    m_params[paramIdx].store(clamped, std::memory_order_relaxed);
+    int prev = m_params[paramIdx].exchange(clamped, std::memory_order_relaxed);
+    if (prev == clamped) return;
     syncToLinkHub();
     if (m_host) m_host->OnParamChanged(HostTag, paramIdx, clamped);
     if (showHint) sendParamHint(paramIdx);
@@ -650,6 +653,7 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
         ui::FLWidgets::DrawFLSectionTitle(c, 18.0f, 47.0f, "UNISON )(");
         ui::FLWidgets::DrawFLSectionTitle(c, 18.0f, 209.0f, "STEREO & PHASE");
         ui::FLWidgets::DrawFLSectionTitle(c, 272.0f, 209.0f, "DRIFT & SPREAD");
+        ui::FLWidgets::DrawFLVersionCorner(c, 506.0f, 300.0f, ui::TextAlign::Right, 0xFF8C8E92);
 
         c.saveBackdrop(kBackdropKey);
     }
@@ -722,8 +726,6 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
             m_hoveredParam == pid || m_draggingParam == pid,
             spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber);
     }
-
-    c.drawResizeCornerGrip(false);
 }
 
 void FruityUnisonPlugin::onTimerTick() {

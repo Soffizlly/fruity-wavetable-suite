@@ -139,14 +139,14 @@ namespace PhatLayout {
     // --- Col 1: SIDECHAIN (x = 0..88, Maximus DarkRightBevel #3E4546) ---
     constexpr ui::RectI kExtScCheck {9,  166, 48, 18};
     constexpr ui::RectI kScListenBtn{59, 163, 22, 22};
-    constexpr ui::RectI kScDigiWheel{10, 202, 68, 20};
+    constexpr ui::RectI kScDigiWheel{10, 200, 68, 20};
     constexpr float kScKnobX   = 44.0f;
-    constexpr float kScGainY   = 248.0f;
-    constexpr float kScMixY    = 304.0f;
+    constexpr float kScGainY   = 244.0f;
+    constexpr float kScMixY    = 298.0f;
     constexpr float kScKnobR   = 17.5f;
-    constexpr ui::RectI kActiveBevel{8,  344, 72, 48};
-    constexpr ui::RectI kEnableCheck{13, 348, 62, 18};
-    constexpr ui::RectI kZoomPill   {14, 370, 60, 17};
+    constexpr ui::RectI kActiveBevel{8,  337, 72, 46};
+    constexpr ui::RectI kEnableCheck{13, 341, 62, 18};
+    constexpr ui::RectI kZoomPill   {14, 363, 60, 17};
 
     // --- Col 2: SPLIT & INPUT (x = 88..224, Maximus SynthPanel #566065) ---
     // Maximus flush colored band tiles aligned to OTT rows, with 2.50k & 88.3Hz DigiWheels sitting RIGHT on the crossover boundaries!
@@ -847,7 +847,8 @@ void FruityPhatPlugin::setParamFromUI(int paramIdx, int newRawVal, bool showHint
     if (paramIdx < 0 || paramIdx >= kPhatParam_Count) return;
     const auto& spec = kPhatSpecs[paramIdx];
     int clamped = std::clamp(newRawVal, spec.minVal, spec.maxVal);
-    m_params[paramIdx].store(clamped, std::memory_order_relaxed);
+    int prev = m_params[paramIdx].exchange(clamped, std::memory_order_relaxed);
+    if (prev == clamped) return;
     if (paramIdx == kPhatParam_LinearPhase || paramIdx == kPhatParam_ExtSidechain) {
         updateHostLatencyAndSidechainRegistration();
     }
@@ -915,7 +916,7 @@ int FruityPhatPlugin::hitTestKnobOrControl(int x, int y) const noexcept {
 
 void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     using namespace ui;
-    constexpr uint64_t kBackdropKey = 0x4D42445F42473130ULL; // "MBD_BG10"
+    constexpr uint64_t kBackdropKey = 0x4D42445F42473133ULL; // "MBD_BG13"
     if (!c.restoreBackdrop(kBackdropKey)) {
         // 1. Static Base Maximus SynthPanel (#566065) + Fruity Limiter / Maximus Recessed Bevel Surfaces
         c.clear(MaximusTheme::kSynthPanel);
@@ -982,6 +983,32 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
                           static_cast<float>(PhatLayout::kLeftToolbarCapsule.w),
                           static_cast<float>(PhatLayout::kLeftToolbarCapsule.h),
                           3.5f, 0xFF212528);
+        FLWidgets::DrawFLVersionCorner(c, 44.0f, 385.5f, TextAlign::Center, 0xFF8D9C9F);
+
+        // Pre-bake static Panoramic Monitor background, OTT Matrix container/headers/grid, and all 14 unhovered Maximus knob bodies!
+        FLWidgets::DrawFLPhatPanoramicMonitorStaticBg(c, PhatLayout::kMonitorBounds);
+        // Re-stamp left toolbar capsule on top of monitor static bg
+        c.fillRoundedRect(static_cast<float>(PhatLayout::kLeftToolbarCapsule.x),
+                          static_cast<float>(PhatLayout::kLeftToolbarCapsule.y),
+                          static_cast<float>(PhatLayout::kLeftToolbarCapsule.w),
+                          static_cast<float>(PhatLayout::kLeftToolbarCapsule.h),
+                          3.5f, 0xFF212528);
+        FLWidgets::DrawFLPhatOttMatrixStaticBg(c, PhatLayout::kOttMatrix);
+
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kScKnobX, PhatLayout::kScGainY, PhatLayout::kScKnobR, false, MaximusTheme::kArcPre);
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kScKnobX, PhatLayout::kScMixY,  PhatLayout::kScKnobR, false, MaximusTheme::kArcSteel);
+
+        static const float kBakeBandYs[3] = {PhatLayout::kBandRow0Y, PhatLayout::kBandRow1Y, PhatLayout::kBandRow2Y};
+        for (int r = 0; r < 3; ++r) {
+            FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kBandInKnobX,  kBakeBandYs[r], PhatLayout::kBandKnobR, true, MaximusTheme::kArcPre);
+            FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kBandOutKnobX, kBakeBandYs[r], PhatLayout::kBandKnobR, true, MaximusTheme::kArcPost);
+        }
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kMasterColLX, PhatLayout::kMasterRow0Y, PhatLayout::kMasterKnobR, true, MaximusTheme::kArcLimitGreen);
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kMasterColRX, PhatLayout::kMasterRow0Y, PhatLayout::kMasterKnobR, true, MaximusTheme::kArcSageSteel);
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kMasterColLX, PhatLayout::kMasterRow1Y, PhatLayout::kMasterKnobR, true, MaximusTheme::kArcCompCyan);
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kMasterColRX, PhatLayout::kMasterRow1Y, PhatLayout::kMasterKnobR, true, MaximusTheme::kArcSatRose);
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kMasterColLX, PhatLayout::kMasterRow2Y, PhatLayout::kMasterKnobR, true, MaximusTheme::kArcPost);
+        FLWidgets::DrawFLMaximusKnobStaticBody(c, PhatLayout::kMasterColRX, PhatLayout::kMasterRow2Y, PhatLayout::kMasterKnobR, true, MaximusTheme::kArcGateGold);
 
         c.saveBackdrop(kBackdropKey);
     }
@@ -994,7 +1021,12 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     m_engine.copyMonitorHistory(monHist, monCount);
 
     // 3. Top Panoramic Monitor + Fruity Limiter Floating Left Toolbar Capsule & Tall 3D Vertical SpeedSlider
-    FLWidgets::DrawFLPhatPanoramicMonitor(c, PhatLayout::kMonitorBounds, ep, monHist.data(), monCount, m_visFlags);
+    FLWidgets::DrawFLPhatPanoramicMonitor(c, PhatLayout::kMonitorBounds, ep, monHist.data(), monCount, m_visFlags, true);
+    c.fillRoundedRect(static_cast<float>(PhatLayout::kLeftToolbarCapsule.x),
+                      static_cast<float>(PhatLayout::kLeftToolbarCapsule.y),
+                      static_cast<float>(PhatLayout::kLeftToolbarCapsule.w),
+                      static_cast<float>(PhatLayout::kLeftToolbarCapsule.h),
+                      3.5f, 0xFF212528);
     FLWidgets::DrawFLToolbarIconBtn(c, PhatLayout::kOptMenuBtn, "\xEF\x81\x9F", true,  0xFFAEC0C3, true, false);
     FLWidgets::DrawFLToolbarIconBtn(c, PhatLayout::kFreezeBtn,  "\xEF\x81\xBE", true,  0xFF86CCFF, m_freezeMonitor, false);
     FLWidgets::DrawFLToolbarIconBtn(c, PhatLayout::kVisInBtn,   "\xD7\x80",     false, 0xFFB978FF, m_visFlags.inputPeaks, false);
@@ -1019,10 +1051,17 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         const auto& sp = kPhatSpecs[pid];
         int raw = m_params[pid].load(std::memory_order_relaxed);
         float norm = core::NormalizeParam(raw, sp.minVal, sp.maxVal);
-        FLWidgets::DrawFLMaximusKnob(
-            c, kx, ky, kr, norm, sp.bipolar, en,
-            m_hoveredParam == pid || m_draggingParam == pid,
-            customLbl ? customLbl : sp.shortLabel, "", arcCol, hovCol);
+        const bool isHov = (m_hoveredParam == pid || m_draggingParam == pid);
+        const bool bakedEn = (pid != kPhatParam_ScGain && pid != kPhatParam_ScMix);
+        if (!isHov && en == bakedEn) {
+            FLWidgets::DrawFLMaximusKnobDynamicOverlay(
+                c, kx, ky, kr, norm, sp.bipolar, en,
+                customLbl ? customLbl : sp.shortLabel, arcCol);
+        } else {
+            FLWidgets::DrawFLMaximusKnob(
+                c, kx, ky, kr, norm, sp.bipolar, en, isHov,
+                customLbl ? customLbl : sp.shortLabel, "", arcCol, hovCol);
+        }
     };
 
     QuickFontStyle subHdrFont{QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.50f, 0.0f, 0.45f};
@@ -1031,7 +1070,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     FLWidgets::DrawFLMaximusCheckBox(c, PhatLayout::kExtScCheck, "EXT", ep.extSidechain, false, MaximusTheme::kArcCompHover, ep.enabled);
     FLWidgets::DrawFLCircleBtn(c, PhatLayout::kScListenBtn, "\xEF\x80\xA7", true, ep.scListen && ep.extSidechain, false);
 
-    c.drawQuickText(PhatLayout::kScDigiWheel.centerX(), 190.0f, "SOURCE",
+    c.drawQuickText(PhatLayout::kScDigiWheel.centerX(), 188.0f, "SOURCE",
                     MaximusTheme::kLabelText, subHdrFont, TextAlign::Center);
     const int curScIdx = ep.extSidechain ? m_scInputIndex.load(std::memory_order_relaxed) : 0;
     std::string scDisp = (curScIdx > 0) ? querySidechainInputName(curScIdx) : "---";
@@ -1134,7 +1173,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
     // 6. Col 3: Simultaneous 3-Band OTT MULTIBAND Matrix + Fruity Limiter Flush Bottom Tabs (12dB|24dB|48dB) + Round LIN + 0dB CEIL LED + Preset Pill
     const int activeMatrixHoverPid = (m_draggingParam >= 0) ? m_draggingParam : m_hoveredParam;
-    FLWidgets::DrawFLPhatOttMatrix(c, PhatLayout::kOttMatrix, ep, meters, activeMatrixHoverPid);
+    FLWidgets::DrawFLPhatOttMatrix(c, PhatLayout::kOttMatrix, ep, meters, activeMatrixHoverPid, true);
 
     static const char* kSlopeTabNames[3] = {"12dB", "24dB", "48dB"};
     FLWidgets::DrawFLMaximusPanelTabs(c, PhatLayout::kSlopeTabs, kSlopeTabNames, 3, static_cast<int>(ep.slope), -1);
@@ -1198,7 +1237,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
     FLWidgets::DrawFLCircleBtn(c, PhatLayout::kStoreCircleBtn, "\xEF\x81\x9F", true, false, false);
     FLWidgets::DrawFLCircleBtn(c, PhatLayout::kFlipCircleBtn,  "\xEF\x82\x92", true, m_spareFlipped, false);
-    c.drawResizeCornerGrip(false, MaximusTheme::kArcSageHover);
 }
 
 void FruityPhatPlugin::onTimerTick() {

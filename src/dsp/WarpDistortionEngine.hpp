@@ -19,6 +19,7 @@ struct DirectWavetableWarpContext {
     const link::LiveVoiceBankSnapshot* voiceSnap = nullptr;
     const link::SharedWavetableBlob* wtBlob = nullptr;
     const ExternalOscillatorSource* extModOsc = nullptr;
+    int subBlockOffset = 0;
 };
 
 // ============================================================================
@@ -88,6 +89,9 @@ public:
 
         m_smoothMix = 1.0f;
         m_smoothOutLin = 1.0f;
+        m_smoothEnable = 1.0f;
+        m_smoothStage1Wp = WarpParams{};
+        m_smoothWp = WarpParams{};
         m_smoothInitialized = false;
 
         for (int i = 0; i < kMaxPolyNotes; ++i) {
@@ -95,6 +99,7 @@ public:
             m_directPrev2[i].fill(0.0f);
             m_directModPhases[i].fill(0.0f);
             m_directModPrev1[i].fill(0.0f);
+            m_directLastSeed[i] = 0u;
         }
 
         updateFixedFilters();
@@ -130,9 +135,40 @@ public:
             return;
         }
 
-        //Bypass / completely neutral fast-path
-        if (!wp.enabled || wp.isCompletelyNeutral()) {
-            // Keep delay ring warm so engaging a knob mid-note has zero startup glitch
+        const bool hasSidechainAudio = (sidechainModStereo != nullptr);
+        const bool hasExtOsc = (directCtx != nullptr && directCtx->extModOsc != nullptr && directCtx->extModOsc->isValid());
+        WarpParams targetWp = wp;
+        targetWp.hasExternalFrom = wp.hasExternalFrom || hasSidechainAudio || hasExtOsc;
+
+        const float targetEnable = wp.enabled ? 1.0f : 0.0f;
+        const float targetMix = std::clamp(wp.dryWetMix, 0.0f, 1.0f);
+        const float targetOutLin = std::pow(10.0f, std::clamp(wp.outGainDb, -24.0f, 12.0f) * 0.05f);
+        if (!m_smoothInitialized) {
+            m_smoothMix = targetMix;
+            m_smoothOutLin = targetOutLin;
+            m_smoothEnable = targetEnable;
+            m_smoothStage1Wp = targetWp;
+            m_smoothStage1Wp.enabled = true;
+            m_smoothWp = m_smoothStage1Wp;
+            m_smoothInitialized = true;
+        }
+
+        // Fast-path passthrough ONLY once both target AND 2-pole smoothed parameters have fully settled to neutral/bypassed!
+        const bool settledDisabled = (!wp.enabled && m_smoothEnable < 1e-4f);
+        const bool settledNeutral  = (wp.enabled && targetWp.isCompletelyNeutral() &&
+                                      m_smoothStage1Wp.isCompletelyNeutral() &&
+                                      m_smoothWp.isCompletelyNeutral() &&
+                                      std::fabs(m_smoothEnable - 1.0f) < 1e-4f);
+        if (settledDisabled || settledNeutral) {
+            m_smoothEnable = targetEnable;
+            if (settledNeutral) {
+                m_smoothStage1Wp = targetWp;
+                m_smoothStage1Wp.enabled = true;
+                m_smoothWp = m_smoothStage1Wp;
+                m_smoothMix = targetMix;
+                m_smoothOutLin = targetOutLin;
+            }
+            // Keep delay ring & cycle tracker warm so engaging ANY knob mid-note has 0.00ms startup glitch!
             for (int n = 0; n < numFrames; ++n) {
                 const float inL = srcStereo[n][0];
                 const float inR = srcStereo[n][1];
@@ -147,75 +183,107 @@ public:
             return;
         }
 
-        const float targetMix = std::clamp(wp.dryWetMix, 0.0f, 1.0f);
-        const float targetOutLin = std::pow(10.0f, std::clamp(wp.outGainDb, -24.0f, 12.0f) * 0.05f);
-        if (!m_smoothInitialized) {
-            m_smoothMix = targetMix;
-            m_smoothOutLin = targetOutLin;
-            m_smoothInitialized = true;
+        // Critically-damped 2-pole (C^1-differentiable!) per-sample parameter smoother (4.5ms per pole):
+        // Eliminates BOTH phase steps AND instantaneous frequency kinks at 60-125Hz GUI mouse move intervals!
+        const float smoothCoeff = 1.0f - std::exp(-1.0f / std::max(16.0f, 0.0045f * m_sampleRate));
+        m_smoothStage1Wp.distMode = targetWp.distMode;
+        m_smoothStage1Wp.hasExternalFrom = targetWp.hasExternalFrom;
+        m_smoothStage1Wp.enabled = true;
+        m_smoothWp.distMode = targetWp.distMode;
+        m_smoothWp.hasExternalFrom = targetWp.hasExternalFrom;
+        m_smoothWp.enabled = true;
+        const bool paramsSettled = areContinuousWarpParamsSettled(m_smoothStage1Wp, targetWp) &&
+                                   areContinuousWarpParamsSettled(m_smoothWp, targetWp);
+        if (paramsSettled) {
+            m_smoothStage1Wp = targetWp;
+            m_smoothStage1Wp.enabled = true;
+            m_smoothWp = m_smoothStage1Wp;
         }
-        const float smoothCoeff = 1.0f - std::exp(-1.0f / std::max(16.0f, 0.004f * m_sampleRate));
 
-        const bool hasSidechainAudio = (sidechainModStereo != nullptr);
-        const bool hasExtOsc = (directCtx != nullptr && directCtx->extModOsc != nullptr && directCtx->extModOsc->isValid());
-        WarpParams effWp = wp;
-        effWp.hasExternalFrom = wp.hasExternalFrom || hasSidechainAudio || hasExtOsc;
-
-        const bool hasPhaseOrAmpWarp =
-            effWp.sync > 1e-4f || std::fabs(effWp.bend) > 1e-4f || std::fabs(effWp.formant) > 1e-4f ||
-            effWp.pwm > 1e-4f || std::fabs(effWp.asym) > 1e-4f || effWp.flip > 1e-4f ||
-            effWp.mirror > 1e-4f || effWp.quantize > 1e-4f || effWp.fmSelf > 1e-4f ||
-            effWp.amSelf > 1e-4f || effWp.rmSelf > 1e-4f ||
-            (effWp.hasExternalFrom && (effWp.fmFrom > 1e-4f || effWp.amFrom > 1e-4f || effWp.rmFrom > 1e-4f));
-
-        // Precompute ScreamBP SVF & Dispersive Allpass coefficients at 2x oversampled rate
+        // Precompute start-of-block & end-of-block ScreamBP SVF, Dispersive Allpass, Tilt Tone & Decimator coefficients
+        // and linearly interpolate across 0..numFrames-1 so filter sweeps never click and cost zero inner-loop transcendentals!
         const float osRate = m_sampleRate * 2.0f;
         constexpr float kPi = 3.14159265358979323846f;
-        const float shape = std::clamp(effWp.distShape, 0.0f, 1.0f);
-        const float drive = std::clamp(effWp.distDrive, 0.0f, 1.0f);
-
-        // ScreamBP TPT SVF coefficients (220 Hz .. 4800 Hz)
-        const float bpFreq = 220.0f * std::pow(21.8f, shape);
-        const float svfG   = std::tan(kPi * std::min(bpFreq, 0.42f * osRate) / osRate);
-        const float svfK   = 1.0f / (1.8f + 5.2f * drive);
-        const float svfA1  = 1.0f / (1.0f + svfG * (svfG + svfK));
-        const float svfA2  = svfG * svfA1;
-        const float svfA3  = svfG * svfA2;
-
-        // Dispersive 8-stage allpass coefficient
-        const float dispFreq = 140.0f * std::pow(22.0f, 1.0f - shape);
-        const float dispT = std::tan(kPi * std::min(dispFreq, 0.42f * osRate) / osRate);
-        const float dispA = (dispT - 1.0f) / (dispT + 1.0f);
-
-        // Post-Distortion Tilt Tone filter coefficient (~850 Hz pivot)
         const float toneG = std::tan(kPi * std::min(850.0f, 0.40f * m_sampleRate) * m_invSampleRate);
         const float toneAlpha = toneG / (1.0f + toneG);
-        const float toneAmt = std::clamp(effWp.tone, -1.0f, 1.0f);
-        const float lowTiltGain  = (toneAmt < 0.0f) ? (1.0f - 0.55f * toneAmt) : (1.0f - 0.65f * toneAmt);
-        const float highTiltGain = (toneAmt > 0.0f) ? (1.0f + 1.15f * toneAmt) : (1.0f + 0.82f * toneAmt);
 
-        // Decimator step: 1.0 (off) down to 1/48
-        const float decimRate = (effWp.decimate > 1e-4f)
-            ? (1.0f / (1.0f + 47.0f * effWp.decimate * effWp.decimate))
-            : 1.0f;
+        struct BlockFilterCoeffs {
+            float svfA1, svfA2, svfA3;
+            float dispA;
+            float lowTilt, highTilt;
+            float decimRate;
+        };
+        auto computeCoeffs = [&](const WarpParams& p) noexcept -> BlockFilterCoeffs {
+            BlockFilterCoeffs c{};
+            const float sh = std::clamp(p.distShape, 0.0f, 1.0f);
+            const float dr = std::clamp(p.distDrive, 0.0f, 1.0f);
+            const float bpFreq = 220.0f * std::pow(21.8f, sh);
+            const float svfG   = std::tan(kPi * std::min(bpFreq, 0.42f * osRate) / osRate);
+            const float svfK   = 1.0f / (1.8f + 5.2f * dr);
+            c.svfA1 = 1.0f / (1.0f + svfG * (svfG + svfK));
+            c.svfA2 = svfG * c.svfA1;
+            c.svfA3 = svfG * c.svfA2;
 
-        // Pre-advance Direct-Cable Wavetable Synthesis context if connected directly to Fruity Wavetable
-        const bool useDirectOscCoupling = (hasDirectVoices && hasPhaseOrAmpWarp &&
-                                           directCtx->voiceSnap->blockFrames == numFrames);
+            const float dispFreq = 140.0f * std::pow(22.0f, 1.0f - sh);
+            const float dispT = std::tan(kPi * std::min(dispFreq, 0.42f * osRate) / osRate);
+            c.dispA = (dispT - 1.0f) / (dispT + 1.0f);
 
-        // Temporary stack/small buffer for direct oscillator synthesis when coupled
+            const float tAmt = std::clamp(p.tone, -1.0f, 1.0f);
+            c.lowTilt  = (tAmt < 0.0f) ? (1.0f - 0.55f * tAmt) : (1.0f - 0.65f * tAmt);
+            c.highTilt = (tAmt > 0.0f) ? (1.0f + 1.15f * tAmt) : (1.0f + 0.82f * tAmt);
+            c.decimRate = (p.decimate > 1e-4f) ? (1.0f / (1.0f + 47.0f * p.decimate * p.decimate)) : 1.0f;
+            return c;
+        };
+
+        WarpParams predictedEndWp = m_smoothWp;
+        if (!paramsSettled) {
+            const float blockDecay = std::pow(1.0f - smoothCoeff, static_cast<float>(numFrames));
+            lerpContinuousWarpParams(m_smoothWp, targetWp, 1.0f - blockDecay, predictedEndWp);
+        }
+        const BlockFilterCoeffs cStart = computeCoeffs(m_smoothWp);
+        const BlockFilterCoeffs cEnd   = paramsSettled ? cStart : computeCoeffs(predictedEndWp);
+        const float invFrames = 1.0f / static_cast<float>(std::max(1, numFrames));
+
+        // Direct-Cable Wavetable Synthesis stays 100% locked across ALL FL Studio PPQ sub-block sizes!
+        const bool useDirectOscCoupling = hasDirectVoices;
+        const int subOff = (useDirectOscCoupling && directCtx) ? std::max(0, directCtx->subBlockOffset) : 0;
+
         float directDeclickL = useDirectOscCoupling ? directCtx->voiceSnap->declickStartL : 0.0f;
         float directDeclickR = useDirectOscCoupling ? directCtx->voiceSnap->declickStartR : 0.0f;
         const float directDeclickDecay = useDirectOscCoupling ? directCtx->voiceSnap->declickDecay : 0.99f;
+        if (useDirectOscCoupling && subOff > 0) {
+            const float subDecay = std::pow(directDeclickDecay, static_cast<float>(subOff));
+            directDeclickL *= subDecay;
+            directDeclickR *= subDecay;
+        }
 
-        // Copy active voice phases locally so per-sample direct synthesis advances cleanly across numFrames
+        // Advance per-voice snapshot accurately to subOff so sub-block slicing during live knob sweeps has 0.000 sample seam!
         std::array<link::SharedVoiceState, kMaxPolyNotes> localVoices{};
         int activeDirectVoices = 0;
         float extPitchRatio = 1.0f;
         if (useDirectOscCoupling) {
             activeDirectVoices = std::clamp(directCtx->voiceSnap->activeCount, 0, kMaxPolyNotes);
+            const float fOff = static_cast<float>(subOff);
             for (int v = 0; v < activeDirectVoices; ++v) {
-                localVoices[v] = directCtx->voiceSnap->voices[v];
+                auto& vs = localVoices[v];
+                vs = directCtx->voiceSnap->voices[v];
+                if (m_directLastSeed[v] != vs.randomSeed) {
+                    m_directLastSeed[v] = vs.randomSeed;
+                    m_directPrev1[v][0] = 0.0f;
+                    m_directPrev2[v][0] = 0.0f;
+                    m_directModPhases[v][0] = 0.0f;
+                    m_directModPrev1[v][0] = 0.0f;
+                }
+                if (subOff > 0) {
+                    vs.basePhase      = wrapPhase01(vs.basePhase + fOff * vs.phaseInc);
+                    vs.startGainL    += fOff * vs.stepGainL;
+                    vs.startGainR    += fOff * vs.stepGainR;
+                    vs.wtPos          = std::clamp(vs.wtPos + fOff * vs.wtPosStep, 0.0f, 1.0f);
+                    vs.attackProgress = std::min(1.0f, vs.attackProgress + fOff * vs.attackStep);
+                    if (vs.releasing) {
+                        vs.releaseProgress = std::max(0.0f, vs.releaseProgress - fOff * vs.releaseStep);
+                    }
+                }
             }
             if (hasExtOsc) {
                 const auto& cc = directCtx->voiceSnap->core;
@@ -230,13 +298,34 @@ public:
             extPitchRatio = std::pow(2.0f, std::clamp(eSemi / 12.0f, -4.0f, 4.0f));
         }
 
-        const float phaseWarpMix = std::max({
-            effWp.sync, std::fabs(effWp.bend), std::fabs(effWp.formant), effWp.pwm,
-            std::fabs(effWp.asym), effWp.mirror, effWp.quantize, effWp.fmSelf,
-            effWp.hasExternalFrom ? effWp.fmFrom : 0.0f
-        });
-
         for (int n = 0; n < numFrames; ++n) {
+            if (!paramsSettled) {
+                stepContinuousWarpParams(m_smoothStage1Wp, targetWp, smoothCoeff);
+                stepContinuousWarpParams(m_smoothWp, m_smoothStage1Wp, smoothCoeff);
+            }
+            const WarpParams& curWp = m_smoothWp;
+            const float tBlock = static_cast<float>(n) * invFrames;
+            const float svfA1        = cStart.svfA1    + tBlock * (cEnd.svfA1    - cStart.svfA1);
+            const float svfA2        = cStart.svfA2    + tBlock * (cEnd.svfA2    - cStart.svfA2);
+            const float svfA3        = cStart.svfA3    + tBlock * (cEnd.svfA3    - cStart.svfA3);
+            const float dispA        = cStart.dispA    + tBlock * (cEnd.dispA    - cStart.dispA);
+            const float lowTiltGain  = cStart.lowTilt  + tBlock * (cEnd.lowTilt  - cStart.lowTilt);
+            const float highTiltGain = cStart.highTilt + tBlock * (cEnd.highTilt - cStart.highTilt);
+            const float decimRate    = cStart.decimRate + tBlock * (cEnd.decimRate - cStart.decimRate);
+
+            const bool hasPhaseOrAmpWarp =
+                curWp.sync > 1e-4f || std::fabs(curWp.bend) > 1e-4f || std::fabs(curWp.formant) > 1e-4f ||
+                curWp.pwm > 1e-4f || std::fabs(curWp.asym) > 1e-4f || curWp.flip > 1e-4f ||
+                curWp.mirror > 1e-4f || curWp.quantize > 1e-4f || curWp.fmSelf > 1e-4f ||
+                curWp.amSelf > 1e-4f || curWp.rmSelf > 1e-4f ||
+                (curWp.hasExternalFrom && (curWp.fmFrom > 1e-4f || curWp.amFrom > 1e-4f || curWp.rmFrom > 1e-4f));
+
+            const float phaseWarpMix = std::max({
+                curWp.sync, std::fabs(curWp.bend), std::fabs(curWp.formant), curWp.pwm,
+                std::fabs(curWp.asym), curWp.mirror, curWp.quantize, curWp.fmSelf,
+                curWp.hasExternalFrom ? curWp.fmFrom : 0.0f
+            });
+
             const float dryL = srcStereo[n][0];
             const float dryR = srcStereo[n][1];
 
@@ -282,9 +371,11 @@ public:
                     }
 
                     const float rawP = vs.basePhase;
+                    const float curWtPos = std::clamp(vs.wtPos, 0.0f, 1.0f);
+                    vs.wtPos += vs.wtPosStep;
                     const WarpParams voiceWp = (std::fabs(vs.voiceWarpMod) > 1e-4f)
-                        ? effWp.withUnisonSpread(vs.voiceWarpMod)
-                        : effWp;
+                        ? curWp.withUnisonSpread(vs.voiceWarpMod)
+                        : curWp;
 
                     float extSample = scSample;
                     if (!hasSidechainAudio && hasExtOsc &&
@@ -310,9 +401,9 @@ public:
                     WarpedPhaseResult wRes = ApplyPhaseWarps(rawP, voiceWp, extSample, selfPrev);
                     const float effFreq = vs.phaseInc * wRes.freqScale;
 
-                    const float rawY = directCtx->wtBlob->sampleBandlimited(vs.wtPos, wRes.phase, effFreq) * wRes.windowGain;
+                    const float rawY = directCtx->wtBlob->sampleBandlimited(curWtPos, wRes.phase, effFreq) * wRes.windowGain;
                     const float quadY = (voiceWp.rmSelf > 1e-4f)
-                        ? directCtx->wtBlob->sampleBandlimited(vs.wtPos, wrapPhase01(wRes.phase + 0.25f), effFreq)
+                        ? directCtx->wtBlob->sampleBandlimited(curWtPos, wrapPhase01(wRes.phase + 0.25f), effFreq)
                         : 0.0f;
                     const float y = ApplyAmplitudeWarps(rawY, rawP, voiceWp, extSample, quadY);
 
@@ -352,7 +443,7 @@ public:
 
                 if (phaseWarpMix > 1e-4f) {
                     const float selfMono = 0.5f * (m_selfPrevL + m_selfPrevR);
-                    WarpedPhaseResult wr = ApplyPhaseWarps(m_cyclePhase, effWp, extMod, selfMono);
+                    WarpedPhaseResult wr = ApplyPhaseWarps(m_cyclePhase, curWp, extMod, selfMono);
                     // Causal sub-cycle time-warp delay: 0 < (1 + phi - wr.phase) < 2 ALWAYS!
                     const float delaySamples = std::clamp(
                         m_smoothedPeriodSamples * (1.0f + m_cyclePhase - wr.phase),
@@ -378,12 +469,12 @@ public:
                 // 90-degree Hilbert quadrature network for authentic frequency-doubling RM Self on Mixer audio!
                 float quadL = 0.0f;
                 float quadR = 0.0f;
-                if (effWp.rmSelf > 1e-4f) {
+                if (curWp.rmSelf > 1e-4f) {
                     processHilbertQuadrature(baseL, baseR, quadL, quadR);
                 }
 
-                warpedL = ApplyAmplitudeWarps(baseL, m_cyclePhase, effWp, extMod, quadL);
-                warpedR = ApplyAmplitudeWarps(baseR, m_cyclePhase, effWp, extMod, quadR);
+                warpedL = ApplyAmplitudeWarps(baseL, m_cyclePhase, curWp, extMod, quadL);
+                warpedR = ApplyAmplitudeWarps(baseR, m_cyclePhase, curWp, extMod, quadR);
                 m_selfPrevL = 0.5f * (m_selfPrevL + warpedL);
                 m_selfPrevR = 0.5f * (m_selfPrevR + warpedR);
             }
@@ -392,7 +483,7 @@ public:
             float wetL = warpedL;
             float wetR = warpedR;
 
-            if (effWp.hasActiveDistortionStage()) {
+            if (curWp.hasActiveDistortionStage()) {
                 // 2x Linear-Halfband Upsample (sub-samples s0 at t-0.5, s1 at t)
                 float osL[2] = {0.5f * (m_upPrevL + wetL), wetL};
                 float osR[2] = {0.5f * (m_upPrevR + wetR), wetR};
@@ -403,7 +494,7 @@ public:
                     float xL = osL[sub];
                     float xR = osR[sub];
 
-                    if (effWp.distMode == WarpDistortionMode::Dispersive) {
+                    if (curWp.distMode == WarpDistortionMode::Dispersive) {
                         for (int st = 0; st < 8; ++st) {
                             float yL = dispA * xL + m_dispApL[st];
                             m_dispApL[st] = xL - dispA * yL;
@@ -413,7 +504,7 @@ public:
                             m_dispApR[st] = xR - dispA * yR;
                             xR = yR;
                         }
-                    } else if (effWp.distMode == WarpDistortionMode::ScreamBP) {
+                    } else if (curWp.distMode == WarpDistortionMode::ScreamBP) {
                         // Zero-Delay Feedback SVF Bandpass resonant vocal/acid pre-focus
                         float v3L = xL - m_svfIc2L;
                         float v1L = svfA1 * m_svfIc1L + svfA2 * v3L;
@@ -430,8 +521,8 @@ public:
                         xR = 0.30f * xR + 1.45f * v1R;
                     }
 
-                    osL[sub] = EvaluateDistortionWaveshaper(xL, effWp);
-                    osR[sub] = EvaluateDistortionWaveshaper(xR, effWp);
+                    osL[sub] = EvaluateDistortionWaveshaper(xL, curWp);
+                    osR[sub] = EvaluateDistortionWaveshaper(xR, curWp);
 
                     // Anti-aliasing low-pass before 2x decimation
                     m_downLpL += 0.54f * (osL[sub] - m_downLpL);
@@ -442,7 +533,7 @@ public:
                 wetR = 0.5f * (m_downLpR + osR[1]);
 
                 // Continuous Sample-Rate Decimator (Sample & Hold)
-                if (effWp.decimate > 1e-4f) {
+                if (curWp.decimate > 1e-4f) {
                     m_decimAccum += decimRate;
                     if (m_decimAccum >= 1.0f) {
                         m_decimAccum -= 1.0f;
@@ -467,20 +558,35 @@ public:
                 // Post-Distortion Tilt Tone EQ
                 m_toneLowL += toneAlpha * (wetL - m_toneLowL);
                 m_toneLowR += toneAlpha * (wetR - m_toneLowR);
-                if (std::fabs(toneAmt) > 1e-4f) {
+                if (std::fabs(curWp.tone) > 1e-4f) {
                     const float hiL = wetL - m_toneLowL;
                     const float hiR = wetR - m_toneLowR;
                     wetL = m_toneLowL * lowTiltGain + hiL * highTiltGain;
                     wetR = m_toneLowR * lowTiltGain + hiR * highTiltGain;
                 }
+            } else {
+                // Keep oversampling & tone filter states warm at dry signal so engaging Drive never clicks!
+                m_upPrevL = wetL;
+                m_upPrevR = wetR;
+                m_downLpL = wetL;
+                m_downLpR = wetR;
+                m_dcPrevOutL = wetL - m_dcPrevInL + m_dcPole * m_dcPrevOutL;
+                m_dcPrevInL = wetL;
+                m_dcPrevOutR = wetR - m_dcPrevInR + m_dcPole * m_dcPrevOutR;
+                m_dcPrevInR = wetR;
+                m_toneLowL += toneAlpha * (wetL - m_toneLowL);
+                m_toneLowR += toneAlpha * (wetR - m_toneLowR);
             }
 
-            // Smooth Dry/Wet Mix & Output Gain
+            // Smooth Dry/Wet Mix, Enable Crossfade & Output Gain
             m_smoothMix    += smoothCoeff * (targetMix - m_smoothMix);
             m_smoothOutLin += smoothCoeff * (targetOutLin - m_smoothOutLin);
+            m_smoothEnable += smoothCoeff * (targetEnable - m_smoothEnable);
 
-            const float outL = ((1.0f - m_smoothMix) * dryL + m_smoothMix * wetL) * m_smoothOutLin;
-            const float outR = ((1.0f - m_smoothMix) * dryR + m_smoothMix * wetR) * m_smoothOutLin;
+            const float effMix = m_smoothMix * m_smoothEnable;
+            const float effGain = 1.0f + m_smoothEnable * (m_smoothOutLin - 1.0f);
+            const float outL = ((1.0f - effMix) * dryL + effMix * wetL) * effGain;
+            const float outR = ((1.0f - effMix) * dryR + effMix * wetR) * effGain;
 
             dstStereo[n][0] = std::isfinite(outL) ? std::clamp(outL, -4.0f, 4.0f) : 0.0f;
             dstStereo[n][1] = std::isfinite(outR) ? std::clamp(outR, -4.0f, 4.0f) : 0.0f;
@@ -562,12 +668,68 @@ private:
 
     float m_smoothMix = 1.0f;
     float m_smoothOutLin = 1.0f;
+    float m_smoothEnable = 1.0f;
+    WarpParams m_smoothStage1Wp{};
+    WarpParams m_smoothWp{};
     bool  m_smoothInitialized = false;
 
     std::array<std::array<float, 1>, kMaxPolyNotes> m_directPrev1{};
     std::array<std::array<float, 1>, kMaxPolyNotes> m_directPrev2{};
     std::array<std::array<float, 1>, kMaxPolyNotes> m_directModPhases{};
     std::array<std::array<float, 1>, kMaxPolyNotes> m_directModPrev1{};
+    std::array<uint32_t, kMaxPolyNotes> m_directLastSeed{};
+
+    static bool areContinuousWarpParamsSettled(const WarpParams& a, const WarpParams& b) noexcept {
+        constexpr float kTol = 5e-5f;
+        return std::fabs(a.sync      - b.sync)      < kTol &&
+               std::fabs(a.bend      - b.bend)      < kTol &&
+               std::fabs(a.formant   - b.formant)   < kTol &&
+               std::fabs(a.pwm       - b.pwm)       < kTol &&
+               std::fabs(a.asym      - b.asym)      < kTol &&
+               std::fabs(a.flip      - b.flip)      < kTol &&
+               std::fabs(a.mirror    - b.mirror)    < kTol &&
+               std::fabs(a.quantize  - b.quantize)  < kTol &&
+               std::fabs(a.fmFrom    - b.fmFrom)    < kTol &&
+               std::fabs(a.fmSelf    - b.fmSelf)    < kTol &&
+               std::fabs(a.amFrom    - b.amFrom)    < kTol &&
+               std::fabs(a.amSelf    - b.amSelf)    < kTol &&
+               std::fabs(a.rmFrom    - b.rmFrom)    < kTol &&
+               std::fabs(a.rmSelf    - b.rmSelf)    < kTol &&
+               std::fabs(a.distDrive - b.distDrive) < kTol &&
+               std::fabs(a.distShape - b.distShape) < kTol &&
+               std::fabs(a.distBias  - b.distBias)  < kTol &&
+               std::fabs(a.crush     - b.crush)     < kTol &&
+               std::fabs(a.decimate  - b.decimate)  < kTol &&
+               std::fabs(a.tone      - b.tone)      < kTol;
+    }
+
+    static void stepContinuousWarpParams(WarpParams& cur, const WarpParams& tgt, float alpha) noexcept {
+        cur.sync      += alpha * (tgt.sync      - cur.sync);
+        cur.bend      += alpha * (tgt.bend      - cur.bend);
+        cur.formant   += alpha * (tgt.formant   - cur.formant);
+        cur.pwm       += alpha * (tgt.pwm       - cur.pwm);
+        cur.asym      += alpha * (tgt.asym      - cur.asym);
+        cur.flip      += alpha * (tgt.flip      - cur.flip);
+        cur.mirror    += alpha * (tgt.mirror    - cur.mirror);
+        cur.quantize  += alpha * (tgt.quantize  - cur.quantize);
+        cur.fmFrom    += alpha * (tgt.fmFrom    - cur.fmFrom);
+        cur.fmSelf    += alpha * (tgt.fmSelf    - cur.fmSelf);
+        cur.amFrom    += alpha * (tgt.amFrom    - cur.amFrom);
+        cur.amSelf    += alpha * (tgt.amSelf    - cur.amSelf);
+        cur.rmFrom    += alpha * (tgt.rmFrom    - cur.rmFrom);
+        cur.rmSelf    += alpha * (tgt.rmSelf    - cur.rmSelf);
+        cur.distDrive += alpha * (tgt.distDrive - cur.distDrive);
+        cur.distShape += alpha * (tgt.distShape - cur.distShape);
+        cur.distBias  += alpha * (tgt.distBias  - cur.distBias);
+        cur.crush     += alpha * (tgt.crush     - cur.crush);
+        cur.decimate  += alpha * (tgt.decimate  - cur.decimate);
+        cur.tone      += alpha * (tgt.tone      - cur.tone);
+    }
+
+    static void lerpContinuousWarpParams(const WarpParams& a, const WarpParams& b, float t, WarpParams& out) noexcept {
+        out = a;
+        stepContinuousWarpParams(out, b, t);
+    }
 
     std::array<std::atomic<float>, kScopeSize> m_scopeRing{};
     std::atomic<uint32_t> m_scopeWriteIdx{0};

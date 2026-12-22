@@ -4,6 +4,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
+#include <mach/mach_time.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -21,6 +22,13 @@ struct MacRectI {
 struct MacPointI {
     int32_t x, y;
 };
+
+uint64_t macMonotonicMs() noexcept {
+    static mach_timebase_info_data_t s_tb{};
+    if (s_tb.denom == 0) mach_timebase_info(&s_tb);
+    const uint64_t ns = (mach_absolute_time() * s_tb.numer) / std::max<uint32_t>(1u, s_tb.denom);
+    return ns / 1000000ULL;
+}
 
 KeyModifiers macModsFromEvent(NSEvent* ev) noexcept {
     KeyModifiers m;
@@ -115,6 +123,12 @@ struct MacBridge {
         const float ptScaleX = static_cast<float>(b.size.width) / static_cast<float>(baseW);
         const float ptScaleY = static_cast<float>(b.size.height) / static_cast<float>(baseH);
         const float effUser  = std::clamp(std::min(ptScaleX, ptScaleY), 0.5f, 3.0f);
+        if (!pw->m_resizingGrip && macMonotonicMs() >= pw->m_ignoreParentSyncUntilMs) {
+            const float clampedUser = std::clamp(effUser, PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
+            if (std::fabs(clampedUser - pw->m_userScale) > 0.01f) {
+                pw->m_userScale = clampedUser;
+            }
+        }
         const float totalSc  = std::clamp(effUser * pw->m_dpiScale, 0.5f, 4.0f);
 
         if (pw->m_canvas.width() != baseW ||
@@ -124,7 +138,8 @@ struct MacBridge {
         }
 
         pw->m_view->onRender(pw->m_canvas);
-        pw->m_canvas.drawResizeCornerGrip(pw->m_hoveringGrip || pw->m_resizingGrip);
+        pw->m_canvas.drawResizeCornerGrip(pw->m_hoveringGrip || pw->m_resizingGrip,
+                                          pw->m_view->resizeGripAccentColor());
 
         const int physW = pw->m_canvas.physWidth();
         const int physH = pw->m_canvas.physHeight();
@@ -186,15 +201,21 @@ struct MacBridge {
             return;
         }
 
+        pw->endHiddenParameterDrag();
         pw->m_mouseDragging = true;
         pw->m_activeCursor  = pw->m_view->onQueryCursor(lx, ly);
-        applyMacCursor(pw->m_activeCursor);
         pw->m_view->onMouseDown(lx, ly, MouseButton::Left, macModsFromEvent(ev), dbl);
+        if (pw->m_view->isContinuousDragActive()) {
+            pw->beginHiddenParameterDrag(lx, ly);
+        } else {
+            applyMacCursor(pw->m_activeCursor);
+        }
     }
 
     static void viewRightMouseDown(id self, SEL, NSEvent* ev) {
         PlatformWindow* pw = getOwner(self);
         if (!pw || !pw->m_view) return;
+        pw->endHiddenParameterDrag();
         NSView* v = (NSView*)self;
         NSPoint pt = localPoint(v, ev);
         const int lx = pw->toLogicalX(static_cast<float>(pt.x));
@@ -209,6 +230,7 @@ struct MacBridge {
     static void viewOtherMouseDown(id self, SEL, NSEvent* ev) {
         PlatformWindow* pw = getOwner(self);
         if (!pw || !pw->m_view) return;
+        pw->endHiddenParameterDrag();
         NSView* v = (NSView*)self;
         NSPoint pt = localPoint(v, ev);
         pw->m_view->onMouseDown(pw->toLogicalX(static_cast<float>(pt.x)),
@@ -234,6 +256,17 @@ struct MacBridge {
             return;
         }
 
+        if (pw->m_cursorHidden && pw->m_view->isContinuousDragActive()) {
+            const float sc = pw->effectiveLayoutScale();
+            pw->m_virtualDragX += static_cast<float>([ev deltaX]) / sc;
+            pw->m_virtualDragY += static_cast<float>([ev deltaY]) / sc;
+            pw->m_view->onMouseMove(
+                static_cast<int>(std::lround(pw->m_virtualDragX)),
+                static_cast<int>(std::lround(pw->m_virtualDragY)),
+                macModsFromEvent(ev));
+            return;
+        }
+
         NSPoint pt = localPoint(v, ev);
         pw->m_view->onMouseMove(pw->toLogicalX(static_cast<float>(pt.x)),
                                 pw->toLogicalY(static_cast<float>(pt.y)),
@@ -243,7 +276,7 @@ struct MacBridge {
 
     static void viewMouseMoved(id self, SEL, NSEvent* ev) {
         PlatformWindow* pw = getOwner(self);
-        if (!pw || !pw->m_view) return;
+        if (!pw || !pw->m_view || pw->m_cursorHidden) return;
         NSView* v = (NSView*)self;
         NSPoint pt = localPoint(v, ev);
         const int lx = pw->toLogicalX(static_cast<float>(pt.x));
@@ -259,18 +292,32 @@ struct MacBridge {
         applyMacCursor(pw->m_activeCursor);
     }
 
-    static void viewCursorUpdate(id self, SEL, NSEvent*) {
+    static void viewCursorUpdate(id self, SEL, NSEvent* ev) {
         PlatformWindow* pw = getOwner(self);
-        if (pw) applyMacCursor(pw->m_activeCursor);
+        if (!pw || !pw->m_view || pw->m_cursorHidden) return;
+        NSView* v = (NSView*)self;
+        if (ev && !pw->m_mouseDragging && !pw->m_resizingGrip) {
+            NSPoint pt = localPoint(v, ev);
+            const int lx = pw->toLogicalX(static_cast<float>(pt.x));
+            const int ly = pw->toLogicalY(static_cast<float>(pt.y));
+            pw->m_activeCursor = pw->isInResizeGrip(lx, ly) ? CursorKind::SizeNWSE : pw->m_view->onQueryCursor(lx, ly);
+        }
+        applyMacCursor(pw->m_activeCursor);
     }
 
     static void viewMouseUp(id self, SEL, NSEvent* ev) {
         PlatformWindow* pw = getOwner(self);
         if (!pw || !pw->m_view) return;
         NSView* v = (NSView*)self;
+        const bool wasHidden = pw->m_cursorHidden;
         NSPoint pt = localPoint(v, ev);
-        const int lx = pw->toLogicalX(static_cast<float>(pt.x));
-        const int ly = pw->toLogicalY(static_cast<float>(pt.y));
+        int lx = pw->toLogicalX(static_cast<float>(pt.x));
+        int ly = pw->toLogicalY(static_cast<float>(pt.y));
+        if (wasHidden) {
+            lx = static_cast<int>(std::lround(pw->m_virtualDragX));
+            ly = static_cast<int>(std::lround(pw->m_virtualDragY));
+        }
+        pw->endHiddenParameterDrag();
 
         if (pw->m_resizingGrip) {
             pw->m_resizingGrip = false;
@@ -282,7 +329,18 @@ struct MacBridge {
         }
         pw->m_mouseDragging = false;
         pw->m_view->onMouseUp(lx, ly, MouseButton::Left, macModsFromEvent(ev));
-        pw->m_activeCursor = pw->isInResizeGrip(lx, ly) ? CursorKind::SizeNWSE : pw->m_view->onQueryCursor(lx, ly);
+
+        if ([v window]) {
+            NSPoint winPt = [[v window] mouseLocationOutsideOfEventStream];
+            NSPoint curLocal = [v convertPoint:winPt fromView:nil];
+            const int hlx = pw->toLogicalX(static_cast<float>(curLocal.x));
+            const int hly = pw->toLogicalY(static_cast<float>(curLocal.y));
+            pw->m_hoveringGrip = pw->isInResizeGrip(hlx, hly);
+            pw->m_view->onMouseMove(hlx, hly, macModsFromEvent(ev));
+            pw->m_activeCursor = pw->m_hoveringGrip ? CursorKind::SizeNWSE : pw->m_view->onQueryCursor(hlx, hly);
+        } else {
+            pw->m_activeCursor = pw->isInResizeGrip(lx, ly) ? CursorKind::SizeNWSE : pw->m_view->onQueryCursor(lx, ly);
+        }
         applyMacCursor(pw->m_activeCursor);
     }
 
@@ -308,7 +366,7 @@ struct MacBridge {
 
     static void viewMouseExited(id self, SEL, NSEvent*) {
         PlatformWindow* pw = getOwner(self);
-        if (!pw || !pw->m_view) return;
+        if (!pw || !pw->m_view || pw->m_cursorHidden) return;
         pw->m_hoveringGrip = false;
         if (!pw->m_mouseDragging && !pw->m_resizingGrip) {
             pw->m_activeCursor = CursorKind::Arrow;
@@ -440,14 +498,56 @@ int PlatformWindow::windowClientHeight() const noexcept {
     return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredHeight()) * uiLayoutScale())));
 }
 
+float PlatformWindow::effectiveLayoutScale() const noexcept {
+    if (m_nativeHandle && m_view) {
+        NSView* v = (__bridge NSView*)reinterpret_cast<void*>(m_nativeHandle);
+        NSRect b = [v bounds];
+        const int bw = std::max(1, m_view->preferredWidth());
+        const int bh = std::max(1, m_view->preferredHeight());
+        if (b.size.width > 16.0 && b.size.height > 16.0) {
+            return std::clamp(
+                std::min(static_cast<float>(b.size.width) / static_cast<float>(bw),
+                         static_cast<float>(b.size.height) / static_cast<float>(bh)),
+                0.25f, 4.0f);
+        }
+    }
+    return std::max(0.25f, uiLayoutScale());
+}
+
 int PlatformWindow::toLogicalX(float clientX) const noexcept {
-    const float sc = std::max(0.25f, uiLayoutScale());
-    return static_cast<int>(std::lround(clientX / sc));
+    const float sc = effectiveLayoutScale();
+    return static_cast<int>(std::floor(clientX / sc));
 }
 
 int PlatformWindow::toLogicalY(float clientY) const noexcept {
-    const float sc = std::max(0.25f, uiLayoutScale());
-    return static_cast<int>(std::lround(clientY / sc));
+    const float sc = effectiveLayoutScale();
+    return static_cast<int>(std::floor(clientY / sc));
+}
+
+void PlatformWindow::beginHiddenParameterDrag(int startLogicalX, int startLogicalY) noexcept {
+    if (m_cursorHidden) return;
+    CGEventRef evRef = CGEventCreate(nullptr);
+    if (evRef) {
+        CGPoint cgPt = CGEventGetLocation(evRef);
+        m_dragAnchorScreenX = static_cast<int>(std::lround(cgPt.x));
+        m_dragAnchorScreenY = static_cast<int>(std::lround(cgPt.y));
+        CFRelease(evRef);
+    }
+    m_virtualDragX = static_cast<float>(startLogicalX);
+    m_virtualDragY = static_cast<float>(startLogicalY);
+    m_cursorHidden = true;
+    [NSCursor hide];
+    CGAssociateMouseAndMouseCursorPosition(false);
+}
+
+void PlatformWindow::endHiddenParameterDrag() noexcept {
+    if (!m_cursorHidden) return;
+    m_cursorHidden = false;
+    CGAssociateMouseAndMouseCursorPosition(true);
+    CGWarpMouseCursorPosition(CGPointMake(static_cast<CGFloat>(m_dragAnchorScreenX),
+                                          static_cast<CGFloat>(m_dragAnchorScreenY)));
+    [NSCursor unhide];
+    applyMacCursor(m_activeCursor);
 }
 
 bool PlatformWindow::isInResizeGrip(int logicalX, int logicalY) const noexcept {
@@ -489,6 +589,9 @@ void PlatformWindow::setUserScale(float userScale, bool notifyView) noexcept {
     float clamped = std::clamp(userScale, kMinUserScale, kMaxUserScale);
     if (std::fabs(clamped - m_userScale) < 0.002f && !notifyView) return;
     m_userScale = clamped;
+    if (notifyView) {
+        m_ignoreParentSyncUntilMs = macMonotonicMs() + 250ULL;
+    }
     applyNativeWindowSize();
     if (notifyView && m_view) {
         m_view->onUserScaleChanged(m_userScale);
@@ -538,12 +641,14 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
         m_dropTarget = (__bridge_retained void*)timer;
 
         [child updateTrackingAreas];
+        m_ignoreParentSyncUntilMs = macMonotonicMs() + 250ULL;
         [child setNeedsDisplay:YES];
     }
     return true;
 }
 
 void PlatformWindow::detach() {
+    endHiddenParameterDrag();
     @autoreleasepool {
         if (m_dropTarget) {
             NSTimer* timer = (__bridge_transfer NSTimer*)m_dropTarget;
@@ -575,6 +680,7 @@ void PlatformWindow::requestRepaint() noexcept {
 
 int PlatformWindow::showPopupMenu(int x, int y, const std::vector<PopupMenuNode>& nodes) {
     if (!m_nativeHandle || nodes.empty()) return -1;
+    endHiddenParameterDrag();
     int resultCmd = -1;
     @autoreleasepool {
         NSView* child = (__bridge NSView*)reinterpret_cast<void*>(m_nativeHandle);
@@ -608,7 +714,7 @@ int PlatformWindow::showPopupMenu(int x, int y, const std::vector<PopupMenuNode>
         };
 
         NSMenu* root = buildNsMenu(buildNsMenu, nodes);
-        const float sc = uiLayoutScale();
+        const float sc = effectiveLayoutScale();
         NSPoint loc = NSMakePoint(static_cast<CGFloat>(x * sc), static_cast<CGFloat>(y * sc));
         [root popUpMenuPositioningItem:nil atLocation:loc inView:child];
 

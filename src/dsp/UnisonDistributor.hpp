@@ -38,7 +38,7 @@ struct UnisonParams {
     float width = 1.0f;                   // 0 .. 1 stereo spread width
     float panFan = 1.0f;                  // 0 .. 1 (1.0 = Serum Hard L/R alternating; 0.0 = V-shaped pitch fan)
     float phaseRand = 1.0f;               // 0 .. 1 dedicated Unison Phase Scatter at Note-On
-    float drift = 0.10f;                  // 0 .. 1 free-running analog per-voice micro pitch drift
+    float drift = 0.0f;                   // 0 .. 1 (default 0% = 1:1 pure Xfer Serum linear phase; >0% = analog micro-drift)
     float warpSpread = 0.0f;              // -1 .. +1 per-voice phase warp offset
     float wtPosSpread = 0.0f;             // -1 .. +1 per-voice WT Pos offset (unison only)
     UnisonStack stack = UnisonStack::Off;
@@ -145,6 +145,7 @@ inline UnisonDistribution ComputeUnisonDistribution(const UnisonParams& up, uint
     }
 
     double powerSum = 0.0;
+    std::array<float, kMaxUnisonVoices> shapedPositions{};
 
     for (int i = 0; i < N; ++i) {
         // Symmetric normalized voice index t in [-1, +1]
@@ -152,40 +153,62 @@ inline UnisonDistribution ComputeUnisonDistribution(const UnisonParams& up, uint
         const float absT = std::fabs(t);
         const float signT = (t >= 0.0f) ? 1.0f : -1.0f;
 
-        // 1. Detune spacing curve by Mode
         float shapedT = t;
         switch (up.mode) {
             case UnisonMode::Linear:
                 shapedT = t;
                 break;
             case UnisonMode::Super: {
-                // Classic Roland JP-8000 / Serum Super non-harmonic irrational ratios (minimizes cyclic beating)
-                static constexpr float kSuper16[16] = {
-                    -1.000f, -0.854f, -0.718f, -0.579f, -0.443f, -0.312f, -0.181f, -0.056f,
-                    +0.059f, +0.187f, +0.319f, +0.451f, +0.588f, +0.726f, +0.861f, +1.000f
-                };
-                if (N == 16) {
-                    shapedT = kSuper16[i];
+                // Authentic Serum / Roland JP-8000 Super curve across ALL N = 2..16:
+                // Tighter central pitch cluster + wide outer rails + subtle irrational pair asymmetry to suppress periodic beating
+                if (i == 0) {
+                    shapedT = -1.0f;
+                } else if (i == N - 1) {
+                    shapedT = +1.0f;
                 } else {
-                    float asym = 1.0f + 0.035f * ((i & 1) ? 1.0f : -1.0f);
-                    shapedT = std::clamp(signT * (0.76f * absT + 0.24f * absT * absT) * asym, -1.0f, 1.0f);
+                    static constexpr float kSuper16[16] = {
+                        -1.000f, -0.854f, -0.718f, -0.579f, -0.443f, -0.312f, -0.181f, -0.056f,
+                        +0.059f, +0.187f, +0.319f, +0.451f, +0.588f, +0.726f, +0.861f, +1.000f
+                    };
+                    if (N == 16) {
+                        shapedT = kSuper16[i];
+                    } else {
+                        const float curved = 0.68f * absT + 0.32f * absT * absT;
+                        const float goldenAsym = 1.0f + 0.026f * ((t >= 0.0f) ? 1.0f : -0.78f);
+                        shapedT = std::clamp(signT * curved * goldenAsym, -0.985f, 0.985f);
+                    }
                 }
                 break;
             }
             case UnisonMode::Exp:
-                shapedT = signT * (0.82f * absT * absT + 0.18f * absT);
+                shapedT = signT * (0.86f * absT * absT + 0.14f * absT);
                 break;
             case UnisonMode::Inv:
-                shapedT = signT * std::sqrt(absT);
+                shapedT = signT * std::pow(absT, 0.56f);
                 break;
             case UnisonMode::Random:
-                shapedT = std::clamp(
-                    0.68f * t + 0.32f * hashSigned(randomSeed + static_cast<uint32_t>(i * 2654435761u)),
-                    -1.0f, 1.0f);
+                shapedT = 0.68f * t + 0.32f * hashSigned(randomSeed + static_cast<uint32_t>(i * 2654435761u));
                 break;
             default:
                 break;
         }
+        shapedPositions[i] = shapedT;
+    }
+
+    // Zero-mean pitch centering in Random mode so random unison scatter NEVER pulls chords sharp or flat!
+    if (up.mode == UnisonMode::Random && N > 1) {
+        float meanT = 0.0f;
+        for (int i = 0; i < N; ++i) meanT += shapedPositions[i];
+        meanT /= static_cast<float>(N);
+        for (int i = 0; i < N; ++i) {
+            shapedPositions[i] = std::clamp(shapedPositions[i] - meanT, -1.0f, 1.0f);
+        }
+    }
+
+    for (int i = 0; i < N; ++i) {
+        const float t = (2.0f * static_cast<float>(i) / static_cast<float>(N - 1)) - 1.0f;
+        const float absT = std::fabs(t);
+        const float shapedT = shapedPositions[i];
 
         // 2. Center anchor identification & Stack harmonic pitch intervals
         const bool isCenter = (N % 2 == 1) ? (i == N / 2) : (i == N / 2 - 1 || i == N / 2);

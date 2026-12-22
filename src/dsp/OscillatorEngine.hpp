@@ -98,6 +98,9 @@ struct ActivePolyVoice {
     std::array<float, kMaxUnisonVoices> subPrevOut2{};
     std::array<float, kMaxUnisonVoices> subModPrevOut1{};
     std::array<float, kMaxUnisonVoices> subModPrevOut2{};
+    std::array<float, kMaxUnisonVoices> subGainL{};
+    std::array<float, kMaxUnisonVoices> subGainR{};
+    int prevNumSub = 0;
 };
 
 // Lightweight lock-free per-block snapshot of active polyphonic oscillator voices for direct-cable synthesis coupling
@@ -114,6 +117,7 @@ struct CoupledVoiceState {
     float releaseStep     = 0.005f;
     bool  releasing       = false;
     float wtPos           = 0.0f;
+    float wtPosStep       = 0.0f;
     float voiceDetuneMod  = 0.0f;
     float voiceWarpMod    = 0.0f;
     uint32_t randomSeed   = 1u;

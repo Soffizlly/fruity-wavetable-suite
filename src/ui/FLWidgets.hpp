@@ -48,6 +48,26 @@ namespace fwt::ui::FLWidgets {
         RectI* outPolarityHitBox = nullptr,
         bool polarityHovered = false);
 
+    // Split static body + fast per-frame overlay for 60 FPS High-DPI backdrop caching
+    void DrawFLKnobStaticBody(
+        VectorCanvas& c,
+        float cx, float cy, float radius,
+        bool enabled,
+        Color arcColor = FLTheme::kFLAmber);
+
+    void DrawFLKnobDynamicOverlay(
+        VectorCanvas& c,
+        float cx, float cy, float radius,
+        float normalized01,
+        bool bipolar,
+        bool enabled,
+        const std::string& label,
+        bool labelOnLeft = false,
+        Color arcColor = FLTheme::kFLAmber,
+        const char* polarityBadge = nullptr,
+        RectI* outPolarityHitBox = nullptr,
+        bool polarityHovered = false);
+
     // Official FL Studio Micro Outline Knob (exact match to VFX Envelope / Slicex ATT / DEC / SUS / REL white-outline knobs)
     void DrawFLMicroKnob(
         VectorCanvas& c,
@@ -123,6 +143,14 @@ namespace fwt::ui::FLWidgets {
     // Clean passive FL Studio notice if opened directly outside Patcher
     void DrawFLPatcherOnlyNotice(VectorCanvas& c);
 
+    // Subtle non-italic corner version watermark ("v0.1.13 beta") across all 4 plugins
+    void DrawFLVersionCorner(
+        VectorCanvas& c,
+        float x,
+        float y,
+        TextAlign align = TextAlign::Right,
+        Color col = 0xFF7D858E);
+
     // --- Maximus & Fruity Limiter 1:1 Vector Widgets for Fruity Phat (v0.1.5) ---
     enum class PhatDisplayMode : int {
         OttBars = 0, // Simultaneous 3-band Below/Above interactive OTT matrix in Maximus styling
@@ -156,6 +184,22 @@ namespace fwt::ui::FLWidgets {
         const std::string& hoverValueText = "",
         Color arcColor = MaximusTheme::kArcSteel,
         Color hoverArcColor = 0);
+
+    // Split static body + fast per-frame overlay for 60 FPS High-DPI backdrop caching
+    void DrawFLMaximusKnobStaticBody(
+        VectorCanvas& c,
+        float cx, float cy, float outerRadius,
+        bool enabled,
+        Color arcColor = MaximusTheme::kArcSteel);
+
+    void DrawFLMaximusKnobDynamicOverlay(
+        VectorCanvas& c,
+        float cx, float cy, float outerRadius,
+        float normalized01,
+        bool bipolar,
+        bool enabled,
+        const std::string& label,
+        Color arcColor = MaximusTheme::kArcSteel);
 
     // 1:1 Maximus QL_Rounded pill badge placed between paired knobs ("[ GAIN ]", "[ ENV ]", "[ FREQ ]", "[ BELOW ]", "[ ABOVE ]")
     void DrawFLMaximusGroupBadge(
@@ -246,13 +290,18 @@ namespace fwt::ui::FLWidgets {
         bool showInputCurtain = true);
 
     // Panoramic Fruity Limiter / Maximus Dual-Zone Real-Time Monitor (always visible above OTT deck in v0.1.6!)
+    void DrawFLPhatPanoramicMonitorStaticBg(
+        VectorCanvas& c,
+        const RectI& bounds);
+
     void DrawFLPhatPanoramicMonitor(
         VectorCanvas& c,
         const RectI& bounds,
         const dsp::PhatEngineParams& params,
         const dsp::PhatMonitorFrame* monitorFrames,
         int monitorCount,
-        const PhatVisFlags& visFlags = {});
+        const PhatVisFlags& visFlags = {},
+        bool skipStaticBg = false);
 
     // 1:1 Ableton OTT Simultaneous 3-Band Below/Above Matrix (with Below, Bar, Above & Att/Rel interactive columns)
     struct OttMatrixGeometry {
@@ -270,11 +319,16 @@ namespace fwt::ui::FLWidgets {
 
     OttMatrixGeometry ComputeOttMatrixGeometry(const RectI& bounds) noexcept;
 
+    void DrawFLPhatOttMatrixStaticBg(
+        VectorCanvas& c,
+        const RectI& bounds);
+
     void DrawFLPhatOttMatrix(
         VectorCanvas& c,
         const RectI& bounds,
         const dsp::PhatEngineParams& params,
         const dsp::PhatMeterSnapshot& meters,
-        int hoveredParamId = -1);
+        int hoveredParamId = -1,
+        bool skipStaticBg = false);
 
 } // namespace fwt::ui::FLWidgets

@@ -1043,45 +1043,53 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     fwt::ui::VectorCanvas cWt2d;
     cWt2d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt2d);
+    cWt2d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
     CHECK(cWt2d.physWidth() == 780 && cWt2d.physHeight() == 540, "1.5x High-DPI WT 2D must rasterize at exact 780x540 (footer removed!)");
-    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.10 WT 2D High-DPI");
+    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.13 WT 2D High-DPI");
 
     wt1.setView3D(true);
     fwt::ui::VectorCanvas cWt3d;
     cWt3d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt3d);
+    cWt3d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
     CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 540, "1.5x High-DPI WT 3D must rasterize at exact 780x540");
-    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.10 WT 3D High-DPI");
+    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.13 WT 3D High-DPI");
 
     fwt::ui::VectorCanvas cWarp;
     cWarp.resizeLogical(warp.preferredWidth(), warp.preferredHeight(), 1.5f);
     warp.onRender(cWarp);
+    cWarp.drawResizeCornerGrip(false, warp.resizeGripAccentColor());
     CHECK(cWarp.physWidth() == 1020 && cWarp.physHeight() == 522, "1.5x High-DPI Warp Distortion must rasterize at exact 1020x522");
-    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.10 Warp Distortion High-DPI");
+    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.13 Warp Distortion High-DPI");
 
     fwt::ui::VectorCanvas cUni;
     cUni.resizeLogical(unison.preferredWidth(), unison.preferredHeight(), 1.5f);
     unison.onRender(cUni);
+    cUni.drawResizeCornerGrip(false, unison.resizeGripAccentColor());
     CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison must rasterize at exact 780x483");
-    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.10 Unison High-DPI");
+    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.13 Unison High-DPI");
 
     fwt::ui::VectorCanvas cMbd;
     cMbd.resizeLogical(mbd.preferredWidth(), mbd.preferredHeight(), 1.5f);
     mbd.onRender(cMbd);
+    cMbd.drawResizeCornerGrip(false, mbd.resizeGripAccentColor());
     CHECK(cMbd.physWidth() == 1110 && cMbd.physHeight() == 600, "1.5x High-DPI Multiband Dynamics must rasterize at exact 1110x600");
-    CHECK(cMbd.saveToBmp((outDir / "v0110_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.10 Multiband Dynamics High-DPI");
+    CHECK(cMbd.saveToBmp((outDir / "v0110_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.13 Multiband Dynamics High-DPI");
 
-    // Quantitative High-DPI Render Frame-Time Benchmark (20 frames each at 1.5x High-DPI with backdrop cache warm!)
+    // Quantitative High-DPI Render Frame-Time Benchmark (19 frames each at 1.5x High-DPI with backdrop cache warm; median avoids OS AV/scheduler spikes)
     auto benchFrames = [](const char* name, fwt::ui::IEditorView& view, fwt::ui::VectorCanvas& canvas) {
-        constexpr int kFrames = 20;
-        auto t0 = std::chrono::steady_clock::now();
+        constexpr int kFrames = 19;
+        std::array<double, kFrames> samples{};
         for (int f = 0; f < kFrames; ++f) {
+            auto t0 = std::chrono::steady_clock::now();
             view.onRender(canvas);
+            auto t1 = std::chrono::steady_clock::now();
+            samples[f] = std::chrono::duration<double, std::milli>(t1 - t0).count();
         }
-        auto t1 = std::chrono::steady_clock::now();
-        double avgMs = std::chrono::duration<double, std::milli>(t1 - t0).count() / static_cast<double>(kFrames);
-        std::cout << "  -> 1.5x High-DPI Frame Benchmark [" << name << "]: " << avgMs << " ms/frame" << std::endl;
-        CHECK(avgMs < 8.0, std::string(name) + " 1.5x High-DPI render must stay fast (< 8.0 ms/frame)");
+        std::sort(samples.begin(), samples.end());
+        double medMs = samples[kFrames / 2];
+        std::cout << "  -> 1.5x High-DPI Frame Benchmark [" << name << "]: " << medMs << " ms/frame" << std::endl;
+        CHECK(medMs < 8.0, std::string(name) + " 1.5x High-DPI render must stay fast (< 8.0 ms/frame)");
     };
     wt1.setView3D(false);
     benchFrames("Fruity Wavetable 2D", wt1, cWt2d);
@@ -1089,10 +1097,40 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     benchFrames("Fruity Unison", unison, cUni);
     benchFrames("Multiband Dynamics", mbd, cMbd);
 
-    // Verify dynamic FL Studio hover cursors (including relocated top-bar / Col-1 Enable & UI % controls!)
-    CHECK(wt1.onQueryCursor(44, 313) == fwt::ui::CursorKind::SizeNS, "Wavetable WT POS knob must show SizeNS vertical resize cursor");
+    // Verify dynamic FL Studio hover cursors (including Oct/Sem/Fin/Crs DigiWheels & labels + continuous hidden-drag trigger!)
+    CHECK(wt1.onQueryCursor(260, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable 'Oct' label hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(285, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Oct DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(350, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Sem DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(415, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Fin DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(485, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Crs DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(44, 309) == fwt::ui::CursorKind::SizeNS, "Wavetable WT POS knob must show SizeNS vertical resize cursor");
     CHECK(wt1.onQueryCursor(235, 14) == fwt::ui::CursorKind::Hand,   "Wavetable relocated UI % pill must show Hand cursor");
     CHECK(wt1.onQueryCursor(305, 14) == fwt::ui::CursorKind::Hand,   "Wavetable relocated Enable LED must show Hand cursor");
+
+    // Verify continuous drag lifecycle (triggers invisible & locked cursor on press, releases on MouseUp!)
+    CHECK(!wt1.isContinuousDragActive(), "Wavetable continuous drag inactive initially");
+    wt1.onMouseDown(285, 45, fwt::ui::MouseButton::Left, {}, false);
+    CHECK(wt1.isContinuousDragActive(), "Pressing Oct DigiWheel must activate continuous hidden-cursor drag");
+    wt1.onMouseUp(285, 45, fwt::ui::MouseButton::Left, {});
+    CHECK(!wt1.isContinuousDragActive(), "Releasing Oct DigiWheel must end continuous hidden-cursor drag");
+
+    CHECK(!warp.isContinuousDragActive(), "Warp Distortion continuous drag inactive initially");
+    warp.onMouseDown(56, 96, fwt::ui::MouseButton::Left, {}, false);
+    CHECK(warp.isContinuousDragActive(), "Pressing Warp Distortion knob must activate continuous hidden-cursor drag");
+    warp.onMouseUp(56, 96, fwt::ui::MouseButton::Left, {});
+    CHECK(!warp.isContinuousDragActive(), "Releasing Warp Distortion knob must end continuous hidden-cursor drag");
+
+    CHECK(!unison.isContinuousDragActive(), "Unison continuous drag inactive initially");
+    unison.onMouseDown(64, 150, fwt::ui::MouseButton::Left, {}, false);
+    CHECK(unison.isContinuousDragActive(), "Pressing Unison Detune knob must activate continuous hidden-cursor drag");
+    unison.onMouseUp(64, 150, fwt::ui::MouseButton::Left, {});
+    CHECK(!unison.isContinuousDragActive(), "Releasing Unison Detune knob must end continuous hidden-cursor drag");
+
+    CHECK(!mbd.isContinuousDragActive(), "Multiband Dynamics continuous drag inactive initially");
+    mbd.onMouseDown(648, 191, fwt::ui::MouseButton::Left, {}, false);
+    CHECK(mbd.isContinuousDragActive(), "Pressing Multiband Dynamics knob must activate continuous hidden-cursor drag");
+    mbd.onMouseUp(648, 191, fwt::ui::MouseButton::Left, {});
+    CHECK(!mbd.isContinuousDragActive(), "Releasing Multiband Dynamics knob must end continuous hidden-cursor drag");
 
     CHECK(warp.onQueryCursor(56, 96)  == fwt::ui::CursorKind::SizeNS, "Warp Distortion SYNC knob must show SizeNS cursor");
     CHECK(warp.onQueryCursor(550, 18) == fwt::ui::CursorKind::Hand,   "Warp Distortion relocated UI % pill must show Hand cursor");
@@ -1134,6 +1172,200 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     verifyZeroGreenOrCyan(cUni,  "Fruity Unison High-DPI");
 }
 
+void testSubBlockKnobSweepsAndSerumUnison1to1() {
+    std::cout << "[TEST 7] Verifying Sub-Block Knob Sweep Zero-Click Continuity (Warp & Unison) + 1:1 Xfer Serum Unison..." << std::endl;
+
+    // 1. Verify 1:1 Serum Unison curves across all voice counts & modes
+    {
+        fwt::dsp::UnisonParams up{};
+        CHECK(std::fabs(up.drift) < 1e-6f, "Default Unison Drift must be 0% (1:1 pure Serum linear phase oscillators)");
+        up.mode = fwt::dsp::UnisonMode::Random;
+        up.voices = 16;
+        up.detune = 0.50f;
+        const auto rndDist = fwt::dsp::ComputeUnisonDistribution(up, 0xCAFEBABEu);
+        float pitchSum = 0.0f;
+        for (int i = 0; i < rndDist.count; ++i) pitchSum += rndDist.voices[i].pitchOffsetSemitones;
+        CHECK(std::fabs(pitchSum / static_cast<float>(rndDist.count)) < 1e-4f,
+              "Serum Random unison mode must have exact zero-mean pitch centroid so chords stay in tune");
+
+        up.mode = fwt::dsp::UnisonMode::Super;
+        for (int n = 2; n <= 16; ++n) {
+            up.voices = n;
+            const auto supDist = fwt::dsp::ComputeUnisonDistribution(up, 123u);
+            CHECK(std::fabs(supDist.voices[0].detuneNormPos + 1.0f) < 1e-4f &&
+                  std::fabs(supDist.voices[n - 1].detuneNormPos - 1.0f) < 1e-4f,
+                  "Serum Super mode outer rails must span exact [-1, +1] for all N=2..16");
+            for (int i = 1; i < n; ++i) {
+                CHECK(supDist.voices[i].detuneNormPos > supDist.voices[i - 1].detuneNormPos,
+                      "Serum Super mode voice pitches must be strictly monotonic for all N=2..16");
+            }
+        }
+    }
+
+    // 2. Exact Sub-Block Seam Equivalence (37 + 61 + 43 + 115 == 256) for BOTH Fruity Warp Distortion & Fruity Unison!
+    {
+        MockFruityHost hA(1), hB(2);
+        fwt::plugins::FruityWavetablePlugin wtA(101, &hA), wtB(201, &hB);
+        fwt::plugins::FruityWrapPlugin warpFull(102, &hA), warpSub(202, &hB);
+        fwt::plugins::FruityUnisonPlugin uniFull(103, &hA), uniSub(203, &hB);
+
+        for (auto* p : {static_cast<TFruityPlug*>(&wtA), static_cast<TFruityPlug*>(&wtB),
+                        static_cast<TFruityPlug*>(&warpFull), static_cast<TFruityPlug*>(&warpSub),
+                        static_cast<TFruityPlug*>(&uniFull), static_cast<TFruityPlug*>(&uniSub)}) {
+            p->Dispatcher(FPD_SetSampleRate, 0, 48000);
+            p->Dispatcher(FPD_PreferredNumIO, 0, 0);
+        }
+
+        // Sine frame (wtPos = 0 on Basic Shapes, RandPhase = 0 so A and B have identical deterministic phase!)
+        wtA.ProcessParam(fwt::plugins::kWTParam_RandPhase, 0, REC_UpdateValue);
+        wtB.ProcessParam(fwt::plugins::kWTParam_RandPhase, 0, REC_UpdateValue);
+
+        for (auto* w : {&warpFull, &warpSub}) {
+            w->ProcessParam(fwt::plugins::kWrapParam_Bend, 4200, REC_UpdateValue);
+            w->ProcessParam(fwt::plugins::kWrapParam_Sync, 1800, REC_UpdateValue);
+            w->ProcessParam(fwt::plugins::kWrapParam_DistMode, static_cast<int>(fwt::dsp::WarpDistortionMode::TubeSat), REC_UpdateValue);
+            w->ProcessParam(fwt::plugins::kWrapParam_DistDrive, 3500, REC_UpdateValue);
+        }
+        for (auto* u : {&uniFull, &uniSub}) {
+            u->ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
+            u->ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
+            u->ProcessParam(fwt::plugins::kUnisonParam_PhaseRand, 0, REC_UpdateValue);
+        }
+
+        // Establish idle -220 dBFS cable beacon links before triggering identical notes (exact Patcher wiring order!)
+        {
+            std::vector<StereoFrame> bcnA(256), bcnB(256), sink(256);
+            int lA = 256, lB = 256;
+            wtA.Gen_Render(reinterpret_cast<PWAV32FS>(bcnA.data()), lA);
+            wtB.Gen_Render(reinterpret_cast<PWAV32FS>(bcnB.data()), lB);
+            warpFull.Eff_Render(reinterpret_cast<PWAV32FS>(bcnA.data()), reinterpret_cast<PWAV32FS>(sink.data()), 256);
+            uniFull.Eff_Render(reinterpret_cast<PWAV32FS>(bcnA.data()),  reinterpret_cast<PWAV32FS>(sink.data()), 256);
+            warpSub.Eff_Render(reinterpret_cast<PWAV32FS>(bcnB.data()),  reinterpret_cast<PWAV32FS>(sink.data()), 256);
+            uniSub.Eff_Render(reinterpret_cast<PWAV32FS>(bcnB.data()),   reinterpret_cast<PWAV32FS>(sink.data()), 256);
+        }
+
+        TVoiceParams vp{};
+        vp.FinalLevels.Pitch = 0.0f;
+        vp.FinalLevels.Vol   = 0.85f;
+        vp.FinalLevels.Pan   = 0.0f;
+        wtA.TriggerVoice(&vp, 1);
+        wtB.TriggerVoice(&vp, 2);
+
+        // Warm up 2 blocks so parameter smoothers settle completely, then compare full 256-block vs 4 irregular PPQ sub-blocks!
+        const int slices[4] = {37, 61, 43, 115};
+        float maxWarpSeamErr = 0.0f;
+        float maxUniSeamErr  = 0.0f;
+
+        for (int blk = 0; blk < 4; ++blk) {
+            std::vector<StereoFrame> genA(256), genB(256);
+            int lenA = 256, lenB = 256;
+            wtA.Gen_Render(reinterpret_cast<PWAV32FS>(genA.data()), lenA);
+            wtB.Gen_Render(reinterpret_cast<PWAV32FS>(genB.data()), lenB);
+
+            std::vector<StereoFrame> wOutFull(256), wOutSub(256);
+            warpFull.Eff_Render(reinterpret_cast<PWAV32FS>(genA.data()), reinterpret_cast<PWAV32FS>(wOutFull.data()), 256);
+
+            std::vector<StereoFrame> uOutFull(256), uOutSub(256);
+            uniFull.Eff_Render(reinterpret_cast<PWAV32FS>(genA.data()), reinterpret_cast<PWAV32FS>(uOutFull.data()), 256);
+
+            int off = 0;
+            for (int s : slices) {
+                warpSub.Eff_Render(reinterpret_cast<PWAV32FS>(genB.data() + off),
+                                   reinterpret_cast<PWAV32FS>(wOutSub.data() + off), s);
+                uniSub.Eff_Render(reinterpret_cast<PWAV32FS>(genB.data() + off),
+                                  reinterpret_cast<PWAV32FS>(uOutSub.data() + off), s);
+                CHECK(warpSub.linkedTargetUid() == wtB.instanceUid() && warpSub.isCableAutoLinked(),
+                      "Fruity Warp Distortion must stay 100% cable-linked across all PPQ sub-blocks!");
+                CHECK(uniSub.linkedTargetUid() == wtB.instanceUid() && uniSub.isCableAutoLinked(),
+                      "Fruity Unison must stay 100% cable-linked across all PPQ sub-blocks!");
+                off += s;
+            }
+
+            if (blk >= 2) {
+                for (int i = 0; i < 256; ++i) {
+                    maxWarpSeamErr = std::max(maxWarpSeamErr, std::fabs(wOutFull[i].ch[0] - wOutSub[i].ch[0]));
+                    maxUniSeamErr  = std::max(maxUniSeamErr,  std::fabs(uOutFull[i].ch[0] - uOutSub[i].ch[0]));
+                }
+            }
+        }
+        std::cout << "  -> Sub-Block Seam Error: Warp=" << maxWarpSeamErr << ", Unison=" << maxUniSeamErr << std::endl;
+        CHECK(maxWarpSeamErr < 1e-4f, "Fruity Warp Distortion sub-block slicing must match full-block synthesis seamlessly!");
+        CHECK(maxUniSeamErr  < 1e-4f, "Fruity Unison sub-block slicing must match full-block 16-osc synthesis seamlessly!");
+
+        // 3. Rapid Live Multi-Knob Sweep Under Irregular Sub-Blocks (realistic 120Hz mouse drag rate at C3 = 130.81 Hz): verify ZERO clicks!
+        MockFruityHost hSweep(3);
+        fwt::plugins::FruityWavetablePlugin wtSweep(301, &hSweep);
+        fwt::plugins::FruityWrapPlugin warpSweep(302, &hSweep);
+        wtSweep.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        wtSweep.Dispatcher(FPD_PreferredNumIO, 0, 0);
+        warpSweep.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        warpSweep.Dispatcher(FPD_PreferredNumIO, 0, 0);
+        wtSweep.ProcessParam(fwt::plugins::kWTParam_RandPhase, 0, REC_UpdateValue);
+
+        {
+            std::vector<StereoFrame> bcn(256), sink(256);
+            int lb = 256;
+            wtSweep.Gen_Render(reinterpret_cast<PWAV32FS>(bcn.data()), lb);
+            warpSweep.Eff_Render(reinterpret_cast<PWAV32FS>(bcn.data()), reinterpret_cast<PWAV32FS>(sink.data()), 256);
+        }
+
+        TVoiceParams vpLow{};
+        vpLow.FinalLevels.Pitch = -2400.0f; // C3 = 130.81 Hz bass note (most sensitive to zipper/wrap clicks!)
+        vpLow.FinalLevels.Vol   = 0.85f;
+        vpLow.FinalLevels.Pan   = 0.0f;
+        wtSweep.TriggerVoice(&vpLow, 3);
+
+        float prev1 = 0.0f, prev2 = 0.0f, prev3 = 0.0f;
+        int sampleCount = 0;
+        float maxSweepStep  = 0.0f;
+        float maxSweepAccel = 0.0f;
+        float maxSweepJerk  = 0.0f; // 3rd-order finite difference |y[n] - 3y[n-1] + 3y[n-2] - y[n-3]| isolates true impulse clicks!
+
+        for (int blk = 0; blk < 40; ++blk) {
+            std::vector<StereoFrame> genS(256), wSweep(256);
+            int lenS = 256;
+            wtSweep.Gen_Render(reinterpret_cast<PWAV32FS>(genS.data()), lenS);
+
+            int off = 0;
+            for (int si = 0; si < 4; ++si) {
+                const int s = slices[si];
+                const int stepIdx = blk * 4 + si;
+                const float sweep01 = 0.5f - 0.5f * std::cos(static_cast<float>(stepIdx) * 0.045f);
+                // Sweep Bend (-75%..+75%), Asym (-55%..+55%), Mirror (0..65%), Formant (-45%..+45%) & Sync (0..35%) simultaneously on EVERY sub-block!
+                warpSweep.ProcessParam(fwt::plugins::kWrapParam_Bend,    static_cast<int>(-7500.0f + 15000.0f * sweep01), REC_UpdateValue);
+                warpSweep.ProcessParam(fwt::plugins::kWrapParam_Asym,    static_cast<int>(-5500.0f + 11000.0f * sweep01), REC_UpdateValue);
+                warpSweep.ProcessParam(fwt::plugins::kWrapParam_Mirror,  static_cast<int>(6500.0f * sweep01), REC_UpdateValue);
+                warpSweep.ProcessParam(fwt::plugins::kWrapParam_Formant, static_cast<int>(-4500.0f + 9000.0f * sweep01), REC_UpdateValue);
+                warpSweep.ProcessParam(fwt::plugins::kWrapParam_Sync,    static_cast<int>(3500.0f * sweep01), REC_UpdateValue);
+
+                warpSweep.Eff_Render(reinterpret_cast<PWAV32FS>(genS.data() + off),
+                                     reinterpret_cast<PWAV32FS>(wSweep.data() + off), s);
+                CHECK(warpSweep.linkedTargetUid() == wtSweep.instanceUid(),
+                      "Fruity Warp Distortion must NEVER detach cable link while rapidly sweeping knobs!");
+
+                for (int k = 0; k < s; ++k) {
+                    const float curL = wSweep[off + k].ch[0];
+                    if (sampleCount >= 512) {
+                        maxSweepStep  = std::max(maxSweepStep,  std::fabs(curL - prev1));
+                        maxSweepAccel = std::max(maxSweepAccel, std::fabs(curL - 2.0f * prev1 + prev2));
+                        maxSweepJerk  = std::max(maxSweepJerk,  std::fabs(curL - 3.0f * prev1 + 3.0f * prev2 - prev3));
+                    }
+                    prev3 = prev2;
+                    prev2 = prev1;
+                    prev1 = curL;
+                    ++sampleCount;
+                }
+                off += s;
+            }
+        }
+        std::cout << "  -> Rapid Multi-Knob Sub-Block Sweep (C3): maxStep=" << maxSweepStep
+                  << ", max2ndDiff=" << maxSweepAccel << ", max3rdDiff=" << maxSweepJerk << std::endl;
+        CHECK(maxSweepStep  < 0.09f, "Rapid multi-knob phase-warp sweeps in Fruity Warp Distortion must have zero step clicks!");
+        CHECK(maxSweepAccel < 0.07f, "Rapid multi-knob phase-warp sweeps must have smooth C^1 2nd-derivative!");
+        CHECK(maxSweepJerk  < 0.12f, "Rapid multi-knob phase-warp sweeps must have zero high-frequency click impulses (3rd diff)!");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1143,10 +1375,11 @@ int main() {
     testWarpDistortionPolaritiesModesAndMixerUnison();
     testAllSharedLibrariesAndCrossModule();
     testMultibandDynamicsColdStartClickFixAndZeroOttText();
+    testSubBlockKnobSweepsAndSerumUnison1to1();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.10 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.13 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

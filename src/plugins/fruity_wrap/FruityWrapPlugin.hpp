@@ -92,6 +92,7 @@ public:
     void onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) override;
     void onMouseLeave() override;
     ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
+    bool isContinuousDragActive() const noexcept override { return m_draggingParam >= 0; }
     void onUserScaleChanged(float newUserScale) override;
 
     void setLinkedTargetUid(uint64_t targetUid, bool manualOverride = true) noexcept;

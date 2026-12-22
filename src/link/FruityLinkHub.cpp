@@ -183,8 +183,8 @@ FruityLinkHub::FruityLinkHub() {
     DWORD pid = GetCurrentProcessId();
     wchar_t mutexName[128]{};
     wchar_t mapName[128]{};
-    std::swprintf(mutexName, 128, L"Local\\FruityWavetableHubMutex_v9_%lu", static_cast<unsigned long>(pid));
-    std::swprintf(mapName, 128, L"Local\\FruityWavetableHubMem_v9_%lu", static_cast<unsigned long>(pid));
+    std::swprintf(mutexName, 128, L"Local\\FruityWavetableHubMutex_v10_%lu", static_cast<unsigned long>(pid));
+    std::swprintf(mapName, 128, L"Local\\FruityWavetableHubMem_v10_%lu", static_cast<unsigned long>(pid));
 
     HANDLE hMutex = CreateMutexW(nullptr, FALSE, mutexName);
     if (hMutex) WaitForSingleObject(hMutex, INFINITE);
@@ -196,7 +196,12 @@ FruityLinkHub::FruityLinkHub() {
         if (view) {
             auto* mem = static_cast<SharedHubMemory*>(view);
             if (mem->magic != kHubAbiMagic) {
-                new (mem) SharedHubMemory();
+                std::memset(mem, 0, sizeof(SharedHubMemory));
+                mem->uidCounter.store(1000, std::memory_order_relaxed);
+                mem->orderCounter.store(1, std::memory_order_relaxed);
+                for (auto& w : mem->wavetables) w.mixerTrackIndex.store(-1, std::memory_order_relaxed);
+                for (auto& r : mem->wraps) r.downstreamBeaconSlot.store(-1, std::memory_order_relaxed);
+                for (auto& u : mem->unisons) u.downstreamBeaconSlot.store(-1, std::memory_order_relaxed);
                 mem->magic = kHubAbiMagic;
             }
             m_mem = mem;
@@ -210,7 +215,7 @@ FruityLinkHub::FruityLinkHub() {
 #else
     // POSIX shared memory segment across all 4 native FL Studio .dylib plugins inside OsxFL!
     char shmName[64]{};
-    std::snprintf(shmName, sizeof(shmName), "/fwt_hub9_%d", static_cast<int>(getpid()));
+    std::snprintf(shmName, sizeof(shmName), "/fwt_hub10_%d", static_cast<int>(getpid()));
     int fd = shm_open(shmName, O_CREAT | O_RDWR, 0600);
     if (fd >= 0) {
         const size_t sz = sizeof(SharedHubMemory);
@@ -226,7 +231,12 @@ FruityLinkHub::FruityLinkHub() {
         if (view != MAP_FAILED && view != nullptr) {
             auto* mem = static_cast<SharedHubMemory*>(view);
             if (fresh || mem->magic != kHubAbiMagic) {
-                new (mem) SharedHubMemory();
+                std::memset(mem, 0, sizeof(SharedHubMemory));
+                mem->uidCounter.store(1000, std::memory_order_relaxed);
+                mem->orderCounter.store(1, std::memory_order_relaxed);
+                for (auto& w : mem->wavetables) w.mixerTrackIndex.store(-1, std::memory_order_relaxed);
+                for (auto& r : mem->wraps) r.downstreamBeaconSlot.store(-1, std::memory_order_relaxed);
+                for (auto& u : mem->unisons) u.downstreamBeaconSlot.store(-1, std::memory_order_relaxed);
                 mem->magic = kHubAbiMagic;
             }
             m_mem = mem;
@@ -235,9 +245,16 @@ FruityLinkHub::FruityLinkHub() {
 #endif
 
     if (!m_mem) {
-        static SharedHubMemory localFallback;
-        localFallback.magic = kHubAbiMagic;
-        m_mem = &localFallback;
+        auto* fallback = static_cast<SharedHubMemory*>(allocProcessHeap(sizeof(SharedHubMemory)));
+        if (fallback) {
+            fallback->uidCounter.store(1000, std::memory_order_relaxed);
+            fallback->orderCounter.store(1, std::memory_order_relaxed);
+            for (auto& w : fallback->wavetables) w.mixerTrackIndex.store(-1, std::memory_order_relaxed);
+            for (auto& r : fallback->wraps) r.downstreamBeaconSlot.store(-1, std::memory_order_relaxed);
+            for (auto& u : fallback->unisons) u.downstreamBeaconSlot.store(-1, std::memory_order_relaxed);
+            fallback->magic = kHubAbiMagic;
+            m_mem = fallback;
+        }
     }
 }
 
@@ -322,6 +339,7 @@ int FruityLinkHub::registerWavetable(
             slot.creationOrder.store(ord, std::memory_order_release);
             slot.lastTouchOrder.store(ord, std::memory_order_release);
             slot.lastAudioBlockHash.store(0, std::memory_order_release);
+            slot.lastAudioFrames.store(0, std::memory_order_release);
             std::snprintf(slot.presetName, sizeof(slot.presetName), "Basic Shapes");
 
             bool hasCustom = (preferredLabel && preferredLabel[0] != '\0' &&
@@ -350,6 +368,7 @@ void FruityLinkHub::unregisterWavetable(int slot, uint64_t uid) noexcept {
     s.repaintCtx.store(nullptr, std::memory_order_release);
     s.editorHwnd.store(0, std::memory_order_release);
     s.lastAudioBlockHash.store(0, std::memory_order_release);
+    s.lastAudioFrames.store(0, std::memory_order_release);
     s.active.store(0u, std::memory_order_release);
     s.uid.store(0u, std::memory_order_release);
     s.explicitScopeId.store(0u, std::memory_order_release);
@@ -489,7 +508,9 @@ void FruityLinkHub::updateWavetableBlob(int slot, const dsp::WavetableData& wt) 
 void FruityLinkHub::publishWavetableRenderBlock(
     int slot,
     uint64_t audioBlockHash,
-    const LiveVoiceBankSnapshot* voiceSnap) noexcept
+    const LiveVoiceBankSnapshot* voiceSnap,
+    const float (*renderedStereo)[2],
+    int numFrames) noexcept
 {
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
     auto& s = m_mem->wavetables[slot];
@@ -497,6 +518,13 @@ void FruityLinkHub::publishWavetableRenderBlock(
         seqLockWrite(s.voiceSnapSeq, s.voiceBank, *voiceSnap);
     } else {
         s.voiceBank.activeCount = 0;
+    }
+    if (renderedStereo && numFrames > 0 && audioBlockHash != 0ULL) {
+        const int copyN = std::min(numFrames, CableTracer::kMaxTraceFrames);
+        std::memcpy(s.lastAudioBuf, renderedStereo, static_cast<size_t>(copyN) * sizeof(float) * 2);
+        s.lastAudioFrames.store(copyN, std::memory_order_release);
+    } else {
+        s.lastAudioFrames.store(0, std::memory_order_release);
     }
     s.lastAudioBlockHash.store(audioBlockHash, std::memory_order_release);
 }
@@ -660,10 +688,32 @@ void FruityLinkHub::updateWrap(
     notifyDependentsOfModulatorUid(targetWtUid);
 }
 
-void FruityLinkHub::publishWrapOutputHash(int slot, uint64_t outBlockHash, int beaconSlot) noexcept {
+void FruityLinkHub::publishWrapOutputHash(
+    int slot,
+    uint64_t outBlockHash,
+    int beaconSlot,
+    const float (*outStereo)[2],
+    int numFrames,
+    int subBlockOffset) noexcept
+{
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
-    m_mem->wraps[slot].downstreamBeaconSlot.store(beaconSlot, std::memory_order_release);
-    m_mem->wraps[slot].lastOutAudioBlockHash.store(outBlockHash, std::memory_order_release);
+    auto& s = m_mem->wraps[slot];
+    s.downstreamBeaconSlot.store(beaconSlot, std::memory_order_release);
+    if (outStereo && numFrames > 0 && outBlockHash != 0ULL) {
+        const int off = std::max(0, subBlockOffset);
+        if (off < CableTracer::kMaxTraceFrames) {
+            const int copyN = std::min(numFrames, CableTracer::kMaxTraceFrames - off);
+            std::memcpy(&s.lastOutAudioBuf[off][0], outStereo, static_cast<size_t>(copyN) * sizeof(float) * 2);
+            const int totalN = off + copyN;
+            s.lastOutAudioFrames.store(totalN, std::memory_order_release);
+            if (off > 0) {
+                outBlockHash = CableTracer::ComputeAudioBlockHash(s.lastOutAudioBuf, totalN);
+            }
+        }
+    } else {
+        s.lastOutAudioFrames.store(0, std::memory_order_release);
+    }
+    s.lastOutAudioBlockHash.store(outBlockHash, std::memory_order_release);
 }
 
 int FruityLinkHub::registerUnison(uint64_t uid) noexcept {
@@ -746,17 +796,40 @@ void FruityLinkHub::updateUnison(
     }
 }
 
-void FruityLinkHub::publishUnisonOutputHash(int slot, uint64_t outBlockHash, int beaconSlot) noexcept {
+void FruityLinkHub::publishUnisonOutputHash(
+    int slot,
+    uint64_t outBlockHash,
+    int beaconSlot,
+    const float (*outStereo)[2],
+    int numFrames,
+    int subBlockOffset) noexcept
+{
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
-    m_mem->unisons[slot].downstreamBeaconSlot.store(beaconSlot, std::memory_order_release);
-    m_mem->unisons[slot].lastOutAudioBlockHash.store(outBlockHash, std::memory_order_release);
+    auto& s = m_mem->unisons[slot];
+    s.downstreamBeaconSlot.store(beaconSlot, std::memory_order_release);
+    if (outStereo && numFrames > 0 && outBlockHash != 0ULL) {
+        const int off = std::max(0, subBlockOffset);
+        if (off < CableTracer::kMaxTraceFrames) {
+            const int copyN = std::min(numFrames, CableTracer::kMaxTraceFrames - off);
+            std::memcpy(&s.lastOutAudioBuf[off][0], outStereo, static_cast<size_t>(copyN) * sizeof(float) * 2);
+            const int totalN = off + copyN;
+            s.lastOutAudioFrames.store(totalN, std::memory_order_release);
+            if (off > 0) {
+                outBlockHash = CableTracer::ComputeAudioBlockHash(s.lastOutAudioBuf, totalN);
+            }
+        }
+    } else {
+        s.lastOutAudioFrames.store(0, std::memory_order_release);
+    }
+    s.lastOutAudioBlockHash.store(outBlockHash, std::memory_order_release);
 }
 
 CableTraceMatch FruityLinkHub::traceIncomingCable(
     const float (*srcStereo)[2],
     int numFrames,
     int excludeWrapSlot,
-    int excludeUnisonSlot) const noexcept
+    int excludeUnisonSlot,
+    uint64_t preferredWavetableUid) const noexcept
 {
     CableTraceMatch res{};
     if (!srcStereo || numFrames <= 0) return res;
@@ -777,19 +850,46 @@ CableTraceMatch FruityLinkHub::traceIncomingCable(
         return res;
     }
 
-    // Active audible signal on cable: match 64-bit audio block hash against active Wavetables & upstream modules!
+    // Active audible signal on cable:
+    // Tier 1: O(1) 64-bit block hash match (steady-state full blocks)
+    // Tier 2: Bit-exact sub-block slice match (when FL Studio splits Eff_Render at PPQ ticks during live knob moves!)
     const uint64_t inHash = CableTracer::ComputeAudioBlockHash(srcStereo, numFrames);
     if (inHash == 0) return res;
 
-    for (int i = 0; i < kMaxLinkedInstances; ++i) {
+    auto tryMatchWavetableSlot = [&](int i) noexcept -> bool {
+        if (i < 0 || i >= kMaxLinkedInstances) return false;
         const auto& wt = m_mem->wavetables[i];
-        if (!wt.active.load(std::memory_order_acquire)) continue;
+        if (!wt.active.load(std::memory_order_acquire)) return false;
         if (wt.lastAudioBlockHash.load(std::memory_order_acquire) == inHash) {
             res.wavetableUid = wt.uid.load(std::memory_order_acquire);
             res.wavetableSlot = i;
+            res.subBlockOffset = 0;
             res.isDirectRawWavetable = true;
-            return res;
+            return true;
         }
+        const int storedFrames = wt.lastAudioFrames.load(std::memory_order_acquire);
+        if (storedFrames >= numFrames && storedFrames > 0) {
+            const int subOff = CableTracer::FindSubBlockOffset(wt.lastAudioBuf, storedFrames, srcStereo, numFrames);
+            if (subOff >= 0) {
+                res.wavetableUid = wt.uid.load(std::memory_order_acquire);
+                res.wavetableSlot = i;
+                res.subBlockOffset = subOff;
+                res.isDirectRawWavetable = true;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // Prefer already-linked Wavetable first so two separate Patchers playing bit-identical presets never cross-steal!
+    const int prefSlot = (preferredWavetableUid != 0) ? findWavetableSlotByUid(preferredWavetableUid) : -1;
+    if (prefSlot >= 0 && tryMatchWavetableSlot(prefSlot)) {
+        return res;
+    }
+
+    for (int i = 0; i < kMaxLinkedInstances; ++i) {
+        if (i == prefSlot) continue;
+        if (tryMatchWavetableSlot(i)) return res;
     }
 
     // Check if chained downstream after Fruity Warp Distortion (Wavetable ==> Warp Distortion ==> Unison)
@@ -797,12 +897,22 @@ CableTraceMatch FruityLinkHub::traceIncomingCable(
         if (i == excludeWrapSlot) continue;
         const auto& ws = m_mem->wraps[i];
         if (!ws.active.load(std::memory_order_acquire)) continue;
+        int matchedOff = -1;
         if (ws.lastOutAudioBlockHash.load(std::memory_order_acquire) == inHash) {
+            matchedOff = 0;
+        } else {
+            const int storedFrames = ws.lastOutAudioFrames.load(std::memory_order_acquire);
+            if (storedFrames >= numFrames && storedFrames > 0) {
+                matchedOff = CableTracer::FindSubBlockOffset(ws.lastOutAudioBuf, storedFrames, srcStereo, numFrames);
+            }
+        }
+        if (matchedOff >= 0) {
             uint64_t wtUid = ws.targetWavetableUid.load(std::memory_order_acquire);
             int wtSlot = findWavetableSlotByUid(wtUid);
             if (wtSlot >= 0) {
                 res.wavetableUid = wtUid;
                 res.wavetableSlot = wtSlot;
+                res.subBlockOffset = matchedOff;
                 res.isDirectRawWavetable = false;
                 res.hasUpstreamWarp = true;
                 seqLockRead(ws.seqLock, ws.params, res.upstreamWarp);
@@ -816,12 +926,22 @@ CableTraceMatch FruityLinkHub::traceIncomingCable(
         if (i == excludeUnisonSlot) continue;
         const auto& us = m_mem->unisons[i];
         if (!us.active.load(std::memory_order_acquire)) continue;
+        int matchedOff = -1;
         if (us.lastOutAudioBlockHash.load(std::memory_order_acquire) == inHash) {
+            matchedOff = 0;
+        } else {
+            const int storedFrames = us.lastOutAudioFrames.load(std::memory_order_acquire);
+            if (storedFrames >= numFrames && storedFrames > 0) {
+                matchedOff = CableTracer::FindSubBlockOffset(us.lastOutAudioBuf, storedFrames, srcStereo, numFrames);
+            }
+        }
+        if (matchedOff >= 0) {
             uint64_t wtUid = us.targetWavetableUid.load(std::memory_order_acquire);
             int wtSlot = findWavetableSlotByUid(wtUid);
             if (wtSlot >= 0) {
                 res.wavetableUid = wtUid;
                 res.wavetableSlot = wtSlot;
+                res.subBlockOffset = matchedOff;
                 res.isDirectRawWavetable = false;
                 return res;
             }
