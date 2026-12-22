@@ -50,20 +50,15 @@ namespace UnisonLayout {
     constexpr ui::RectI kStackDrop{254, 7, 108, 22};
     constexpr ui::RectI kModeDrop{404, 7, 108, 22};
 
-    // Middle Row: Core Unison Panel + 100% FL Orange Voice & Cent-Span Analyzer
+    // Middle Row: Core Unison Panel (pure Ogun TVectorDigiWheels — ZERO external +/- boxes!) + FL Orange Voice Analyzer
     constexpr ui::RectI kCorePanel{8, 42, 206, 156};
-    constexpr ui::RectI kVoicesBox{22, 74, 44, 24};
-    constexpr ui::RectI kVoicesInc{68, 74, 18, 12};
-    constexpr ui::RectI kVoicesDec{68, 86, 18, 12};
-
-    constexpr ui::RectI kRangeBox{118, 74, 44, 24};
-    constexpr ui::RectI kRangeInc{164, 74, 18, 12};
-    constexpr ui::RectI kRangeDec{164, 86, 18, 12};
+    constexpr ui::RectI kVoicesBox{30, 74, 62, 23};
+    constexpr ui::RectI kRangeBox {124, 74, 62, 23};
 
     constexpr float kDetuneKnobX = 64.0f;
     constexpr float kBlendKnobX  = 152.0f;
-    constexpr float kCoreKnobY   = 152.0f;
-    constexpr float kCoreKnobR   = 14.5f;
+    constexpr float kCoreKnobY   = 150.0f;
+    constexpr float kCoreKnobR   = 13.5f;
 
     constexpr ui::RectI kVoiceGraph{218, 42, 294, 156};
 
@@ -72,8 +67,8 @@ namespace UnisonLayout {
     constexpr ui::RectI kMotionPanel{262, 204, 250, 110};
 
     constexpr float kBottomKnobX[6] = {50.0f, 133.0f, 216.0f, 304.0f, 387.0f, 470.0f};
-    constexpr float kBottomKnobY    = 262.0f;
-    constexpr float kBottomKnobR    = 14.0f;
+    constexpr float kBottomKnobY    = 260.0f;
+    constexpr float kBottomKnobR    = 13.2f;
     constexpr int   kBottomParamIds[6] = {
         kUnisonParam_Width,
         kUnisonParam_PanFan,
@@ -482,9 +477,15 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
     ui::FLWidgets::DrawFLDropdown(c, UnisonLayout::kModeDrop, dsp::UnisonModeName(up.mode),
                                   m_hoveredParam == kUnisonParam_Mode, true);
 
-    // 2. Left Ogun-style UNISON )( Core Block + Right 100% FL Orange Voice & Cent-Span Analyzer
+    // 2. Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
     c.drawFLFlatPanel(UnisonLayout::kCorePanel.x, UnisonLayout::kCorePanel.y,
                       UnisonLayout::kCorePanel.w, UnisonLayout::kCorePanel.h, ui::FLTheme::kPanelMain);
+    c.drawFLFlatPanel(UnisonLayout::kStereoPanel.x, UnisonLayout::kStereoPanel.y,
+                      UnisonLayout::kStereoPanel.w, UnisonLayout::kStereoPanel.h, ui::FLTheme::kPanelMain);
+    c.drawFLFlatPanel(UnisonLayout::kMotionPanel.x, UnisonLayout::kMotionPanel.y,
+                      UnisonLayout::kMotionPanel.w, UnisonLayout::kMotionPanel.h, ui::FLTheme::kPanelMain);
+    c.applyFLVectorGradient(ui::RectI{0, 36, kEditorWidth, UnisonLayout::kFooterY - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
+
     ui::FLWidgets::DrawFLSectionTitle(c, 18.0f, 47.0f, "UNISON )(");
 
     char vStr[16]{}, rStr[16]{};
@@ -493,13 +494,8 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
 
     ui::FLWidgets::DrawFLOgunReadout(c, UnisonLayout::kVoicesBox, "VOICES", vStr,
                                      m_hoveredParam == kUnisonParam_Voices || m_draggingParam == kUnisonParam_Voices, true);
-    ui::FLWidgets::DrawFLStepButton(c, UnisonLayout::kVoicesInc, "+", false);
-    ui::FLWidgets::DrawFLStepButton(c, UnisonLayout::kVoicesDec, "-", false);
-
     ui::FLWidgets::DrawFLOgunReadout(c, UnisonLayout::kRangeBox, "RANGE (<=2)", rStr,
                                      m_hoveredParam == kUnisonParam_Range || m_draggingParam == kUnisonParam_Range, true);
-    ui::FLWidgets::DrawFLStepButton(c, UnisonLayout::kRangeInc, "+", false);
-    ui::FLWidgets::DrawFLStepButton(c, UnisonLayout::kRangeDec, "-", false);
 
     {
         char dbuf[32]{}, bbuf[32]{};
@@ -521,15 +517,7 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
 
     ui::FLWidgets::DrawFLUnisonGraph(c, UnisonLayout::kVoiceGraph, up);
 
-    // 3. Two Side-by-Side Ogun-style Pro Customization Panels:
-    //    Left: STEREO & PHASE (WIDTH | PAN FAN | RAND)
-    //    Right: DRIFT & SPREAD (DRIFT | WARP | WT POS)
-    c.drawFLFlatPanel(UnisonLayout::kStereoPanel.x, UnisonLayout::kStereoPanel.y,
-                      UnisonLayout::kStereoPanel.w, UnisonLayout::kStereoPanel.h, ui::FLTheme::kPanelMain);
     ui::FLWidgets::DrawFLSectionTitle(c, 18.0f, 209.0f, "STEREO & PHASE");
-
-    c.drawFLFlatPanel(UnisonLayout::kMotionPanel.x, UnisonLayout::kMotionPanel.y,
-                      UnisonLayout::kMotionPanel.w, UnisonLayout::kMotionPanel.h, ui::FLTheme::kPanelMain);
     ui::FLWidgets::DrawFLSectionTitle(c, 272.0f, 209.0f, "DRIFT & SPREAD");
 
     for (int i = 0; i < 6; ++i) {
@@ -584,20 +572,15 @@ void FruityUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::K
         setParamFromUI(kUnisonParam_Enabled, m_params[kUnisonParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (UnisonLayout::kVoicesInc.contains(x, y)) {
-        setParamFromUI(kUnisonParam_Voices, m_params[kUnisonParam_Voices].load() + 1);
+    // Built-in right-edge up/down arrow clicks inside Ogun TVectorDigiWheel boxes (VOICES & RANGE)
+    if (UnisonLayout::kVoicesBox.contains(x, y) && x >= UnisonLayout::kVoicesBox.right() - 13) {
+        int dir = (y < UnisonLayout::kVoicesBox.y + UnisonLayout::kVoicesBox.h / 2) ? 1 : -1;
+        setParamFromUI(kUnisonParam_Voices, m_params[kUnisonParam_Voices].load() + dir);
         return;
     }
-    if (UnisonLayout::kVoicesDec.contains(x, y)) {
-        setParamFromUI(kUnisonParam_Voices, m_params[kUnisonParam_Voices].load() - 1);
-        return;
-    }
-    if (UnisonLayout::kRangeInc.contains(x, y)) {
-        setParamFromUI(kUnisonParam_Range, m_params[kUnisonParam_Range].load() + 1);
-        return;
-    }
-    if (UnisonLayout::kRangeDec.contains(x, y)) {
-        setParamFromUI(kUnisonParam_Range, m_params[kUnisonParam_Range].load() - 1);
+    if (UnisonLayout::kRangeBox.contains(x, y) && x >= UnisonLayout::kRangeBox.right() - 13) {
+        int dir = (y < UnisonLayout::kRangeBox.y + UnisonLayout::kRangeBox.h / 2) ? 1 : -1;
+        setParamFromUI(kUnisonParam_Range, m_params[kUnisonParam_Range].load() + dir);
         return;
     }
 

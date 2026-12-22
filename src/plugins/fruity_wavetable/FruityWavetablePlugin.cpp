@@ -59,8 +59,8 @@ namespace Layout {
     constexpr ui::RectI kSlotBadge{46, 5, 48, 19};
     constexpr ui::RectI kWrapPill{104, 5, 48, 19};
     constexpr ui::RectI kUnisonPill{156, 5, 54, 19};
-    constexpr ui::RectI kTab2D{362, 4, 74, 24};
-    constexpr ui::RectI kTab3D{437, 4, 75, 24};
+    constexpr ui::RectI kTab2D{358, 4, 82, 24};
+    constexpr ui::RectI kTab3D{432, 4, 82, 24}; // Overlapping BtnGap=-8 exact VFX Envelope TargetSelect style!
 
     // FL Studio Toolbar Strip (y = 28..64, bg #2E343A — like VFX Envelope Color / Low / High / MODE bar!)
     constexpr ui::RectI kOpenBtn{8, 35, 24, 22};
@@ -82,8 +82,8 @@ namespace Layout {
     constexpr ui::RectI kPanelVfx{216, 274, 172, 80};
     constexpr ui::RectI kPanelOut{392, 274, 120, 80};
 
-    constexpr float kKnobY = 316.0f;
-    constexpr float kKnobR = 14.0f;
+    constexpr float kKnobY = 313.0f;
+    constexpr float kKnobR = 12.5f;
     constexpr float kKnobX[5] = {44.0f, 110.0f, 176.0f, 426.0f, 480.0f};
     constexpr int   kKnobParamIds[5] = {
         kWTParam_WtPos, kWTParam_Phase, kWTParam_RandPhase, kWTParam_Pan, kWTParam_Level
@@ -698,17 +698,27 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
     // Small FL-style flat module link indicator boxes (like 1..16 boxes in VFX Envelope!)
     auto drawLinkPill = [&](const ui::RectI& r, const char* txt, bool linked) {
-        c.fillRect(r.x, r.y, r.w, r.h, linked ? 0xFFF29927 : 0xFF20252A);
-        c.strokeRect1px(r.x, r.y, r.w, r.h, ui::FLTheme::kGrooveDark);
-        c.drawTextRole(r.centerX(), static_cast<float>(r.y) + 2.5f, txt, 11.0f,
-                       linked ? 0xFF1A1E22 : ui::FLTheme::kTextMuted,
-                       linked ? ui::FontRole::UIBold : ui::FontRole::UIRegular, ui::TextAlign::Center);
+        c.fillRoundedRectGradient(static_cast<float>(r.x), static_cast<float>(r.y),
+                                  static_cast<float>(r.w), static_cast<float>(r.h),
+                                  2.0f,
+                                  linked ? 0xFFF5A333 : 0xFF23272C,
+                                  linked ? 0xFFE4881A : 0xFF1F2327,
+                                  ui::FLTheme::kGrooveDark, 1.0f);
+        ui::QuickFontStyle st{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, linked ? 0.65f : 0.45f, 0.0f, 0.40f};
+        c.drawQuickText(r.centerX(), static_cast<float>(r.y) + 2.5f, txt,
+                        linked ? 0xFF1A1D21 : 0xFF7D838A, st, ui::TextAlign::Center);
     };
     drawLinkPill(Layout::kWrapPill, "Wrap", m_uiHasWrap.load());
     drawLinkPill(Layout::kUnisonPill, "Unison", m_uiHasUnison.load());
 
-    ui::FLWidgets::DrawFLTab(c, Layout::kTab2D, "2D Wave", !m_view3D, ui::FLTheme::kFLAmber);
-    ui::FLWidgets::DrawFLTab(c, Layout::kTab3D, "3D Table", m_view3D, ui::FLTheme::kFLAmber);
+    // Draw inactive tab FIRST and active tab ON TOP so the overlapping diagonal wing merges seamlessly like VFX Envelope!
+    if (m_view3D) {
+        ui::FLWidgets::DrawFLTab(c, Layout::kTab2D, "2D Wave", false, ui::FLTheme::kFLAmber);
+        ui::FLWidgets::DrawFLTab(c, Layout::kTab3D, "3D Table", true, ui::FLTheme::kFLAmber);
+    } else {
+        ui::FLWidgets::DrawFLTab(c, Layout::kTab3D, "3D Table", false, ui::FLTheme::kFLAmber);
+        ui::FLWidgets::DrawFLTab(c, Layout::kTab2D, "2D Wave", true, ui::FLTheme::kFLAmber);
+    }
 
     // 2. FL Studio Toolbar Strip (#2E343A — exact VFX Envelope Color/Low/High/MODE strip!)
     c.fillRect(0, 28, kEditorWidth, 36, ui::FLTheme::kPanelToolbar);
@@ -760,14 +770,14 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         ls.warp, ls.hasLinkedUnison ? &ls.unison : nullptr,
         m_view3D, m_dragHovering, extPreviewPtr);
 
-    // 4. Lower Ogun-style Flat Panels (WAVETABLE / VFX MODULATION / OUTPUT)
+    // 4. Lower Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
     c.drawFLFlatPanel(Layout::kPanelPhase.x, Layout::kPanelPhase.y, Layout::kPanelPhase.w, Layout::kPanelPhase.h, ui::FLTheme::kPanelMain);
-    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelPhase.x) + 8.0f, static_cast<float>(Layout::kPanelPhase.y) + 4.0f, "PHASE & TABLE");
-
     c.drawFLFlatPanel(Layout::kPanelVfx.x, Layout::kPanelVfx.y, Layout::kPanelVfx.w, Layout::kPanelVfx.h, ui::FLTheme::kPanelMain);
-    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelVfx.x) + 8.0f, static_cast<float>(Layout::kPanelVfx.y) + 4.0f, "MODULATION");
-
     c.drawFLFlatPanel(Layout::kPanelOut.x, Layout::kPanelOut.y, Layout::kPanelOut.w, Layout::kPanelOut.h, ui::FLTheme::kPanelMain);
+    c.applyFLVectorGradient(ui::RectI{0, 268, kEditorWidth, 90}, -70.0f, 8.0f, 0.46f, 0.40f);
+
+    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelPhase.x) + 8.0f, static_cast<float>(Layout::kPanelPhase.y) + 4.0f, "PHASE & TABLE");
+    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelVfx.x) + 8.0f, static_cast<float>(Layout::kPanelVfx.y) + 4.0f, "MODULATION");
     ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelOut.x) + 8.0f, static_cast<float>(Layout::kPanelOut.y) + 4.0f, "OUTPUT");
 
     for (int i = 0; i < 5; ++i) {

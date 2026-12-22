@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.7 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.8 beta`)
 
 Native **FL Studio** C++20 synthesis & multiband dynamics suite built exclusively on the **FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** — zero VST/CLAP wrappers.
 

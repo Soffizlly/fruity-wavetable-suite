@@ -59,8 +59,8 @@ namespace WrapLayout {
     constexpr ui::RectI kRmPanel{334, 210, 158, 100};
 
     constexpr float kModColX[6] = {52.0f, 122.0f, 215.0f, 285.0f, 378.0f, 448.0f};
-    constexpr float kModRowY = 264.0f;
-    constexpr float kKnobR = 14.5f;
+    constexpr float kModRowY = 262.0f;
+    constexpr float kKnobR = 13.5f;
 
     constexpr int kFooterY = 316;
     constexpr int kFooterH = 36;
@@ -458,10 +458,21 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
 
     ui::FLWidgets::DrawFLStepButton(c, WrapLayout::kResetBtn, "Reset", false);
 
-    // 2. Flat Ogun-style PHASE WRAP Panel
+    // 2. Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
     c.drawFLFlatPanel(WrapLayout::kPhasePanel.x, WrapLayout::kPhasePanel.y,
                       WrapLayout::kPhasePanel.w, WrapLayout::kPhasePanel.h, ui::FLTheme::kPanelMain);
+    const ui::RectI modPanels[3] = {WrapLayout::kFmPanel, WrapLayout::kAmPanel, WrapLayout::kRmPanel};
+    const char* modTitles[3] = {"FM MOD", "AM MOD", "RM MOD"};
+    for (int p = 0; p < 3; ++p) {
+        c.drawFLFlatPanel(modPanels[p].x, modPanels[p].y, modPanels[p].w, modPanels[p].h, ui::FLTheme::kPanelMain);
+    }
+    c.applyFLVectorGradient(ui::RectI{0, 36, kEditorWidth, WrapLayout::kFooterY - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
+
     ui::FLWidgets::DrawFLSectionTitle(c, 18.0f, 47.0f, "WAVETABLE PHASE");
+    for (int p = 0; p < 3; ++p) {
+        ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(modPanels[p].x) + 10.0f,
+                                          static_cast<float>(modPanels[p].y) + 5.0f, modTitles[p]);
+    }
 
     for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) {
         float kx = 0.0f, ky = 0.0f;
@@ -477,15 +488,6 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             norm, spec.bipolar, enabled,
             m_hoveredParam == i || m_draggingParam == i,
             spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber);
-    }
-
-    // 3. Three Flat Ogun-style Cross/Self Modulation Blocks: FM | AM | RM
-    const ui::RectI modPanels[3] = {WrapLayout::kFmPanel, WrapLayout::kAmPanel, WrapLayout::kRmPanel};
-    const char* modTitles[3] = {"FM MOD", "AM MOD", "RM MOD"};
-    for (int p = 0; p < 3; ++p) {
-        c.drawFLFlatPanel(modPanels[p].x, modPanels[p].y, modPanels[p].w, modPanels[p].h, ui::FLTheme::kPanelMain);
-        ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(modPanels[p].x) + 10.0f,
-                                          static_cast<float>(modPanels[p].y) + 5.0f, modTitles[p]);
     }
 
     for (int i = kWrapParam_FmFrom; i <= kWrapParam_RmSelf; ++i) {

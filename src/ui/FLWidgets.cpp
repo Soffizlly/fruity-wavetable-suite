@@ -14,7 +14,10 @@ constexpr float kDegToRad = kPi / 180.0f;
 } // namespace
 
 void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& title) {
-    c.drawTextRole(x, y, title, 16.5f, FLTheme::kTextSection, FontRole::FLSectionSlant, TextAlign::Left);
+    // Exact decoded Sytrus / Ogun / Slicex section header typography:
+    // Arial with FreeType horizontal condensation (Aspect = 0.56), Weight = 0.60, oblique shear (Italic = 0.42), XSpacing = 0.65!
+    QuickFontStyle st{QuickFontFace::Arial, 14.5f, 0.56f, 0.60f, 0.42f, 0.65f};
+    c.drawQuickText(x, y + 1.0f, title, 0xFF9FA4A8, st, TextAlign::Left);
 }
 
 void DrawFLFooterBar(
@@ -25,35 +28,38 @@ void DrawFLFooterBar(
     bool enabled,
     RectI* outEnableHitBox)
 {
-    c.fillRect(0, y, c.width(), height, FLTheme::kPanelFooter);
+    // Exact decoded VFX Envelope TitlePanel (#22262A, top 1px dark groove):
+    // ClassLabel = Arial Height=34..40 Weight=0.5 Italic=0.45 engraved low-contrast + TitleLabel = Arial Height=15 XSpacing=0.45
+    c.fillRect(0, y, c.width(), height, 0xFF22262A);
     c.fillRect(0, y, c.width(), 1, FLTheme::kGrooveDark);
 
-    // Official VFX Envelope bottom-left signature ("FRUITY  Wavetable" / "FRUITY  Wrap" / "FRUITY  Unison")
-    float wmFontSize = static_cast<float>(height) - 8.0f;
-    c.drawTextRole(12.0f, static_cast<float>(y) + 3.0f, prefixWatermark,
-                   wmFontSize, FLTheme::kWatermarkBig,
-                   FontRole::FLSectionSlant, TextAlign::Left);
-    float wmWidth = c.measureTextWidthRole(prefixWatermark, wmFontSize, FontRole::FLSectionSlant);
-    float modX = 18.0f + wmWidth;
-    c.drawTextRole(modX, static_cast<float>(y) + static_cast<float>(height) - 21.0f,
-                   moduleName, 14.5f, FLTheme::kWatermarkSub, FontRole::UIRegular, TextAlign::Left);
+    QuickFontStyle wmStyle{QuickFontFace::Arial, static_cast<float>(height) - 4.0f, 0.88f, 0.52f, 0.44f, 0.50f};
+    c.drawQuickText(11.0f, static_cast<float>(y) + 1.5f, prefixWatermark, 0xFF3C4146, wmStyle, TextAlign::Left);
+    float wmWidth = c.measureQuickText(prefixWatermark, wmStyle);
 
-    float modW = c.measureTextWidthRole(moduleName, 14.5f, FontRole::UIRegular);
-    c.drawTextRole(modX + modW + 8.0f, static_cast<float>(y) + static_cast<float>(height) - 18.5f,
-                   core::kVersionDisplay, 11.0f, FLTheme::kTextMuted, FontRole::FLCondensed, TextAlign::Left);
+    QuickFontStyle modStyle{QuickFontFace::Arial, 14.0f, 0.98f, 0.22f, 0.0f, 0.45f};
+    float modX = 20.0f + wmWidth;
+    c.drawQuickText(modX, static_cast<float>(y) + static_cast<float>(height) - 19.5f,
+                    moduleName, 0xFFA8AEB3, modStyle, TextAlign::Left);
 
-    // Bottom-right "Enable (o)" round FL Orange LED (100% unified orange palette!)
+    float modW = c.measureQuickText(moduleName, modStyle);
+    QuickFontStyle verStyle{QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.45f, 0.0f, 0.35f};
+    c.drawQuickText(modX + modW + 8.0f, static_cast<float>(y) + static_cast<float>(height) - 16.5f,
+                    core::kVersionDisplay, 0xFF6E7479, verStyle, TextAlign::Left);
+
+    // Bottom-right "Enable (o)" recessed round FL Orange LED (100% unified FL Orange palette!)
     float ledCx = static_cast<float>(c.width()) - 18.0f;
-    float ledCy = static_cast<float>(y) + static_cast<float>(height) * 0.5f + 1.0f;
-    c.drawTextRole(ledCx - 13.0f, ledCy - 7.5f, "Enable", 12.0f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Right);
+    float ledCy = static_cast<float>(y) + static_cast<float>(height) * 0.5f + 0.5f;
+    QuickFontStyle enStyle{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.40f};
+    c.drawQuickText(ledCx - 12.0f, ledCy - 6.5f, "Enable", 0xFFB0B6BB, enStyle, TextAlign::Right);
 
-    c.fillCircle(ledCx, ledCy, 7.2f, 0xFF191D21);
-    c.strokeCircle(ledCx, ledCy, 7.2f, 1.0f, 0xFF424A52);
+    c.fillCircle(ledCx, ledCy, 7.0f, 0xFF171A1E);
+    c.strokeCircle(ledCx, ledCy, 6.0f, 1.1f, 0xFF4B5157);
     if (enabled) {
-        c.fillCircleGradient(ledCx, ledCy, 5.0f, 0xFFFFC247, 0xFFE67E12);
-        c.fillCircle(ledCx - 1.4f, ledCy - 1.4f, 1.4f, 0xCCFFF0CC);
+        c.fillCircleGradient(ledCx, ledCy, 4.4f, 0xFFFFC247, 0xFFE67E12);
+        c.fillCircle(ledCx - 1.2f, ledCy - 1.2f, 1.2f, 0xCCFFF0CC);
     } else {
-        c.fillCircle(ledCx, ledCy, 4.8f, 0xFF2B3238);
+        c.fillCircle(ledCx, ledCy, 4.2f, 0xFF2B3035);
     }
 
     if (outEnableHitBox) {
@@ -68,14 +74,14 @@ void DrawFLTab(
     bool active,
     Color activeTextColor)
 {
-    Color fill = active ? FLTheme::kPanelToolbar : 0xFF21262B;
+    Color fill = active ? FLTheme::kPanelToolbar : 0xFF202429;
     Color border = FLTheme::kGrooveDark;
-    c.drawFLChamferTab(rect.x, rect.y, rect.w, rect.h, 7, fill, border, active);
+    c.drawFLChamferTab(rect.x, rect.y, rect.w, rect.h, 8, fill, border, active);
 
-    Color txtCol = active ? activeTextColor : FLTheme::kTextLabel;
-    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 14.0f) * 0.5f;
-    c.drawTextRole(rect.centerX(), ty, title, 12.5f, txtCol,
-                   active ? FontRole::UIBold : FontRole::UIRegular, TextAlign::Center);
+    Color txtCol = active ? activeTextColor : 0xFF9EA4AA;
+    QuickFontStyle st{QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, active ? 0.65f : 0.45f, 0.0f, 0.45f};
+    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f;
+    c.drawQuickText(rect.centerX(), ty, title, txtCol, st, TextAlign::Center);
 }
 
 void DrawFLKnob(
@@ -90,56 +96,128 @@ void DrawFLKnob(
     bool labelOnLeft,
     Color arcColor)
 {
-    float val = std::clamp(normalized01, 0.0f, 1.0f);
+    // Authentic Image-Line 3D Curved Spherical-Crescent TVectorWheel (VFX Envelope / Sytrus / Ogun):
+    // - VWR_FlatGauge flat-cut FL Orange arc (#FFA830 -> #FF7E31)
+    // - Warm neutral charcoal 3D lens-crescent machined cap (zero cyan/green tint!)
+    // - VWP_LongLine luminous radial pointer + OpenSans-CondLight 11 (Weight=0.5, XSpacing=0.5) label
+    const float val = std::clamp(normalized01, 0.0f, 1.0f);
     const float startDeg = 135.0f;
     const float sweepDeg = 270.0f;
-    const float ringR = radius + 2.6f;
 
-    // 1. Matte dark ring groove (exact VFX Envelope BASE/ENV/LFO style — NO neon glow!)
-    c.drawArc(cx, cy, ringR, 2.2f, startDeg * kDegToRad, (startDeg + sweepDeg) * kDegToRad, FLTheme::kKnobGroove, 0.0f);
+    const float outerR    = radius + 3.2f;
+    const float scale     = outerR / 21.0f;
+    const float railThick = std::max(2.3f, 2.7f * scale);
+    const float railR     = outerR - 1.9f * scale;
+    const float capR      = radius - 0.25f;
+
+    Color effArc = hovered ? 0xFFFFB948 : arcColor;
+
+    // 1. Subtle outer dark rim + lower 90-deg gear skirt + VWR_FlatGauge flat-cut arc track
+    c.fillCircle(cx, cy + 0.4f * scale, outerR + 0.3f, 0xFF212428);
+    c.fillCircle(cx, cy, outerR - 0.2f, 0xFF43474C);
+    c.drawFlatArc(cx, cy, railR, railThick, startDeg * kDegToRad, (startDeg + sweepDeg) * kDegToRad,
+                  enabled ? 0xFF23272B : 0xFF2A2E33);
 
     if (enabled) {
         if (!bipolar) {
             if (val > 0.004f) {
-                c.drawArc(cx, cy, ringR, 2.2f, startDeg * kDegToRad, (startDeg + sweepDeg * val) * kDegToRad, arcColor, 0.0f);
+                c.drawFlatArc(cx, cy, railR, railThick,
+                              startDeg * kDegToRad, (startDeg + sweepDeg * val) * kDegToRad, effArc);
             }
-            // Tiny FL reference dot at minimum or maximum
-            float dotAng = (startDeg + sweepDeg * val) * kDegToRad;
-            if (val < 0.01f) dotAng = startDeg * kDegToRad;
-            c.fillCircle(cx + (ringR + 3.2f) * std::cos(dotAng), cy + (ringR + 3.2f) * std::sin(dotAng), 1.1f,
-                         val > 0.01f ? arcColor : FLTheme::kTextMuted);
         } else {
-            // Bipolar centered at 12 o'clock (270 deg): right = +, left = -
-            float centerDeg = 270.0f;
-            float curDeg = startDeg + sweepDeg * val;
-            if (std::fabs(val - 0.5f) > 0.005f) {
-                c.drawArc(cx, cy, ringR, 2.2f, centerDeg * kDegToRad, curDeg * kDegToRad, arcColor, 0.0f);
+            const float centerDeg = 270.0f;
+            const float curDeg = startDeg + sweepDeg * val;
+            if (std::fabs(val - 0.5f) > 0.004f) {
+                c.drawFlatArc(cx, cy, railR, railThick, centerDeg * kDegToRad, curDeg * kDegToRad, effArc);
             }
-            // 12-o'clock top center tick dot (exact VFX Envelope ENV/BASE center dot!)
-            c.fillCircle(cx, cy - ringR - 3.2f, 1.3f, std::fabs(val - 0.5f) < 0.01f ? FLTheme::kTextLabel : arcColor);
+            // Subtle 12-o'clock center reference dot on bipolar wheels (exact VFX Envelope / Slicex touch)
+            c.fillCircle(cx, cy - outerR - 2.0f, 1.15f,
+                         std::fabs(val - 0.5f) < 0.01f ? 0xFFB0B5BA : effArc);
         }
     }
 
-    // 2. Flat/slightly-concave Image-Line charcoal cap
-    Color capTop = !enabled ? 0xFF2B3036 : (hovered ? 0xFF404850 : FLTheme::kKnobCapTop);
-    Color capBot = !enabled ? 0xFF252A2F : (hovered ? 0xFF2E353C : FLTheme::kKnobCapBot);
-    c.fillCircle(cx, cy, radius + 0.8f, FLTheme::kKnobEdge);
-    c.fillCircleGradient(cx, cy, radius - 0.4f, capTop, capBot);
+    // 2. Dark recessed moat + drop shadow
+    c.fillCircle(cx, cy + 0.8f * scale, capR + 1.3f * scale, 0xFF181B1E);
+    c.fillCircle(cx, cy, capR + 0.85f * scale, 0xFF23272B);
 
-    // 3. Subtle inner indicator dot/short tick near cap edge (exact VFX Envelope BASE/ENV/LFO indicator!)
-    float angRad = (startDeg + sweepDeg * val) * kDegToRad;
-    float dotR = radius - 3.4f;
-    Color indCol = !enabled ? FLTheme::kTextDisabled : (hovered ? FLTheme::kTextBright : FLTheme::kTextLabel);
-    c.fillCircle(cx + dotR * std::cos(angRad), cy + dotR * std::sin(angRad), 1.5f, indCol);
+    // 3. True 3D Curved Spherical-Crescent Cap in warm neutral slate (b - r <= 5 => 100% FL Orange palette safe!)
+    {
+        const int x0 = static_cast<int>(std::floor(cx - capR - 1.5f));
+        const int y0 = static_cast<int>(std::floor(cy - capR - 1.5f));
+        const int x1 = static_cast<int>(std::ceil(cx + capR + 1.5f));
+        const int y1 = static_cast<int>(std::ceil(cy + capR + 1.5f));
 
-    // 4. Direct matte panel typography (ZERO Serum black pill boxes!)
+        const float lensCy = cy + 1.48f * capR;
+        const float lensR  = 1.80f * capR;
+        const float hoverLift = (hovered && enabled) ? 0.09f : 0.0f;
+
+        Color bevTop  = LerpColor(0xFF666A6F, effArc, enabled ? 0.08f : 0.0f);
+        Color bevMid  = LerpColor(0xFF4F5358, effArc, enabled ? 0.10f : 0.0f);
+        Color faceTop = 0xFF393D42;
+        Color faceBot = 0xFF2C3034;
+        if (hoverLift > 0.0f) {
+            bevTop  = LerpColor(bevTop,  0xFFFFFFFF, hoverLift);
+            bevMid  = LerpColor(bevMid,  0xFFFFFFFF, hoverLift);
+            faceTop = LerpColor(faceTop, 0xFFFFFFFF, hoverLift);
+            faceBot = LerpColor(faceBot, 0xFFFFFFFF, hoverLift * 0.6f);
+        }
+        if (!enabled) {
+            bevTop  = 0xFF44484C;
+            bevMid  = 0xFF3C4044;
+            faceTop = 0xFF313438;
+            faceBot = 0xFF2A2D31;
+        }
+
+        for (int py = y0; py <= y1; ++py) {
+            float fy = static_cast<float>(py) + 0.5f;
+            float dy = fy - cy;
+            float vertT = std::clamp((fy - (cy - capR)) / std::max(1.0f, 2.0f * capR), 0.0f, 1.0f);
+            Color upperC = LerpColor(bevTop, bevMid, std::clamp(vertT * 2.4f, 0.0f, 1.0f));
+            Color lowerC = LerpColor(faceTop, faceBot, std::clamp((vertT - 0.30f) / 0.70f, 0.0f, 1.0f));
+
+            for (int px = x0; px <= x1; ++px) {
+                float fx = static_cast<float>(px) + 0.5f;
+                float dx = fx - cx;
+                float dist = std::sqrt(dx * dx + dy * dy);
+                float cov = std::clamp(0.5f - (dist - capR), 0.0f, 1.0f);
+                if (cov <= 0.0f) continue;
+
+                float dLens = std::sqrt(dx * dx + (fy - lensCy) * (fy - lensCy)) - lensR;
+                float crescentMix = std::clamp(0.5f + dLens * 0.85f, 0.0f, 1.0f);
+                Color pixCol = LerpColor(lowerC, upperC, crescentMix);
+
+                float ridge = std::max(0.0f, 1.0f - std::fabs(dLens) * 1.15f);
+                if (ridge > 0.0f) {
+                    pixCol = LerpColor(pixCol, 0xFF3E4246, ridge * 0.45f);
+                }
+                if (dy < 0.0f && dist > capR - 1.25f) {
+                    float rim = std::clamp((dist - (capR - 1.25f)) / 1.25f, 0.0f, 1.0f) * (-dy / std::max(1.0f, capR));
+                    pixCol = LerpColor(pixCol, 0xFF83878C, rim * 0.40f);
+                }
+
+                c.blendPixel(px, py, WithAlpha(pixCol, static_cast<uint8_t>(std::lround(cov * 255.0f))));
+            }
+        }
+    }
+
+    // 4. Crisp radial line pointer on cap
+    const float angRad = (startDeg + sweepDeg * val) * kDegToRad;
+    const float cosA = std::cos(angRad);
+    const float sinA = std::sin(angRad);
+    Color ptrCol = !enabled ? 0xFF53575C : (hovered ? 0xFFFFE5B8 : 0xFFF7BE6D);
+    c.drawLineAA(cx + (capR * 0.28f) * cosA, cy + (capR * 0.28f) * sinA,
+                 cx + (capR * 0.92f) * cosA, cy + (capR * 0.92f) * sinA,
+                 1.60f, ptrCol);
+
+    // 5. Exact decoded OpenSans-CondLight (Height=11, Weight=0.50, XSpacing=0.50) label!
     if (!label.empty()) {
         const std::string& disp = (hovered && !hoverValueText.empty() && enabled) ? hoverValueText : label;
-        Color lblCol = !enabled ? FLTheme::kTextDisabled : (hovered ? FLTheme::kTextBright : FLTheme::kTextLabel);
+        Color lblCol = !enabled ? 0xFF595E63 : (hovered ? 0xFFF2F4F6 : 0xFFC2C7CC);
+        QuickFontStyle lblStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.50f};
         if (labelOnLeft) {
-            c.drawTextRole(cx - ringR - 7.0f, cy - 6.5f, disp, 12.5f, lblCol, FontRole::FLCondensed, TextAlign::Right);
+            c.drawQuickText(cx - outerR - 6.0f, cy - 6.0f, disp, lblCol, lblStyle, TextAlign::Right);
         } else {
-            c.drawTextRole(cx, cy + ringR + 5.0f, disp, 12.0f, lblCol, FontRole::FLCondensed, TextAlign::Center);
+            c.drawQuickText(cx, cy + outerR + 3.0f, disp, lblCol, lblStyle, TextAlign::Center);
         }
     }
 }
@@ -178,28 +256,31 @@ void DrawFLBurgundyReadout(
     const std::string& valueStr,
     bool hovered)
 {
+    // Exact decoded VFX Envelope LowSelect / HighSelect TVectorDigiWheel:
+    // Burgundy #7E343C box + warm gold #FFEAAA Arial 13 digits + SOLID filled right-edge triangles!
     if (!leftLabel.empty()) {
-        c.drawTextRole(static_cast<float>(boxRect.x) - 6.0f, static_cast<float>(boxRect.y) + 3.0f,
-                       leftLabel, 12.0f, FLTheme::kTextLabel, FontRole::UIRegular, TextAlign::Right);
+        QuickFontStyle ls{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.40f};
+        c.drawQuickText(static_cast<float>(boxRect.x) - 5.0f, static_cast<float>(boxRect.y) + 4.0f,
+                        leftLabel, 0xFFB8BDC2, ls, TextAlign::Right);
     }
 
-    Color topC = hovered ? 0xFF84383E : FLTheme::kBurgundyTop;
-    Color botC = hovered ? 0xFF6B2C31 : FLTheme::kBurgundyBot;
+    Color topC = hovered ? 0xFF8C3B43 : 0xFF7E343C;
+    Color botC = hovered ? 0xFF732E36 : 0xFF662930;
     c.fillRoundedRectGradient(
         static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
         static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
-        2.5f, topC, botC, 0xFF1F1113, 1.0f);
+        2.0f, topC, botC, 0xFF241114, 1.0f);
 
-    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 15.5f) * 0.5f;
-    c.drawTextRole(boxRect.centerX() - 2.0f, ty, valueStr, 15.0f, FLTheme::kBurgundyText, FontRole::FLCondensed, TextAlign::Center);
+    QuickFontStyle vs{QuickFontFace::Arial, 12.5f, 0.94f, 0.28f, 0.12f, 0.20f};
+    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 14.5f) * 0.5f;
+    c.drawQuickText(static_cast<float>(boxRect.x + (boxRect.w - 9) / 2), ty, valueStr, 0xFFFFEAAA, vs, TextAlign::Center);
 
-    // Tiny subtle up/down step triangles on right edge (just like VFX Envelope C0 / B10 boxes!)
-    float ax = static_cast<float>(boxRect.right()) - 5.5f;
+    // Solid anti-aliased stacked triangles on right edge
+    float ax = static_cast<float>(boxRect.right()) - 5.2f;
     float ay = boxRect.centerY();
-    c.drawLineAA(ax - 2.0f, ay - 2.0f, ax, ay - 4.0f, 1.0f, 0x88F2D9DB);
-    c.drawLineAA(ax, ay - 4.0f, ax + 2.0f, ay - 2.0f, 1.0f, 0x88F2D9DB);
-    c.drawLineAA(ax - 2.0f, ay + 2.0f, ax, ay + 4.0f, 1.0f, 0x88F2D9DB);
-    c.drawLineAA(ax, ay + 4.0f, ax + 2.0f, ay + 2.0f, 1.0f, 0x88F2D9DB);
+    Color ac = hovered ? 0xFFFFF0C8 : 0xCCFFE0B2;
+    c.fillTriangleAA(ax - 2.2f, ay - 1.5f, ax + 2.2f, ay - 1.5f, ax, ay - 4.3f, ac);
+    c.fillTriangleAA(ax - 2.2f, ay + 1.5f, ax + 2.2f, ay + 1.5f, ax, ay + 4.3f, ac);
 }
 
 void DrawFLOgunReadout(
@@ -210,23 +291,32 @@ void DrawFLOgunReadout(
     bool hovered,
     bool labelBelow)
 {
-    Color topC = hovered ? 0xFF566270 : FLTheme::kOgunBoxTop;
-    Color botC = hovered ? 0xFF495360 : FLTheme::kOgunBoxBot;
+    // Exact decoded Ogun ORD / SEED TVectorDigiWheel (NO external +/- boxes — built-in solid up/down triangles!):
+    Color topC = hovered ? 0xFF666770 : 0xFF585961;
+    Color botC = hovered ? 0xFF585962 : 0xFF4B4C54;
     c.fillRoundedRectGradient(
         static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
         static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
-        1.5f, topC, botC, FLTheme::kGrooveDark, 1.0f);
+        2.0f, topC, botC, 0xFF232529, 1.0f);
 
-    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 16.0f) * 0.5f;
-    c.drawTextRole(boxRect.centerX(), ty, valueStr, 15.5f, FLTheme::kTextBright, FontRole::FLCondensed, TextAlign::Center);
+    QuickFontStyle vs{QuickFontFace::Arial, 13.0f, 0.94f, 0.28f, 0.12f, 0.20f};
+    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 15.0f) * 0.5f;
+    c.drawQuickText(static_cast<float>(boxRect.x + (boxRect.w - 10) / 2), ty, valueStr, 0xFFF2F2F4, vs, TextAlign::Center);
+
+    float ax = static_cast<float>(boxRect.right()) - 5.5f;
+    float ay = boxRect.centerY();
+    Color ac = hovered ? 0xFFF2F2F4 : 0xFFC4C6CC;
+    c.fillTriangleAA(ax - 2.3f, ay - 1.6f, ax + 2.3f, ay - 1.6f, ax, ay - 4.5f, ac);
+    c.fillTriangleAA(ax - 2.3f, ay + 1.6f, ax + 2.3f, ay + 1.6f, ax, ay + 4.5f, ac);
 
     if (!bottomOrLeftLabel.empty()) {
+        QuickFontStyle ls{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.45f};
         if (labelBelow) {
-            c.drawTextRole(boxRect.centerX(), static_cast<float>(boxRect.bottom()) + 3.0f,
-                           bottomOrLeftLabel, 11.5f, FLTheme::kTextLabel, FontRole::FLCondensed, TextAlign::Center);
+            c.drawQuickText(boxRect.centerX(), static_cast<float>(boxRect.bottom()) + 3.0f,
+                            bottomOrLeftLabel, 0xFFC2C7CC, ls, TextAlign::Center);
         } else {
-            c.drawTextRole(static_cast<float>(boxRect.x) - 6.0f, static_cast<float>(boxRect.y) + 3.0f,
-                           bottomOrLeftLabel, 12.0f, FLTheme::kTextLabel, FontRole::FLCondensed, TextAlign::Right);
+            c.drawQuickText(static_cast<float>(boxRect.x) - 6.0f, static_cast<float>(boxRect.y) + 4.0f,
+                            bottomOrLeftLabel, 0xFFC2C7CC, ls, TextAlign::Right);
         }
     }
 }
@@ -237,14 +327,15 @@ void DrawFLSageSlotBadge(
     const std::string& text,
     bool active)
 {
-    Color bg = active ? FLTheme::kFLAmber : 0xFF3E464E;
-    Color fg = active ? 0xFF1A1E22 : FLTheme::kTextLabel;
+    Color bg = active ? FLTheme::kFLAmber : 0xFF3E4248;
+    Color fg = active ? 0xFF1A1D21 : 0xFFB8BDC2;
     c.fillRoundedRectGradient(
         static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
         static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
         2.0f, bg, LerpColor(bg, 0xFF000000, 0.14f), FLTheme::kGrooveDark, 1.0f);
-    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 13.5f) * 0.5f;
-    c.drawTextRole(boxRect.centerX(), ty, text, 12.0f, fg, FontRole::UIBold, TextAlign::Center);
+    QuickFontStyle st{QuickFontFace::Arial, 11.0f, 0.94f, active ? 0.55f : 0.25f, 0.0f, 0.30f};
+    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 13.0f) * 0.5f;
+    c.drawQuickText(boxRect.centerX(), ty, text, fg, st, TextAlign::Center);
 }
 
 void DrawFLDropdown(
@@ -255,27 +346,33 @@ void DrawFLDropdown(
     bool showPrevNextArrows,
     bool enabled)
 {
-    Color bg = !enabled ? 0xFF23282D : (hovered ? FLTheme::kDropdownHover : FLTheme::kDropdownBg);
-    c.fillRect(rect.x, rect.y, rect.w, rect.h, bg);
-    c.strokeRect1px(rect.x, rect.y, rect.w, rect.h, FLTheme::kDropdownBorder);
+    Color topC = !enabled ? 0xFF23272B : (hovered ? 0xFF32373D : 0xFF272B30);
+    Color botC = !enabled ? 0xFF212428 : (hovered ? 0xFF2B3035 : 0xFF23272B);
+    c.fillRoundedRectGradient(
+        static_cast<float>(rect.x), static_cast<float>(rect.y),
+        static_cast<float>(rect.w), static_cast<float>(rect.h),
+        2.0f, topC, botC, 0xFF191C20, 1.0f);
 
-    Color fg = !enabled ? FLTheme::kTextDisabled : FLTheme::kTextBright;
+    Color fg = !enabled ? 0xFF5A5F65 : 0xFFE6E9ED;
+    QuickFontStyle st{QuickFontFace::SegoeUI, 11.0f, 1.0f, 0.15f, 0.0f, 0.15f};
     float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f;
 
     if (showPrevNextArrows) {
-        c.drawTextRole(static_cast<float>(rect.x) + 6.0f, ty, "<", 11.5f, FLTheme::kTextMuted, FontRole::UIBold, TextAlign::Left);
-        c.drawTextRole(rect.centerX(), ty, text, 11.5f, fg, FontRole::UIRegular, TextAlign::Center);
-        c.drawTextRole(static_cast<float>(rect.right()) - 6.0f, ty, ">", 11.5f, FLTheme::kTextMuted, FontRole::UIBold, TextAlign::Right);
+        float cy = rect.centerY();
+        float lx = static_cast<float>(rect.x) + 7.5f;
+        float rx = static_cast<float>(rect.right()) - 7.5f;
+        Color ac = hovered ? 0xFFD4D9DE : 0xFF8C9298;
+        c.fillTriangleAA(lx + 1.8f, cy - 2.8f, lx + 1.8f, cy + 2.8f, lx - 2.0f, cy, ac);
+        c.fillTriangleAA(rx - 1.8f, cy - 2.8f, rx - 1.8f, cy + 2.8f, rx + 2.0f, cy, ac);
+        c.drawQuickText(rect.centerX(), ty, text, fg, st, TextAlign::Center);
     } else {
-        c.pushClip(RectI{rect.x + 4, rect.y, rect.w - 20, rect.h});
-        c.drawTextRole(static_cast<float>(rect.x) + 7.0f, ty, text, 11.5f, fg, FontRole::UIRegular, TextAlign::Left);
+        c.pushClip(RectI{rect.x + 5, rect.y, rect.w - 20, rect.h});
+        c.drawQuickText(static_cast<float>(rect.x) + 7.0f, ty, text, fg, st, TextAlign::Left);
         c.resetClip();
 
-        // Small crisp right-side FL dropdown triangle
-        float tx = static_cast<float>(rect.right()) - 9.0f;
+        float tx = static_cast<float>(rect.right()) - 8.5f;
         float cy = rect.centerY();
-        c.drawLineAA(tx - 3.0f, cy - 1.5f, tx, cy + 1.8f, 1.3f, FLTheme::kTextLabel);
-        c.drawLineAA(tx, cy + 1.8f, tx + 3.0f, cy - 1.5f, 1.3f, FLTheme::kTextLabel);
+        c.fillTriangleAA(tx - 2.7f, cy - 1.4f, tx + 2.7f, cy - 1.4f, tx, cy + 2.3f, 0xFFB4BAC0);
     }
 }
 
@@ -285,11 +382,28 @@ void DrawFLStepButton(
     const std::string& symbol,
     bool hovered)
 {
-    Color bg = hovered ? 0xFF3E464F : 0xFF2B3137;
-    c.fillRect(rect.x, rect.y, rect.w, rect.h, bg);
-    c.strokeRect1px(rect.x, rect.y, rect.w, rect.h, FLTheme::kGrooveDark);
-    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f;
-    c.drawTextRole(rect.centerX(), ty, symbol, 12.0f, FLTheme::kTextLabel, FontRole::UIBold, TextAlign::Center);
+    Color topC = hovered ? 0xFF42474E : 0xFF31353B;
+    Color botC = hovered ? 0xFF373C42 : 0xFF282C31;
+    c.fillRoundedRectGradient(
+        static_cast<float>(rect.x), static_cast<float>(rect.y),
+        static_cast<float>(rect.w), static_cast<float>(rect.h),
+        2.0f, topC, botC, 0xFF191C20, 1.0f);
+
+    Color fg = hovered ? 0xFFEAECEF : 0xFFB8BEC4;
+    float cx = rect.centerX();
+    float cy = rect.centerY();
+    if (symbol == "<") {
+        c.fillTriangleAA(cx + 1.8f, cy - 3.0f, cx + 1.8f, cy + 3.0f, cx - 2.2f, cy, fg);
+    } else if (symbol == ">") {
+        c.fillTriangleAA(cx - 1.8f, cy - 3.0f, cx - 1.8f, cy + 3.0f, cx + 2.2f, cy, fg);
+    } else if (symbol == "..." && VectorCanvas::hasQuickFontFace(QuickFontFace::ILGlyphs)) {
+        QuickFontStyle gs{QuickFontFace::ILGlyphs, 13.5f, 1.0f, 0.0f, 0.0f, 0.0f};
+        c.drawQuickText(cx, cy - 9.8f, "\xEF\x82\xB6", fg, gs, TextAlign::Center);
+    } else {
+        QuickFontStyle st{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.55f, 0.0f, 0.45f};
+        float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.0f) * 0.5f;
+        c.drawQuickText(cx, ty, symbol, fg, st, TextAlign::Center);
+    }
 }
 
 void DrawFLWavetableGraph(

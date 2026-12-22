@@ -449,11 +449,13 @@ void VectorCanvas::strokeRect1px(int x, int y, int w, int h, Color color) noexce
 
 void VectorCanvas::drawFLFlatPanel(int x, int y, int w, int h, Color bgColor, bool innerTopBevel) noexcept {
     if (w <= 2 || h <= 2) return;
-    fillRect(x, y, w, h, bgColor);
-    strokeRect1px(x, y, w, h, FLTheme::kGrooveDark);
-    if (innerTopBevel && h > 3) {
-        fillRect(x + 1, y + 1, w - 2, 1, FLTheme::kBevelLight);
-    }
+    // Authentic Sytrus / Ogun / VFX VB_PlainRounded (radius = 4px) recessed module island
+    Color topC = LerpColor(bgColor, 0xFF1A1D21, 0.20f);
+    Color botC = LerpColor(bgColor, 0xFF16191D, 0.28f);
+    fillRoundedRectGradient(static_cast<float>(x), static_cast<float>(y),
+                            static_cast<float>(w), static_cast<float>(h),
+                            4.0f, topC, botC, 0xFF1D2125, 1.0f);
+    (void)innerTopBevel;
 }
 
 void VectorCanvas::drawFLChamferTab(int x, int y, int w, int h, int chamferPx, Color fillColor, Color borderColor, bool openBottom) noexcept {
