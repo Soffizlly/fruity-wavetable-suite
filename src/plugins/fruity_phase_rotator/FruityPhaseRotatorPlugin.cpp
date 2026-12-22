@@ -1858,7 +1858,12 @@ ui::CursorKind FruityPhaseRotatorPlugin::onQueryCursor(int x, int y) const noexc
 } // namespace fwt::plugins
 
 #ifndef FWT_STATIC_TEST_BUILD
-extern "C" TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#ifdef __APPLE__
+extern "C" __attribute__((visibility("default"))) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#else
+extern "C" __declspec(dllexport) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#endif
+    if (!Host) return nullptr;
     return new fwt::plugins::FruityPhaseRotatorPlugin(Tag, Host);
 }
 #endif
