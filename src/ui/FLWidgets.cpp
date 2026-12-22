@@ -1558,13 +1558,12 @@ void DrawFLPhatPanoramicMonitorStaticBg(
     RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
     c.pushClip(inner);
 
-    const int zeroY = inner.y + inner.h / 2;
-    c.fillRect(inner.x, zeroY + 1, inner.w, inner.bottom() - (zeroY + 1), MaximusTheme::kMonitorNegBg);
-
     auto dbToMonY = [&](float db) noexcept -> float {
         float u = MaximusDbToNorm(db);
         return static_cast<float>(inner.bottom() - 1) - u * static_cast<float>(inner.h - 1);
     };
+    const int zeroY = static_cast<int>(std::lround(dbToMonY(0.0f)));
+    c.fillRect(inner.x, zeroY + 1, inner.w, inner.bottom() - (zeroY + 1), MaximusTheme::kMonitorNegBg);
 
     static constexpr int kMonTicks[8] = {9, 6, 3, -3, -6, -9, -12, -18};
     for (int tDb : kMonTicks) {
@@ -1608,7 +1607,8 @@ void DrawFLPhatPanoramicMonitor(
     }
 
     RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
-    const int usableW = std::clamp(inner.w - 24, 32, 2048);
+    constexpr int kMaxStackPlotPts = 1024;
+    const int usableW = std::clamp(inner.w - 24, 32, kMaxStackPlotPts - 1);
     // Clip strictly to the trace area [inner.x, inner.x + usableW) so the pre-baked 24px right dB gutter stays untouched!
     c.pushClip(RectI{inner.x, inner.y, usableW, inner.h});
 
@@ -1618,97 +1618,59 @@ void DrawFLPhatPanoramicMonitor(
     };
 
     if (monitorFrames && monitorCount > 1) {
-        constexpr int kMaxStackPlotPts = 1024;
-        const int rawSpan = std::min(monitorCount, usableW);
-        const int stride  = (rawSpan > 360) ? 3 : ((rawSpan > 180) ? 2 : 1);
-        const int startIdx = monitorCount - rawSpan;
-        const int plotX0 = inner.x + usableW - rawSpan;
+        // Rigid 1:1 pixel-locked scrolling (stride = 1): past peaks & valleys NEVER shimmer when scrolling left!
+        const int plotCount = std::min(monitorCount, usableW);
+        const int startIdx  = monitorCount - plotCount;
+        const int plotX0    = inner.x + usableW - plotCount;
 
         std::array<PointF, kMaxStackPlotPts> inPts{};
         std::array<PointF, kMaxStackPlotPts> outPts{};
-        std::array<int, kMaxStackPlotPts> srcIndices{};
 
-        constexpr float kAudioVisOffsetDb = 11.0f;
-        int plotCount = 0;
-        for (int off = 0; off < rawSpan && plotCount < kMaxStackPlotPts - 1; off += stride) {
-            srcIndices[plotCount++] = off;
-        }
-        if (plotCount == 0 || srcIndices[plotCount - 1] != rawSpan - 1) {
-            srcIndices[plotCount++] = rawSpan - 1;
-        }
-
-        for (int i = 0; i < plotCount; ++i) {
-            const int off = srcIndices[i];
-            float px = static_cast<float>(plotX0 + off);
-            float inVis  = std::clamp(monitorFrames[startIdx + off].inDb  + kAudioVisOffsetDb, -72.0f, 11.6f);
-            float outVis = std::clamp(monitorFrames[startIdx + off].outDb + kAudioVisOffsetDb, -72.0f, 11.6f);
-            inPts[i]  = PointF{px, dbToMonY(inVis)};
-            outPts[i] = PointF{px, dbToMonY(outVis)};
+        // True 0 dBFS scale (ZERO fake +11 dB offset — matches Maximus & right-edge dB ruler 1:1!)
+        for (int off = 0; off < plotCount; ++off) {
+            const float px = static_cast<float>(plotX0 + off);
+            const auto& mf = monitorFrames[startIdx + off];
+            const float inVis  = std::clamp(mf.inDb,  -78.0f, 11.6f);
+            const float outVis = std::clamp(mf.outDb, -78.0f, 11.6f);
+            inPts[off]  = PointF{px, dbToMonY(inVis)};
+            outPts[off] = PointF{px, dbToMonY(outVis)};
         }
 
-        // 1. Fruity Limiter signature layered Output Olive Body (#78AE56) + Mint Floor + Dark Gain-Reduction Wedges!
+        // 1. Clean Maximus Output Envelope Body (ZERO ghost vertical black comb-bars!)
         if (visFlags.outputPeaks) {
             c.fillWaveformToZero(outPts.data(), plotCount, static_cast<float>(inner.bottom() - 1),
-                                 0x6278AE56, 0x26527A3E);
-            c.fillRect(plotX0, inner.bottom() - 8, rawSpan, 7, 0x1CCCE8C8);
-
-            for (int off = 0; off < rawSpan; off += 2) {
-                float inVis  = std::clamp(monitorFrames[startIdx + off].inDb  + kAudioVisOffsetDb, -72.0f, 11.6f);
-                float outVis = std::clamp(monitorFrames[startIdx + off].outDb + kAudioVisOffsetDb, -72.0f, 11.6f);
-                int yIn  = static_cast<int>(std::lround(dbToMonY(inVis)));
-                int yOut = static_cast<int>(std::lround(dbToMonY(outVis)));
-                if (yIn < yOut - 1) {
-                    int wBar = std::min(2, rawSpan - off);
-                    c.fillRect(plotX0 + off, yIn, wBar, yOut - yIn, 0x8820282A);
-                }
-            }
-
-            if (visFlags.inputPeaks) {
-                c.drawPolylineAA(inPts.data(), plotCount, 1.15f, 0xCCDFE9EC);
-            } else {
-                for (int i = 0; i < plotCount - 1; ++i) {
-                    if (inPts[i].y < outPts[i].y - 0.8f || inPts[i + 1].y < outPts[i + 1].y - 0.8f) {
-                        c.drawLineAA(inPts[i].x, std::min(inPts[i].y, outPts[i].y),
-                                     inPts[i + 1].x, std::min(inPts[i + 1].y, outPts[i + 1].y),
-                                     1.15f, 0xCCE2ECEE);
-                    }
-                }
-            }
-            c.drawPolylineAA(outPts.data(), plotCount, 1.25f, 0xCC8EE05E);
-        } else if (visFlags.inputPeaks) {
-            c.drawPolylineAA(inPts.data(), plotCount, 1.20f, 0xCCB978FF);
+                                 0x5478AE56, 0x20486E38);
+            c.drawPolylineAA(outPts.data(), plotCount, 1.30f, 0xDC8EE05E);
         }
 
-        // 2. Maximus 3-Band Envelopes (LOW coral #EC6458, MID amber #F5A342, HIGH olive-yellow #ECEF56)
+        // Optional pre-compression Input Peak Envelope (strictly obeys the purple Input toolbar toggle!)
+        if (visFlags.inputPeaks) {
+            c.drawPolylineAA(inPts.data(), plotCount, 1.25f, 0xD8C282FF);
+        }
+
+        // 2. Maximus 3-Band Envelopes at true 0 dBFS scale (LOW coral #EC6458, MID amber #F5A342, HIGH olive-yellow #ECEF56)
         if (visFlags.analysisEnv) {
             std::array<PointF, kMaxStackPlotPts> bandPts{};
             for (int b = 0; b < 3; ++b) {
                 if (params.bands[b].state == dsp::PhatBandState::Mute) continue;
-                for (int i = 0; i < plotCount; ++i) {
-                    const int off = srcIndices[i];
-                    float px = static_cast<float>(plotX0 + off);
-                    float visDb = std::clamp(monitorFrames[startIdx + off].bandOutDb[b] + kAudioVisOffsetDb + 1.5f, -72.0f, 11.5f);
-                    bandPts[i] = PointF{px, dbToMonY(visDb)};
+                for (int off = 0; off < plotCount; ++off) {
+                    const float px = static_cast<float>(plotX0 + off);
+                    const float visDb = std::clamp(monitorFrames[startIdx + off].bandOutDb[b], -78.0f, 11.5f);
+                    bandPts[off] = PointF{px, dbToMonY(visDb)};
                 }
-                c.drawPolylineAA(bandPts.data(), plotCount, 1.20f, WithAlpha(MaximusBandTraceColor(b), 0xD4));
+                c.drawPolylineAA(bandPts.data(), plotCount, 1.18f, WithAlpha(MaximusBandTraceColor(b), 0xD4));
             }
         }
 
-        // 3. Bidirectional Net Dynamic Gain Envelope (#88EC3C bright Maximus lime riding on the #86CCFF 0 dB center line!)
+        // 3. True Bidirectional Net Dynamic Gain Curve (#88EC3C resting exactly on 0 dB in silence!)
         if (visFlags.gainEnv || visFlags.allBandsEnv) {
             std::array<PointF, kMaxStackPlotPts> gainPts{};
-            float avgStaticGain = ((params.bands[0].inGainDb + params.bands[0].outGainDb) +
-                                   (params.bands[1].inGainDb + params.bands[1].outGainDb) +
-                                   (params.bands[2].inGainDb + params.bands[2].outGainDb)) / 3.0f;
-            float staticRef = avgStaticGain * std::clamp(params.amount, 0.0f, 1.0f);
-            for (int i = 0; i < plotCount; ++i) {
-                const int off = srcIndices[i];
-                float px = static_cast<float>(plotX0 + off);
-                float pureDynDb = monitorFrames[startIdx + off].netDynDb + staticRef * 0.65f;
-                float scaledGainDb = std::clamp(pureDynDb * 0.45f, -18.0f, 10.5f);
-                gainPts[i] = PointF{px, dbToMonY(scaledGainDb)};
+            for (int off = 0; off < plotCount; ++off) {
+                const float px = static_cast<float>(plotX0 + off);
+                const float gainDb = std::clamp(monitorFrames[startIdx + off].netDynDb, -21.0f, 11.5f);
+                gainPts[off] = PointF{px, dbToMonY(gainDb)};
             }
-            c.drawPolylineAA(gainPts.data(), plotCount, 1.80f, MaximusTheme::kBandMasterTrace);
+            c.drawPolylineAA(gainPts.data(), plotCount, 1.75f, MaximusTheme::kBandMasterTrace);
         }
     }
 

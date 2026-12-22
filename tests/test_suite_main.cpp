@@ -972,6 +972,120 @@ void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
         double errDb = std::fabs(10.0 * std::log10(outEnergy / std::max(1e-12, inEnergy)));
         CHECK(errDb < 0.005, "Phase-compensated LR4 crossover + 50% parallel Mix must reconstruct within 0.005 dB");
     }
+
+    // 4. Verify 1:1 Maximus Real-Time Monitor & Meter Behavior (continuous scrolling, 0 dB unity rest, true gain polarity, smooth bass)
+    {
+        using HistArr = std::array<fwt::dsp::PhatMonitorFrame, fwt::dsp::PhatDynamicsEngine::kMonitorRingSize>;
+        fwt::dsp::PhatDynamicsEngine monEng;
+        monEng.setSampleRate(48000.0);
+        const auto ottP = fwt::dsp::PhatEngineParams::MakeOttPreset();
+
+        std::vector<StereoFrame> buf(256);
+        std::memset(buf.data(), 0, buf.size() * sizeof(StereoFrame));
+        HistArr hist{};
+        int hCount = 0;
+
+        // (a) Continuous scrolling in silence + Freeze pauses scrolling + 0.0 dB rest + unstuck meters
+        const uint32_t gen0 = monEng.visualActivityGeneration();
+        for (int b = 0; b < 10; ++b) {
+            monEng.processBlock(reinterpret_cast<const float (*)[2]>(buf.data()), nullptr,
+                                reinterpret_cast<float (*)[2]>(buf.data()), 256, ottP, 4, false);
+        }
+        const uint32_t genAfterSilent = monEng.visualActivityGeneration();
+        CHECK(genAfterSilent > gen0, "Maximus monitor must keep scrolling continuously during silence!");
+
+        monEng.copyMonitorHistory(hist, hCount);
+        CHECK(hCount == fwt::dsp::PhatDynamicsEngine::kMonitorRingSize, "Monitor ring must start pre-filled with 0 dB rest frames!");
+        CHECK(hist[hCount - 1].inDb <= -79.5f && hist[hCount - 1].outDb <= -79.5f &&
+              std::fabs(hist[hCount - 1].netDynDb) < 0.05f,
+              "Silent monitor rest frame must sit at exact -80 dB audio and 0.0 dB unity gain!");
+
+        const auto restMeters = monEng.readMeters();
+        for (int bd = 0; bd < 3; ++bd) {
+            CHECK(restMeters.bandDetDb[bd] <= -79.0f && std::fabs(restMeters.bandNetDynDb[bd]) < 0.05f,
+                  "Center OTT matrix meters must relax completely in silence (zero stuck needles/bars)!");
+        }
+
+        // Freeze check: writing with freezeMonitor=true must NOT advance visual generation or ring
+        const uint32_t genBeforeFreeze = monEng.visualActivityGeneration();
+        for (int b = 0; b < 4; ++b) {
+            monEng.processBlock(reinterpret_cast<const float (*)[2]>(buf.data()), nullptr,
+                                reinterpret_cast<float (*)[2]>(buf.data()), 256, ottP, 4, true);
+        }
+        CHECK(monEng.visualActivityGeneration() == genBeforeFreeze, "Freeze button must cleanly pause monitor scrolling!");
+
+        // (b) True Gain Polarity: loud downward compression (< 0 dB) vs quiet upward expansion (> 0 dB) vs post-note silence (0 dB)
+        int sampleClock = 0;
+        auto feedBroadband = [&](int totalSmp, float amp) {
+            for (int off = 0; off < totalSmp; off += 256) {
+                int blk = std::min(256, totalSmp - off);
+                for (int n = 0; n < blk; ++n) {
+                    double t = static_cast<double>(sampleClock++) / 48000.0;
+                    float s = amp * static_cast<float>(0.42 * std::sin(6.2831853 * 90.0 * t) +
+                                                       0.36 * std::sin(6.2831853 * 650.0 * t) +
+                                                       0.30 * std::sin(6.2831853 * 4200.0 * t));
+                    buf[n] = {s, s};
+                }
+                monEng.processBlock(reinterpret_cast<const float (*)[2]>(buf.data()), nullptr,
+                                    reinterpret_cast<float (*)[2]>(buf.data()), blk, ottP, 4, false);
+            }
+        };
+
+        feedBroadband(12000, 0.85f);
+        monEng.copyMonitorHistory(hist, hCount);
+        const float loudGainDb = hist[hCount - 1].netDynDb;
+        std::cout << "  -> Maximus Monitor Gain Polarity: loud=" << loudGainDb << " dB";
+        CHECK(loudGainDb < -1.5f, "Loud downward compression MUST dip netDynDb below 0 dB!");
+
+        feedBroadband(16000, 0.005f);
+        monEng.copyMonitorHistory(hist, hCount);
+        const float quietGainDb = hist[hCount - 1].netDynDb;
+        std::cout << ", quiet=" << quietGainDb << " dB";
+        CHECK(quietGainDb > 3.0f, "Quiet upward OTT boost MUST rise netDynDb above 0 dB!");
+
+        std::vector<StereoFrame> zeroIn(256);
+        std::memset(zeroIn.data(), 0, zeroIn.size() * sizeof(StereoFrame));
+        for (int off = 0; off < 24000; off += 256) {
+            int blk = std::min(256, 24000 - off);
+            monEng.processBlock(reinterpret_cast<const float (*)[2]>(zeroIn.data()), nullptr,
+                                reinterpret_cast<float (*)[2]>(buf.data()), blk, ottP, 4, false);
+        }
+        monEng.copyMonitorHistory(hist, hCount);
+        const float postSilentGainDb = hist[hCount - 1].netDynDb;
+        const auto postMeters = monEng.readMeters();
+        std::cout << ", postSilence=" << postSilentGainDb << " dB" << std::endl;
+        CHECK(std::fabs(postSilentGainDb) < 0.15f, "Net dynamic gain curve must return cleanly to 0.0 dB after note release!");
+        for (int bd = 0; bd < 3; ++bd) {
+            CHECK(postMeters.bandDetDb[bd] < -75.0f && std::fabs(postMeters.bandNetDynDb[bd]) < 0.15f,
+                  "Post-note silence must release all 3 OTT matrix meters back to rest!");
+        }
+
+        // (c) Smooth ballistic bass envelope + True 0 dBFS scale (zero fake +11 dB offset, zero sawtooth zero-crossing teeth!)
+        fwt::dsp::PhatDynamicsEngine bassEng;
+        bassEng.setSampleRate(48000.0);
+        int bassClk = 0;
+        for (int off = 0; off < 12000; off += 256) {
+            int blk = std::min(256, 12000 - off);
+            for (int n = 0; n < blk; ++n) {
+                double t = static_cast<double>(bassClk++) / 48000.0;
+                float s = 0.50f * static_cast<float>(std::sin(6.2831853 * 65.0 * t)); // -6.02 dBFS pure bass
+                buf[n] = {s, s};
+            }
+            bassEng.processBlock(reinterpret_cast<const float (*)[2]>(buf.data()), nullptr,
+                                 reinterpret_cast<float (*)[2]>(buf.data()), blk, ottP, 4, false);
+        }
+        bassEng.copyMonitorHistory(hist, hCount);
+        float maxBassRipple = 0.0f;
+        bool inRangeOk = true;
+        for (int i = hCount - 20; i < hCount; ++i) {
+            if (hist[i].inDb < -7.5f || hist[i].inDb > -4.8f) inRangeOk = false;
+            maxBassRipple = std::max(maxBassRipple, std::fabs(hist[i].outDb - hist[i - 1].outDb));
+        }
+        std::cout << "  -> Smooth 65Hz Bass (-6.02 dBFS) Monitor: latestInDb=" << hist[hCount - 1].inDb
+                  << " dB, maxColRipple=" << maxBassRipple << " dB" << std::endl;
+        CHECK(inRangeOk, "65Hz bass at 0.50 amp MUST read true -6 dBFS on monitor (zero +11 dB fake offset)!");
+        CHECK(maxBassRipple < 2.2f, "65Hz bass ballistic envelope must stay smooth (< 2.2 dB col-to-col ripple)!");
+    }
 }
 
 void renderAndVerifyHighDpiVectorScreenshots() {
@@ -1045,7 +1159,7 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     wt1.onRender(cWt2d);
     cWt2d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
     CHECK(cWt2d.physWidth() == 780 && cWt2d.physHeight() == 540, "1.5x High-DPI WT 2D must rasterize at exact 780x540 (footer removed!)");
-    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.13 WT 2D High-DPI");
+    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.14 WT 2D High-DPI");
 
     wt1.setView3D(true);
     fwt::ui::VectorCanvas cWt3d;
@@ -1053,28 +1167,28 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     wt1.onRender(cWt3d);
     cWt3d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
     CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 540, "1.5x High-DPI WT 3D must rasterize at exact 780x540");
-    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.13 WT 3D High-DPI");
+    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.14 WT 3D High-DPI");
 
     fwt::ui::VectorCanvas cWarp;
     cWarp.resizeLogical(warp.preferredWidth(), warp.preferredHeight(), 1.5f);
     warp.onRender(cWarp);
     cWarp.drawResizeCornerGrip(false, warp.resizeGripAccentColor());
     CHECK(cWarp.physWidth() == 1020 && cWarp.physHeight() == 522, "1.5x High-DPI Warp Distortion must rasterize at exact 1020x522");
-    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.13 Warp Distortion High-DPI");
+    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.14 Warp Distortion High-DPI");
 
     fwt::ui::VectorCanvas cUni;
     cUni.resizeLogical(unison.preferredWidth(), unison.preferredHeight(), 1.5f);
     unison.onRender(cUni);
     cUni.drawResizeCornerGrip(false, unison.resizeGripAccentColor());
     CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison must rasterize at exact 780x483");
-    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.13 Unison High-DPI");
+    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.14 Unison High-DPI");
 
     fwt::ui::VectorCanvas cMbd;
     cMbd.resizeLogical(mbd.preferredWidth(), mbd.preferredHeight(), 1.5f);
     mbd.onRender(cMbd);
     cMbd.drawResizeCornerGrip(false, mbd.resizeGripAccentColor());
     CHECK(cMbd.physWidth() == 1110 && cMbd.physHeight() == 600, "1.5x High-DPI Multiband Dynamics must rasterize at exact 1110x600");
-    CHECK(cMbd.saveToBmp((outDir / "v0110_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.13 Multiband Dynamics High-DPI");
+    CHECK(cMbd.saveToBmp((outDir / "v0110_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.14 Multiband Dynamics High-DPI");
 
     // Quantitative High-DPI Render Frame-Time Benchmark (19 frames each at 1.5x High-DPI with backdrop cache warm; median avoids OS AV/scheduler spikes)
     auto benchFrames = [](const char* name, fwt::ui::IEditorView& view, fwt::ui::VectorCanvas& canvas) {
@@ -1379,7 +1493,7 @@ int main() {
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.13 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.14 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

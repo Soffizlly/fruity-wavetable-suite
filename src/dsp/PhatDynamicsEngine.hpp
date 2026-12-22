@@ -306,6 +306,7 @@ private:
 
     struct BandRuntimeState {
         float envAmp = 1e-6f;        // 1:1 Ableton/Xfer OTT RMS-amplitude envelope (ln(1000)=60dB attack, ln(100)=40dB release!)
+        float visDetAmp = 1e-6f;     // True un-clamped visual detector envelope (decays smoothly to -120 dBFS in silence like Maximus!)
         float smoothedGainDb = 0.0f; // Ultra-short anti-zipper log-dB VCA smoother
         bool fromDeepFloor = true;   // Latches below -53 dBFS so deep noise-floor -> loud note onset wakes smoothly to 0 dB unity
         int bandSilentSamples = 0;   // Per-band <-88 dBFS silence counter (prevents a silent High band arming +51.6 dB during solo Sub!)
@@ -336,6 +337,8 @@ private:
     float m_monPeakInSq = 0.0f;
     float m_monPeakOutSq = 0.0f;
     float m_monPeakBandSq[3]{0.0f, 0.0f, 0.0f};
+    float m_monSmoothNetGainDb = 0.0f;
+    float m_monSmoothBandGainDb[3]{0.0f, 0.0f, 0.0f};
 };
 
 } // namespace fwt::dsp

@@ -75,6 +75,7 @@ void PhatDynamicsEngine::reset() noexcept {
     m_scCrossover.reset();
     for (auto& bs : m_bandState) {
         bs.envAmp = kAmpFloor;
+        bs.visDetAmp = kAmpFloor;
         bs.smoothedGainDb = 0.0f;
         bs.fromDeepFloor = true;
         bs.bandSilentSamples = 0;
@@ -84,12 +85,31 @@ void PhatDynamicsEngine::reset() noexcept {
     m_wakeFade = 0.0f;
     m_enableFade = 1.0f;
     m_silentSamples = 0;
+
+    PhatMonitorFrame restFrame{};
+    restFrame.inDb = -80.0f;
+    restFrame.outDb = -80.0f;
+    for (int b = 0; b < 3; ++b) {
+        restFrame.bandOutDb[b] = -80.0f;
+        restFrame.bandDynDb[b] = 0.0f;
+        m_monPeakBandSq[b] = 0.0f;
+        m_monSmoothBandGainDb[b] = 0.0f;
+        m_meterDetDb[b].store(-80.0f, std::memory_order_relaxed);
+        m_meterNetDynDb[b].store(0.0f, std::memory_order_relaxed);
+        m_meterBelowDb[b].store(0.0f, std::memory_order_relaxed);
+        m_meterAboveDb[b].store(0.0f, std::memory_order_relaxed);
+        m_meterBandOutDb[b].store(-80.0f, std::memory_order_relaxed);
+    }
+    restFrame.netDynDb = 0.0f;
+    m_monRing.fill(restFrame);
     m_monWriteIdx.store(0, std::memory_order_relaxed);
-    m_monFilled.store(0, std::memory_order_relaxed);
+    m_monFilled.store(kMonitorRingSize, std::memory_order_relaxed);
     m_monSampleCounter = 0;
     m_monPeakInSq = 0.0f;
     m_monPeakOutSq = 0.0f;
-    for (int b = 0; b < 3; ++b) m_monPeakBandSq[b] = 0.0f;
+    m_monSmoothNetGainDb = 0.0f;
+    m_meterMasterInDb.store(-80.0f, std::memory_order_relaxed);
+    m_meterMasterOutDb.store(-80.0f, std::memory_order_relaxed);
     m_visGen.fetch_add(1u, std::memory_order_relaxed);
 }
 
@@ -117,14 +137,79 @@ void PhatDynamicsEngine::processBlock(
 
     configureAndGetLatency(params);
 
+    const float fs = static_cast<float>(m_sampleRate);
+    const int samplesPerMonCol = std::max(32, static_cast<int>(m_sampleRate / 240.0) * std::clamp(monitorSpeedStep, 1, 16) / 4);
+    // 28 ms power-domain visual peak release (~1.5 dB ripple on 65 Hz bass instead of 14 dB zero-crossing resets, instant 0-sample attack!)
+    const float alphaMonPeak = std::exp(-1.0f / std::max(1.0f, 0.028f * fs));
+    // 32 ms per-band output visual envelope release
+    const float alphaMonBand = std::exp(-1.0f / std::max(1.0f, 0.032f * fs));
+    // 8 ms smooth visual gain trace filter (eliminates sub-cycle ripple while preserving crisp attack/release curves)
+    const float alphaMonGain = std::exp(-1.0f / std::max(1.0f, 0.008f * fs));
+
+    bool pushedMonCol = false;
+    auto advanceMonitorSample = [&](float inSq, float outSq, const float bandSq[3], const float bandGainDb[3], float netGainDb) noexcept {
+        m_monPeakInSq  = std::max(inSq,  alphaMonPeak * m_monPeakInSq);
+        m_monPeakOutSq = std::max(outSq, alphaMonPeak * m_monPeakOutSq);
+        m_monSmoothNetGainDb = alphaMonGain * m_monSmoothNetGainDb + (1.0f - alphaMonGain) * netGainDb;
+        for (int b = 0; b < 3; ++b) {
+            m_monPeakBandSq[b] = std::max(bandSq[b], alphaMonBand * m_monPeakBandSq[b]);
+            m_monSmoothBandGainDb[b] = alphaMonGain * m_monSmoothBandGainDb[b] + (1.0f - alphaMonGain) * bandGainDb[b];
+        }
+
+        if (!freezeMonitor && ++m_monSampleCounter >= samplesPerMonCol) {
+            m_monSampleCounter = 0;
+            PhatMonitorFrame mf{};
+            mf.inDb  = std::clamp(powerToDb(m_monPeakInSq),  -80.0f, 12.0f);
+            mf.outDb = std::clamp(powerToDb(m_monPeakOutSq), -80.0f, 12.0f);
+            for (int b = 0; b < 3; ++b) {
+                mf.bandOutDb[b] = std::clamp(powerToDb(m_monPeakBandSq[b]), -80.0f, 12.0f);
+                mf.bandDynDb[b] = std::clamp(m_monSmoothBandGainDb[b], -36.0f, 36.5f);
+            }
+            mf.netDynDb = std::clamp(m_monSmoothNetGainDb, -36.0f, 36.5f);
+
+            int wIdx = m_monWriteIdx.load(std::memory_order_relaxed);
+            m_monRing[wIdx] = mf;
+            m_monWriteIdx.store((wIdx + 1) & kMonitorRingMask, std::memory_order_release);
+            int curFill = m_monFilled.load(std::memory_order_relaxed);
+            if (curFill < kMonitorRingSize) {
+                m_monFilled.store(curFill + 1, std::memory_order_release);
+            }
+            pushedMonCol = true;
+        }
+    };
+
     if (!params.enabled && m_enableFade <= 0.0f) {
-        if (mainIn != mainOut) {
-            std::memmove(mainOut, mainIn, static_cast<size_t>(numFrames) * sizeof(float) * 2);
+        const float zero3[3]{0.0f, 0.0f, 0.0f};
+        float passPeakSq = 0.0f;
+        for (int n = 0; n < numFrames; ++n) {
+            const float inL = mainIn[n][0];
+            const float inR = mainIn[n][1];
+            if (mainIn != mainOut) {
+                mainOut[n][0] = inL;
+                mainOut[n][1] = inR;
+            }
+            const float sq = std::max(inL * inL, inR * inR);
+            passPeakSq = std::max(passPeakSq, sq);
+            advanceMonitorSample(sq, sq, zero3, zero3, 0.0f);
+        }
+        const float relDecay = std::exp(-static_cast<float>(numFrames) / std::max(1.0f, 0.120f * fs));
+        for (int b = 0; b < 3; ++b) {
+            m_bandState[b].visDetAmp = std::max(kAmpFloor, m_bandState[b].visDetAmp * relDecay);
+            m_meterDetDb[b].store(std::clamp(linearToDb(m_bandState[b].visDetAmp), -80.0f, 12.0f), std::memory_order_relaxed);
+            m_meterBelowDb[b].store(0.0f, std::memory_order_relaxed);
+            m_meterAboveDb[b].store(0.0f, std::memory_order_relaxed);
+            m_meterNetDynDb[b].store(0.0f, std::memory_order_relaxed);
+            m_meterBandOutDb[b].store(-80.0f, std::memory_order_relaxed);
+        }
+        const float passDb = std::clamp(powerToDb(passPeakSq), -80.0f, 12.0f);
+        m_meterMasterInDb.store(passDb, std::memory_order_relaxed);
+        m_meterMasterOutDb.store(passDb, std::memory_order_relaxed);
+        if (pushedMonCol) {
+            m_visGen.fetch_add(1u, std::memory_order_relaxed);
         }
         return;
     }
 
-    const float fs = static_cast<float>(m_sampleRate);
     // Ultra-short 0.25 ms log-dB anti-zipper VCA smoother (0.10 ms fast excess-boost drop)
     const float alphaVcaSmooth    = std::exp(-1.0f / std::max(1.0f, 0.00025f * fs));
     const float alphaVcaFastDrop  = std::exp(-1.0f / std::max(1.0f, 0.00010f * fs));
@@ -168,8 +253,6 @@ void PhatDynamicsEngine::processBlock(
     const float lmhMix       = std::clamp(params.lmhMix, 0.0f, 1.0f);
     const bool useExtSc      = params.extSidechain;
 
-    const int samplesPerMonCol = std::max(32, static_cast<int>(m_sampleRate / 240.0) * std::clamp(monitorSpeedStep, 1, 16) / 4);
-
     float blockDetDb[3]{-80.0f, -80.0f, -80.0f};
     float blockBelowDb[3]{0.0f, 0.0f, 0.0f};
     float blockAboveDb[3]{0.0f, 0.0f, 0.0f};
@@ -206,7 +289,8 @@ void PhatDynamicsEngine::processBlock(
 
         float wetSumL = 0.0f;
         float wetSumR = 0.0f;
-        float netDynAvg = 0.0f;
+        float instBandSq[3]{0.0f, 0.0f, 0.0f};
+        float effBandGainDb[3]{0.0f, 0.0f, 0.0f};
 
         const float rawInputPowerSq = std::max({
             dryInL * dryInL, dryInR * dryInR,
@@ -223,6 +307,7 @@ void PhatDynamicsEngine::processBlock(
                 if (!std::isfinite(outR) || std::fabs(outR) < 1e-20f) outR = 0.0f;
                 mainOut[n][0] = outL;
                 mainOut[n][1] = outR;
+                advanceMonitorSample(0.0f, 0.0f, instBandSq, effBandGainDb, 0.0f);
                 continue;
             }
             m_waitingFirstAudio = false;
@@ -269,6 +354,10 @@ void PhatDynamicsEngine::processBlock(
             const float instAmp = params.rmsMode
                 ? std::sqrt(0.5f * (dL * dL + dR * dR))
                 : std::max(std::fabs(dL), std::fabs(dR));
+
+            // Dedicated un-clamped visual detector envelope (decays cleanly to -120 dBFS in silence like Maximus!)
+            const float visCoeff = (instAmp > bs.visDetAmp) ? alphaAtt[b] : alphaRel[b];
+            bs.visDetAmp = std::max(kAmpFloor, visCoeff * bs.visDetAmp + (1.0f - visCoeff) * instAmp);
 
             // 2. 1:1 Ableton/Xfer OTT RMS-Amplitude Ballistics (60 dB/T_att Attack, 40 dB/T_rel linear-in-dB Release!)
             if (bandInDigitalSilence) {
@@ -317,15 +406,34 @@ void PhatDynamicsEngine::processBlock(
 
             const float bandOutSq = std::max(outBL * outBL, outBR * outBR);
             blockBandOutSq[b] = std::max(blockBandOutSq[b], bandOutSq);
-            m_monPeakBandSq[b] = std::max(m_monPeakBandSq[b], bandOutSq);
+            instBandSq[b] = bandOutSq;
 
-            blockDetDb[b]   = detLevelDb;
+            // True physical net applied gain in dB (0.0 dB at rest/silence, < 0 when compressing, > 0 when lifting!)
+            if (bp.state != PhatBandState::On || (anySolo && !bp.solo)) {
+                effBandGainDb[b] = 0.0f;
+            } else {
+                float silenceTaper = 1.0f;
+                if (bandInDigitalSilence && bs.visDetAmp < 1e-4f) {
+                    silenceTaper = std::clamp((linearToDb(bs.visDetAmp) + 95.0f) / 15.0f, 0.0f, 1.0f);
+                }
+                effBandGainDb[b] = bs.smoothedGainDb * lmhMix * m_enableFade * silenceTaper;
+            }
+
+            blockDetDb[b]   = linearToDb(bs.visDetAmp);
             blockBelowDb[b] = gb.belowDb * params.amount;
             blockAboveDb[b] = gb.aboveDb * params.amount;
-            blockDynDb[b]   = (gb.belowDb + gb.aboveDb) * params.amount;
-            netDynAvg += blockDynDb[b];
+            blockDynDb[b]   = effBandGainDb[b];
         }
-        netDynAvg *= (1.0f / 3.0f);
+
+        // Energy-weighted master net dynamic gain (0.0 dB exact in silence!)
+        float wNum = 0.0f, wDen = 0.0f;
+        for (int b = 0; b < 3; ++b) {
+            if (params.bands[b].state != PhatBandState::On || (anySolo && !params.bands[b].solo)) continue;
+            const float w = m_bandState[b].visDetAmp * m_bandState[b].visDetAmp + 1e-9f;
+            wNum += w * effBandGainDb[b];
+            wDen += w;
+        }
+        const float instNetGainDb = (wDen > 0.0f) ? (wNum / wDen) : 0.0f;
 
         // 4. Phase-Coherent LMH Mix + Clickless 8ms Hot-Insert Crossfade + Smooth Enable Crossfade!
         float compL = (alignedDryL * (1.0f - lmhMix) + wetSumL * lmhMix) * masterOutLin;
@@ -361,37 +469,12 @@ void PhatDynamicsEngine::processBlock(
         const float outSq = std::max(outL * outL, outR * outR);
         blockInSq  = std::max(blockInSq, inSq);
         blockOutSq = std::max(blockOutSq, outSq);
-        m_monPeakInSq  = std::max(m_monPeakInSq, inSq);
-        m_monPeakOutSq = std::max(m_monPeakOutSq, outSq);
 
-        if (!freezeMonitor) {
-            if (++m_monSampleCounter >= samplesPerMonCol) {
-                m_monSampleCounter = 0;
-                PhatMonitorFrame mf{};
-                mf.inDb  = std::clamp(powerToDb(m_monPeakInSq), -80.0f, 12.0f);
-                mf.outDb = std::clamp(powerToDb(m_monPeakOutSq), -80.0f, 12.0f);
-                for (int b = 0; b < 3; ++b) {
-                    mf.bandOutDb[b] = std::clamp(powerToDb(m_monPeakBandSq[b]), -80.0f, 12.0f);
-                    mf.bandDynDb[b] = std::clamp(blockDynDb[b], -36.0f, 36.5f);
-                    m_monPeakBandSq[b] = 0.0f;
-                }
-                mf.netDynDb = std::clamp(netDynAvg, -36.0f, 36.5f);
-                m_monPeakInSq  = 0.0f;
-                m_monPeakOutSq = 0.0f;
-
-                int wIdx = m_monWriteIdx.load(std::memory_order_relaxed);
-                m_monRing[wIdx] = mf;
-                m_monWriteIdx.store((wIdx + 1) & kMonitorRingMask, std::memory_order_release);
-                int curFill = m_monFilled.load(std::memory_order_relaxed);
-                if (curFill < kMonitorRingSize) {
-                    m_monFilled.store(curFill + 1, std::memory_order_release);
-                }
-            }
-        }
+        advanceMonitorSample(inSq, outSq, instBandSq, effBandGainDb, instNetGainDb);
     }
 
     const bool blockActive = (blockInSq > 1e-10f || blockOutSq > 1e-10f);
-    if (blockActive || m_lastBlockWasActive) {
+    if (pushedMonCol || blockActive || m_lastBlockWasActive) {
         m_visGen.fetch_add(1u, std::memory_order_relaxed);
     }
     m_lastBlockWasActive = blockActive;
