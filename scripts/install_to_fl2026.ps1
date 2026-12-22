@@ -24,9 +24,9 @@ $Plugins = @(
         Name = "Fruity Unison"
     },
     @{
-        Dll  = Join-Path $BuildDir "Fruity Phat_x64.dll"
-        Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Phat"
-        Name = "Fruity Phat"
+        Dll  = Join-Path $BuildDir "Multiband Dynamics_x64.dll"
+        Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics"
+        Name = "Multiband Dynamics"
     }
 )
 
@@ -36,26 +36,26 @@ foreach ($p in $Plugins) {
     }
 }
 
-# Clean up any legacy VIMH or auto-Patcher .fst wrappers from Documents\Image-Line\FL Studio\Presets\Plugin database
+# Clean up any legacy VIMH / Fruity Phat / Phat entries from Documents\Image-Line\FL Studio\Presets\Plugin database
 if (-not $Elevated) {
     $PluginDb = Join-Path $env:USERPROFILE "Documents\Image-Line\FL Studio\Presets\Plugin database"
     if (Test-Path $PluginDb) {
-        Get-ChildItem -Path $PluginDb -Recurse -Filter "VIMH.*" -ErrorAction SilentlyContinue | Remove-Item -Force
+        Get-ChildItem -Path $PluginDb -Recurse -Filter "VIMH.*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -Path $PluginDb -Recurse -Filter "Fruity Phat.*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
-        # Remove cross-category auto-Patcher .fst wrappers and oversized .png node thumbnails
         @(
             "Generators\Fruity Wavetable.png",
             "Effects\Fruity Wavetable.fst", "Effects\Fruity Wavetable.png",
             "Generators\Fruity Wrap.fst",   "Generators\Fruity Wrap.png",
             "Effects\Fruity Wrap.png",
             "Generators\Fruity Unison.fst", "Generators\Fruity Unison.png",
-            "Effects\Fruity Unison.png"
+            "Effects\Fruity Unison.png",
+            "Effects\Multiband Dynamics.png"
         ) | ForEach-Object {
             $f = Join-Path $PluginDb $_
-            if (Test-Path $f) { Remove-Item -Force $f }
+            if (Test-Path $f) { Remove-Item -Force $f -ErrorAction SilentlyContinue }
         }
 
-        # Replace any Patcher-wrapped .fst (> 300 bytes) with FL Studio's direct native .fst from Installed\
         $DirectMappings = @(
             @{ Src = "Installed\Generators\Fruity\Fruity Wavetable.fst"; Dst = "Generators\Fruity Wavetable.fst" },
             @{ Src = "Installed\Effects\Fruity\Fruity Wrap.fst";         Dst = "Effects\Fruity Wrap.fst" },
@@ -84,15 +84,16 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode)"
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable, Fruity Wrap, Fruity Unison, and Fruity Phat into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable, Fruity Wrap, Fruity Unison, and Multiband Dynamics into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 
-# Remove old VIMH plugin directory so no duplicate legacy entry remains
-$OldVimhDir = Join-Path $FLRoot "Plugins\Fruity\Effects\VIMH"
-if (Test-Path $OldVimhDir) {
-    Remove-Item -Recurse -Force $OldVimhDir
-    Write-Host "Removed legacy folder: $OldVimhDir" -ForegroundColor DarkYellow
+foreach ($legacySub in @("Plugins\Fruity\Effects\VIMH", "Plugins\Fruity\Effects\Fruity Phat", "Plugins\Fruity\Effects\Phat")) {
+    $oldDir = Join-Path $FLRoot $legacySub
+    if (Test-Path $oldDir) {
+        Remove-Item -Recurse -Force $oldDir -ErrorAction SilentlyContinue
+        Write-Host "Removed legacy folder: $oldDir" -ForegroundColor DarkYellow
+    }
 }
 
 foreach ($p in $Plugins) {
@@ -102,4 +103,4 @@ foreach ($p in $Plugins) {
     Write-Host "Installed DLL: $($p.Dest)" -ForegroundColor Green
 }
 
-Write-Host "`nDone! Run 'Find installed plugins' once in FL Studio to load Fruity Phat in the Mixer & Patcher." -ForegroundColor Cyan
+Write-Host "`nDone! Run 'Find installed plugins' once in FL Studio to load Multiband Dynamics in the Mixer & Patcher." -ForegroundColor Cyan

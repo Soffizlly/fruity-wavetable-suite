@@ -49,7 +49,8 @@ public:
     //  4 = Arial Regular (arial.ttf)
     //  5 = ILGlyphsEx.ilfont
     //  6 = ILLogos.ilfont
-    static constexpr int kNumSlots = 7;
+    //  7 = Khand-Light.ttf
+    static constexpr int kNumSlots = 8;
 
     static FontEngine& Instance() {
         static FontEngine inst;
@@ -85,6 +86,10 @@ public:
                 return m_loaded[5] ? 5 : -1;
             case QuickFontFace::ILLogos:
                 return m_loaded[6] ? 6 : -1;
+            case QuickFontFace::KhandLight:
+                if (m_loaded[7]) return 7;
+                if (m_loaded[3]) return 3;
+                return m_loaded[2] ? 2 : 0;
             case QuickFontFace::SegoeUI:
             default:
                 return m_loaded[0] ? 0 : (m_loaded[4] ? 4 : -1);
@@ -297,6 +302,9 @@ private:
 
         // Slot 6: Official Image-Line ILLogos.ilfont (46 FL product logos including \uf005 fruit watermark!)
         tryLoadFromFLDirs(6, {"ILLogos.ilfont"}, {});
+
+        // Slot 7: Official Image-Line Khand-Light.ttf (Edison & Ogun geometric display/watermark typeface!)
+        tryLoadFromFLDirs(7, {"Khand-Light.ttf"}, {});
     }
 
     static bool loadFontFile(const char* path, std::vector<unsigned char>& outBuf, stbtt_fontinfo& outInfo) {
@@ -640,6 +648,105 @@ void VectorCanvas::drawArc(
             }
 
             float sd = distToCenterline - halfT;
+            float cov = smoothCoverage(sd);
+            if (cov > 0.0f) {
+                blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));
+            }
+        }
+    }
+}
+
+void VectorCanvas::drawFlatArc(
+    float cx, float cy, float radius, float thickness,
+    float startAngleRad, float endAngleRad, Color color) noexcept
+{
+    if (std::fabs(endAngleRad - startAngleRad) < 1e-4f) return;
+    float a0 = startAngleRad;
+    float a1 = endAngleRad;
+    if (a1 < a0) std::swap(a0, a1);
+    float span = std::min(a1 - a0, kTwoPi);
+    float midAngle = a0 + span * 0.5f;
+    float halfSpan = span * 0.5f;
+
+    float halfT = thickness * 0.5f;
+    float maxReach = radius + halfT + 2.0f;
+
+    int x0 = std::max(m_clip.x, static_cast<int>(std::floor(cx - maxReach)));
+    int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - maxReach)));
+    int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + maxReach)));
+    int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + maxReach)));
+
+    uint32_t baseA = (color >> 24) & 0xFFu;
+
+    for (int py = y0; py < y1; ++py) {
+        float fy = static_cast<float>(py) + 0.5f;
+        for (int px = x0; px < x1; ++px) {
+            float fx = static_cast<float>(px) + 0.5f;
+            float dx = fx - cx;
+            float dy = fy - cy;
+            float r = std::sqrt(dx * dx + dy * dy);
+            if (r < radius - halfT - 1.5f || r > maxReach) continue;
+
+            float radialSd = std::fabs(r - radius) - halfT;
+            if (radialSd >= 0.5f) continue;
+
+            float ang = std::atan2(dy, dx);
+            float diff = ang - midAngle;
+            while (diff > kPi) diff -= kTwoPi;
+            while (diff < -kPi) diff += kTwoPi;
+
+            // Linear tangential signed distance at radius r for crisp Blend2D flat radial cut
+            float angSd = (std::fabs(diff) - halfSpan) * std::max(1.0f, r);
+            float sd = std::max(radialSd, angSd);
+            float cov = smoothCoverage(sd);
+            if (cov > 0.0f) {
+                blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));
+            }
+        }
+    }
+}
+
+void VectorCanvas::fillTriangleAA(
+    float x0, float y0, float x1, float y1, float x2, float y2, Color color) noexcept
+{
+    int bx0 = std::max(m_clip.x, static_cast<int>(std::floor(std::min({x0, x1, x2}) - 1.0f)));
+    int by0 = std::max(m_clip.y, static_cast<int>(std::floor(std::min({y0, y1, y2}) - 1.0f)));
+    int bx1 = std::min(m_clip.right(), static_cast<int>(std::ceil(std::max({x0, x1, x2}) + 1.0f)));
+    int by1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(std::max({y0, y1, y2}) + 1.0f)));
+    uint32_t baseA = (color >> 24) & 0xFFu;
+    if (baseA == 0) return;
+
+    // Ensure consistent winding
+    float area2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (std::fabs(area2) < 1e-4f) return;
+    if (area2 < 0.0f) {
+        std::swap(x1, x2);
+        std::swap(y1, y2);
+    }
+
+    auto edgeDist = [](float px, float py, float ax, float ay, float bx, float by) noexcept -> float {
+        float ex = bx - ax;
+        float ey = by - ay;
+        float len = std::sqrt(ex * ex + ey * ey);
+        if (len < 1e-5f) return -1.0f;
+        // Positive inside left-hand half-plane
+        return ((px - ax) * ey - (py - ay) * ex) / len;
+    };
+
+    // Signed inward distance (negative inside for smoothCoverage)
+    for (int py = by0; py < by1; ++py) {
+        float fy = static_cast<float>(py) + 0.5f;
+        for (int px = bx0; px < bx1; ++px) {
+            float fx = static_cast<float>(px) + 0.5f;
+            float e0 = (x1 - x0) * (fy - y0) - (y1 - y0) * (fx - x0);
+            float e1 = (x2 - x1) * (fy - y1) - (y2 - y1) * (fx - x1);
+            float e2 = (x0 - x2) * (fy - y2) - (y0 - y2) * (fx - x2);
+            // Normalized edge signed distances (negative = inside)
+            float d0 = -e0 / std::max(1e-4f, std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)));
+            float d1 = -e1 / std::max(1e-4f, std::sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)));
+            float d2 = -e2 / std::max(1e-4f, std::sqrt((x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
+            (void)edgeDist;
+            float sd = std::max({d0, d1, d2});
             float cov = smoothCoverage(sd);
             if (cov > 0.0f) {
                 blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));

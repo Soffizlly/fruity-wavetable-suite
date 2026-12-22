@@ -50,6 +50,13 @@ public:
     void drawArc(float cx, float cy, float radius, float thickness,
                  float startAngleRad, float endAngleRad, Color color, float glowRadius = 0.0f) noexcept;
 
+    // Exact Blend2D VWR_FlatGauge arc with crisp flat radial end-cuts (used on Maximus & Fruity Limiter TVectorWheel!)
+    void drawFlatArc(float cx, float cy, float radius, float thickness,
+                     float startAngleRad, float endAngleRad, Color color) noexcept;
+
+    // Anti-aliased solid filled triangle (for TVectorDigiWheel stacked arrows & Maximus flow connectors)
+    void fillTriangleAA(float x0, float y0, float x1, float y1, float x2, float y2, Color color) noexcept;
+
     void drawLineAA(float x0, float y0, float x1, float y1, float thickness, Color color) noexcept;
     void drawPolylineAA(const PointF* pts, int count, float thickness, Color color) noexcept;
 

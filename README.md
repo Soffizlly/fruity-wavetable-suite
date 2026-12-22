@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.6 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.7 beta`)
 
 Native **FL Studio** C++20 synthesis & multiband dynamics suite built exclusively on the **FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** — zero VST/CLAP wrappers.
 
@@ -6,14 +6,14 @@ Native **FL Studio** C++20 synthesis & multiband dynamics suite built exclusivel
 
 ## Modules Included
 
-### 1. `Fruity Phat` (Native Mixer & Patcher 1:1 Ableton `OTT` Multiband Dynamics Processor)
+### 1. `Multiband Dynamics` (Native Mixer & Patcher 1:1 Ableton `Multiband Dynamics` / `OTT` Processor)
 - **Exact 1:1 Ableton Live `Multiband Dynamics` ("OTT") DSP Engine:**
   - Phase-compensated 3-band Linkwitz-Riley crossover (`88.3 Hz` and `2.50 kHz`, selectable `12 / 24 / 48 dB/oct` + bit-exact **`LIN` Linear-Phase FIR** mode with automatic FL Studio PDC latency reporting).
-  - Simultaneous **Upward (`Below`)** and **Downward (`Above`)** compression/expansion with independent dual thresholds per band, exact **`+36.12 dB` (`64x`)** upward boost ceiling, staggered per-band `Attack` (`47.8 / 22.4 / 13.5 ms`) and `Release` (`282 / 282 / 132 ms`), `Soft Knee` (`6 dB`), `RMS / Peak` detection, log-domain `Amount`, `Time`, `Upward`/`Downward` macros, Fruity-Limiter-inspired `Floor` noise tamer, and Maximus phase-coherent `LMH Mix`.
+  - Simultaneous **Upward (`Below`)** and **Downward (`Above`)** compression/expansion with independent dual thresholds per band, exact **`+36.12 dB` (`64x`)** upward boost ceiling, staggered per-band `Attack` (`47.8 / 22.4 / 13.5 ms`) and `Release` (`282 / 282 / 132 ms`), `Soft / Hard Knee`, `RMS / Peak` detection, log-domain `Amount`, `Time`, `Upward`/`Downward` macros, Fruity-Limiter-inspired `Floor` noise tamer, and Maximus phase-coherent `LMH Mix`.
   - **Full Dual Compatibility (`FL Mixer` + `Patcher`):** Safe in-place Mixer rendering, multi-pin Patcher audio I/O, and native FL Studio **External Sidechain** (`FHD_GetInName` track selector + `SC Gain` + `SC Listen`).
-- **Simultaneous Panoramic Monitor + 1:1 Ableton OTT Interface (`740 x 400 px`):** Real-time Fruity Limiter / Maximus dual-zone scrolling **Monitor** (`> 0 dB` `#262F31` + sky-blue `#86CCFF` `0 dB` line + `< 0 dB` `#3C363E` gain-reduction zone + floating left toolbar capsule & vertical `Speed` slider) permanently paired above a simultaneous **5-column 3-band OTT deck** (`SIDECHAIN`, `SPLIT & INPUT`, `OTT MULTIBAND` interactive `-80..0 dB` bars & 18 draggable cells, `OUTPUT`, and `MASTER` OTT macros + `A/B` Spare State), rendered in authentic FL Studio `OpenSans-CondLight.ttf` + `ILGlyphsEx.ilfont` vector typography and `TVectorGradient` radial metallic lighting.
+- **Authentic Maximus & Fruity Limiter Vector UI (`740 x 400 px`):** Real-time dual-zone scrolling **Monitor** (olive-green output body, white pre-comp peak tips, dark compression wedges, 3-band envelopes, bidirectional OTT net gain trace on the `#86CCFF` `0 dB` reference line, floating left icon capsule & tall 3D vertical `SpeedSlider`) paired above a simultaneous **5-column 3-band OTT hardware deck** with curved-crescent 3D `TVectorWheel` knobs, Maximus `TSwitchSelector` sliding silver-sphere switches (`SOFT/HARD`, `RMS/PEAK`), Fruity Limiter flush island bottom tabs (`12dB | 24dB | 48dB`), round `24x24` `LIN` & `A/B` Spare State buttons, Maximus round LED checkboxes, and flush colored band tiles.
 
-![Fruity Phat OTT + Monitor](docs/screenshots/fruity_phat_ottbars.png)
+![Multiband Dynamics OTT + Monitor](docs/screenshots/multiband_dynamics_ott_monitor.png)
 
 ### 2. `Fruity Wavetable` (Patcher Generator)
 - **2D Wave & 3D Table Vector Viewer** in unified FL Studio Orange (`#F29927`) with Drag & Drop `.wav` loading + Sytrus-style hierarchical folder tree browser (`~/Music/Wavetables`).
@@ -43,4 +43,4 @@ Paste this single command into **Windows PowerShell** (close FL Studio first so 
 irm https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install.ps1 | iex
 ```
 
-After installing a new module (`Fruity Phat`) for the first time, open FL Studio -> **Options -> Manage plugins -> Find installed plugins** once so `Fruity Phat` appears in both your **Mixer FX list** and **Patcher**.
+After installing `Multiband Dynamics` for the first time, open FL Studio -> **Options -> Manage plugins -> Find installed plugins** once so `Multiband Dynamics` appears in both your **Mixer FX list** and **Patcher**.

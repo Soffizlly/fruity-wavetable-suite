@@ -214,7 +214,8 @@ enum class QuickFontFace : int {
     Cuprum            = 2, // Shared\Artwork\Fonts\Cuprum.ttf
     ILGlyphs          = 3, // Shared\Artwork\Fonts\ILGlyphsEx.ilfont (657 PUA vector UI icons \uf000..\uf56c)
     ILLogos           = 4, // Shared\Artwork\Fonts\ILLogos.ilfont (46 FL product logos including \uf005 fruit watermark)
-    SegoeUI           = 5
+    SegoeUI           = 5,
+    KhandLight        = 6  // Shared\Artwork\Fonts\Khand-Light.ttf (Official Edison / Ogun display & engraved watermark font)
 };
 
 struct QuickFontStyle {

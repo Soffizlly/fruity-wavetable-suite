@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.6 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.7 LANGUAGES CXX)
 
 if(APPLE)
     if(NOT CMAKE_OSX_ARCHITECTURES)
@@ -84,7 +84,7 @@ add_fl_native_plugin(fruity_unison "Fruity Unison"
     src/plugins/fruity_unison/FruityUnison.def
 )
 
-add_fl_native_plugin(fruity_phat "Fruity Phat"
+add_fl_native_plugin(fruity_phat "Multiband Dynamics"
     src/plugins/fruity_phat/FruityPhatPlugin.cpp
     src/plugins/fruity_phat/FruityPhat.def
 )

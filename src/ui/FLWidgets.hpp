@@ -202,6 +202,25 @@ namespace fwt::ui::FLWidgets {
         bool hovered,
         bool roundStyle = false);
 
+    // 1:1 Maximus TVectorCheckBox (round recessed 13px LED ring + OpenSans-CondLight 11 label, exact match to Maximus SOLO!)
+    void DrawFLMaximusCheckBox(
+        VectorCanvas& c,
+        const RectI& rect,
+        const std::string& label,
+        bool checked,
+        bool hovered = false,
+        Color ledColor = MaximusTheme::kBandMasterTrace,
+        bool enabled = true);
+
+    // 1:1 Fruity Limiter TargetSel ('LIMIT | COMP') flush bottom-connected panel tab selector
+    void DrawFLMaximusPanelTabs(
+        VectorCanvas& c,
+        const RectI& rect,
+        const char* const* labels,
+        int numTabs,
+        int selectedIndex,
+        int hoveredIndex = -1);
+
     // 1:1 Maximus BandSel (73x100, 4 rows LOW | MID | HIGH | MASTER, 6px left LED bar, Arial 13 Italic 0.3)
     void DrawFLMaximusBandStack(
         VectorCanvas& c,

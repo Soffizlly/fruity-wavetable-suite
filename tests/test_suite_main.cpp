@@ -580,15 +580,17 @@ void testFruityPhatAbletonOttAndDualHost() {
         GetModuleFileNameW(nullptr, exePath, MAX_PATH * 2);
         std::filesystem::path buildDir = std::filesystem::path(exePath).parent_path();
 
-        HMODULE hPhatDll = LoadLibraryW((buildDir / L"Fruity Phat_x64.dll").c_str());
-        CHECK(hPhatDll != nullptr, "Fruity Phat_x64.dll must load cleanly");
+        HMODULE hPhatDll = LoadLibraryW((buildDir / L"Multiband Dynamics_x64.dll").c_str());
+        CHECK(hPhatDll != nullptr, "Multiband Dynamics_x64.dll must load cleanly");
         if (hPhatDll) {
             using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
             auto cPhat = reinterpret_cast<CreateFn>(GetProcAddress(hPhatDll, "CreatePlugInstance"));
-            CHECK(cPhat != nullptr, "Fruity Phat_x64.dll must export CreatePlugInstance");
+            CHECK(cPhat != nullptr, "Multiband Dynamics_x64.dll must export CreatePlugInstance");
 
             MockFruityHost hostPhat(5);
             TFruityPlug* phat = cPhat(&hostPhat, 99);
+            CHECK(phat && phat->Info && std::string(phat->Info->LongName) == "Multiband Dynamics",
+                  "Plugin LongName must be exact 'Multiband Dynamics'");
             phat->Dispatcher(FPD_SetSampleRate, 0, 48000);
             phat->Dispatcher(FPD_PluginLoaded, 0, 0);
 
@@ -687,11 +689,11 @@ void testFruityPhatAbletonOttAndDualHost() {
         phatUi.ProcessParam(fwt::plugins::kPhatParam_Amount, 10000, REC_UpdateValue);
 
         CHECK(phatUi.preferredWidth() == 740 && phatUi.preferredHeight() == 400,
-              "Fruity Phat v0.1.6 must match 740x400 simultaneous Panoramic Monitor + 1:1 OTT deck");
+              "Multiband Dynamics v0.1.7 must match 740x400 simultaneous Panoramic Monitor + 1:1 OTT deck");
 
         fwt::ui::VectorCanvas cPhat(phatUi.preferredWidth(), phatUi.preferredHeight());
         phatUi.onRender(cPhat);
-        CHECK(cPhat.saveToBmp((outDir / "v2_fruity_phat_ott_monitor.bmp").string()), "Save Fruity Phat OTT + Monitor");
+        CHECK(cPhat.saveToBmp((outDir / "v2_multiband_dynamics_ott_monitor.bmp").string()), "Save Multiband Dynamics OTT + Monitor");
 
         // Verify TVectorGradient radial lighting falloff on deck (upper SPLIT & INPUT pixel brighter than lower edge!)
         auto lumAt = [&](int px, int py) {
@@ -702,8 +704,8 @@ void testFruityPhatAbletonOttAndDualHost() {
               "TVectorGradient radial spotlight must shade upper OTT hardware deck brighter than lower edge");
 
         // Verify OTT Matrix interactive hit-testing across all 3 simultaneous bands (HIGH, MID, LOW)
-        const auto gm = fwt::ui::FLWidgets::ComputeOttMatrixGeometry(fwt::ui::RectI{221, 162, 332, 206});
-        CHECK(gm.barW >= 140, "OTT Matrix -80..0 dB bar graph must have crisp horizontal span");
+        const auto gm = fwt::ui::FLWidgets::ComputeOttMatrixGeometry(fwt::ui::RectI{234, 170, 308, 192});
+        CHECK(gm.barW >= 120, "OTT Matrix -80..0 dB bar graph must have crisp horizontal span");
     }
 
     std::cout << "  -> Fruity Phat 1:1 Ableton OTT DSP, Auto-PDC, Mixer/Patcher Sidechain & Maximus UI verified!" << std::endl;

@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.6 beta) - One-Command Terminal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.7 beta) - One-Command Terminal Installer
 # Usage:
 #   irm https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install.ps1 | iex
 
@@ -27,7 +27,7 @@ function Invoke-FruityWavetableInstall {
     }
 
     Write-Host ""
-    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.6 beta - One-Command Installer ===" -ForegroundColor Cyan
+    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.7 beta - One-Command Installer ===" -ForegroundColor Cyan
     Write-Host "Detected FL Studio: $TargetFL" -ForegroundColor Gray
 
     $StagingDir = Join-Path $env:TEMP ("FruityWavetableSuite_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -38,7 +38,7 @@ function Invoke-FruityWavetableInstall {
         $zipPath = Join-Path $StagingDir "FruityWavetableSuite-Win64.zip"
         $extract = Join-Path $StagingDir "bin"
 
-        Write-Host "Downloading v0.1.6 beta native x64 binaries (Wavetable, Wrap, Unison, Phat) from GitHub Releases..." -ForegroundColor Yellow
+        Write-Host "Downloading v0.1.7 beta native x64 binaries (Fruity Wavetable, Fruity Wrap, Fruity Unison, Multiband Dynamics) from GitHub Releases..." -ForegroundColor Yellow
         Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
         Expand-Archive -Path $zipPath -DestinationPath $extract -Force
 
@@ -47,13 +47,15 @@ function Invoke-FruityWavetableInstall {
             '$ErrorActionPreference = "Stop"',
             ('$TargetFL = "' + $TargetFL + '"'),
             ('$ExtractDir = "' + $extract + '"'),
-            '$OldVimh = Join-Path $TargetFL "Plugins\Fruity\Effects\VIMH"',
-            'if (Test-Path $OldVimh) { Remove-Item -Recurse -Force $OldVimh -ErrorAction SilentlyContinue }',
+            'foreach ($legacySub in @("Plugins\Fruity\Effects\VIMH", "Plugins\Fruity\Effects\Fruity Phat", "Plugins\Fruity\Effects\Phat")) {',
+            '  $legacyDir = Join-Path $TargetFL $legacySub',
+            '  if (Test-Path $legacyDir) { Remove-Item -Recurse -Force $legacyDir -ErrorAction SilentlyContinue }',
+            '}',
             '$Items = @(',
-            '  @{ Dll = "Fruity Wavetable_x64.dll"; Sub = "Plugins\Fruity\Generators\Fruity Wavetable"; Name = "Fruity Wavetable" },',
-            '  @{ Dll = "Fruity Wrap_x64.dll";      Sub = "Plugins\Fruity\Effects\Fruity Wrap";         Name = "Fruity Wrap" },',
-            '  @{ Dll = "Fruity Unison_x64.dll";    Sub = "Plugins\Fruity\Effects\Fruity Unison";       Name = "Fruity Unison" },',
-            '  @{ Dll = "Fruity Phat_x64.dll";      Sub = "Plugins\Fruity\Effects\Fruity Phat";         Name = "Fruity Phat" }',
+            '  @{ Dll = "Fruity Wavetable_x64.dll";   Sub = "Plugins\Fruity\Generators\Fruity Wavetable"; Name = "Fruity Wavetable" },',
+            '  @{ Dll = "Fruity Wrap_x64.dll";        Sub = "Plugins\Fruity\Effects\Fruity Wrap";         Name = "Fruity Wrap" },',
+            '  @{ Dll = "Fruity Unison_x64.dll";      Sub = "Plugins\Fruity\Effects\Fruity Unison";       Name = "Fruity Unison" },',
+            '  @{ Dll = "Multiband Dynamics_x64.dll"; Sub = "Plugins\Fruity\Effects\Multiband Dynamics";  Name = "Multiband Dynamics" }',
             ')',
             'foreach ($it in $Items) {',
             '  $src = Join-Path $ExtractDir $it.Dll',
@@ -83,11 +85,13 @@ function Invoke-FruityWavetableInstall {
 
         $PluginDb = Join-Path $env:USERPROFILE "Documents\Image-Line\FL Studio\Presets\Plugin database"
         if (Test-Path $PluginDb) {
+            Get-ChildItem -Path $PluginDb -Recurse -Filter "Fruity Phat.*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            Get-ChildItem -Path $PluginDb -Recurse -Filter "VIMH.*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
             @(
                 "Generators\Fruity Wavetable.png",
                 "Effects\Fruity Wrap.png",
                 "Effects\Fruity Unison.png",
-                "Effects\Fruity Phat.png"
+                "Effects\Multiband Dynamics.png"
             ) | ForEach-Object {
                 $p = Join-Path $PluginDb $_
                 if (Test-Path $p) { Remove-Item -Force $p -ErrorAction SilentlyContinue }
@@ -95,9 +99,9 @@ function Invoke-FruityWavetableInstall {
         }
 
         Write-Host ""
-        Write-Host "[OK] Installed v0.1.6 beta (Fruity Wavetable, Fruity Wrap, Fruity Unison, and Fruity Phat) into:" -ForegroundColor Green
+        Write-Host "[OK] Installed v0.1.7 beta (Fruity Wavetable, Fruity Wrap, Fruity Unison, and Multiband Dynamics) into:" -ForegroundColor Green
         Write-Host "     $TargetFL" -ForegroundColor Green
-        Write-Host "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once so Fruity Phat appears in both Mixer & Patcher!" -ForegroundColor Cyan
+        Write-Host "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once so Multiband Dynamics appears in both Mixer & Patcher!" -ForegroundColor Cyan
     } finally {
         Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
     }
