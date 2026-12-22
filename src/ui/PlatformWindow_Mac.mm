@@ -529,7 +529,7 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
         [parentView addSubview:child];
         m_nativeHandle = reinterpret_cast<intptr_t>((__bridge_retained void*)child);
 
-        NSTimer* timer = [NSTimer timerWithTimeInterval:(1.0 / 60.0)
+        NSTimer* timer = [NSTimer timerWithTimeInterval:(1.0 / 30.0)
                                                  target:child
                                                selector:sel_registerName("fwtOnTimer:")
                                                userInfo:nil

@@ -1,5 +1,4 @@
 #include "FLWidgets.hpp"
-#include "PluginLogos.hpp"
 #include "../core/Version.hpp"
 
 #include <algorithm>
@@ -31,59 +30,44 @@ void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& ti
     c.drawQuickText(x, y + 1.5f, title, 0xFFA8B0B8, st, TextAlign::Left);
 }
 
-void DrawFLFooterBar(
+void DrawFLTopEnableAndZoom(
     VectorCanvas& c,
-    int y, int height,
-    const std::string& /*prefixWatermark*/,
-    const std::string& moduleName,
-    bool enabled,
-    RectI* outEnableHitBox,
+    const RectI& zoomRect,
     float currentUserScale,
-    RectI* outZoomHitBox)
+    bool zoomHovered,
+    const RectI& enableRect,
+    bool enabled,
+    bool enableHovered)
 {
-    c.fillRect(0, y, c.width(), height, 0xFF22262A);
-    c.fillRect(0, y, c.width(), 1, FLTheme::kGrooveDark);
-
-    PluginLogos::SuitePluginKind kind = PluginLogos::SuitePluginKind::Wavetable;
-    if (moduleName.find("Warp") != std::string::npos || moduleName.find("Wrap") != std::string::npos) {
-        kind = PluginLogos::SuitePluginKind::WarpDistortion;
-    } else if (moduleName.find("Unison") != std::string::npos) {
-        kind = PluginLogos::SuitePluginKind::Unison;
-    }
-
-    const float cy = static_cast<float>(y) + static_cast<float>(height) * 0.5f + 0.5f;
-    PluginLogos::DrawSuiteFooterLogo(c, kind, 10.0f, cy);
-
-    // Optional compact High-DPI / Vector Zoom selector pill ("[100%]") right next to Enable LED
-    if (outZoomHitBox) {
-        RectI zb{c.width() - 130, y + (height - 18) / 2, 44, 18};
-        *outZoomHitBox = zb;
-        c.fillRoundedRectGradient(static_cast<float>(zb.x), static_cast<float>(zb.y),
-                                  static_cast<float>(zb.w), static_cast<float>(zb.h),
-                                  3.0f, 0xFF2C3137, 0xFF25292E, 0xFF181B1F, 1.0f);
+    if (zoomRect.w > 0 && zoomRect.h > 0) {
+        Color zTop = zoomHovered ? 0xFF363C44 : 0xFF282D33;
+        Color zBot = zoomHovered ? 0xFF2D3239 : 0xFF22262B;
+        c.fillRoundedRectGradient(
+            static_cast<float>(zoomRect.x), static_cast<float>(zoomRect.y),
+            static_cast<float>(zoomRect.w), static_cast<float>(zoomRect.h),
+            2.5f, zTop, zBot, 0xFF171A1E, 1.0f);
         char zTxt[16]{};
         std::snprintf(zTxt, sizeof(zTxt), "%d%%", static_cast<int>(std::lround(currentUserScale * 100.0f)));
-        QuickFontStyle zSt{QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.50f, 0.0f, 0.30f};
-        c.drawQuickText(zb.centerX(), static_cast<float>(zb.y) + 2.0f, zTxt, 0xFFAAB2BA, zSt, TextAlign::Center);
+        QuickFontStyle zSt{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.55f, 0.0f, 0.30f};
+        float zy = static_cast<float>(zoomRect.y) + (static_cast<float>(zoomRect.h) - 13.0f) * 0.5f;
+        c.drawQuickText(zoomRect.centerX(), zy, zTxt, zoomHovered ? 0xFFF0F4F8 : 0xFFC2C8CE, zSt, TextAlign::Center);
     }
 
-    // Bottom-right "Enable (o)" recessed round FL Orange LED
-    float ledCx = static_cast<float>(c.width()) - 20.0f;
-    float ledCy = cy;
-    QuickFontStyle enStyle{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.40f};
-    c.drawQuickText(ledCx - 12.0f, ledCy - 6.5f, "Enable", 0xFFB0B6BB, enStyle, TextAlign::Right);
+    if (enableRect.w > 0 && enableRect.h > 0) {
+        const float ledCx = static_cast<float>(enableRect.right()) - 9.0f;
+        const float ledCy = enableRect.centerY();
+        QuickFontStyle enStyle{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.52f, 0.0f, 0.35f};
+        Color txtCol = enableHovered ? 0xFFF2F5F8 : (enabled ? 0xFFD4DAE0 : 0xFF8E959C);
+        c.drawQuickText(ledCx - 10.5f, ledCy - 6.5f, "Enable", txtCol, enStyle, TextAlign::Right);
 
-    c.fillCircle(ledCx, ledCy, 7.0f, 0xFF171A1E);
-    c.strokeCircle(ledCx, ledCy, 6.0f, 1.1f, 0xFF4B5157);
-    if (enabled) {
-        c.fillCircleGradient(ledCx, ledCy, 4.4f, 0xFFFFC247, 0xFFE67E12);
-        c.fillCircle(ledCx - 1.2f, ledCy - 1.2f, 1.2f, 0xCCFFF0CC);
-    } else {
-        c.fillCircle(ledCx, ledCy, 4.2f, 0xFF2B3035);
-    }
-
-    if (outEnableHitBox) {
-        *outEnableHitBox = RectI{c.width() - 80, y + 4, 70, height - 8};
+        c.fillCircle(ledCx, ledCy, 6.8f, 0xFF171A1E);
+        c.strokeCircle(ledCx, ledCy, 5.8f, 1.1f, enableHovered ? 0xFF6B737B : 0xFF4B5157);
+        if (enabled) {
+            c.fillCircleGradient(ledCx, ledCy, 4.3f, 0xFFFFC247, 0xFFE67E12);
+            c.fillCircle(ledCx - 1.1f, ledCy - 1.1f, 1.1f, 0xCCFFF0CC);
+        } else {
+            c.fillCircle(ledCx, ledCy, 4.1f, 0xFF2B3035);
+        }
     }
 }
 
@@ -786,12 +770,14 @@ void DrawFLUnisonGraph(
 }
 
 void DrawFLPatcherOnlyNotice(VectorCanvas& c) {
-    c.fillRect(0, 0, c.width(), c.height() - 36, 0xEC252A30);
+    c.fillRect(0, 0, c.width(), c.height(), 0xF4252A30);
+    c.strokeRect1px(0, 0, c.width(), c.height(), FLTheme::kGrooveDark);
     float cx = static_cast<float>(c.width()) * 0.5f;
-    float cy = static_cast<float>(c.height() - 36) * 0.5f;
+    float cy = static_cast<float>(c.height()) * 0.5f;
 
-    c.drawTextRole(cx, cy - 22.0f, "PATCHER MODULE", 20.0f, FLTheme::kFLAmber, FontRole::FLSectionSlant, TextAlign::Center);
-    c.drawTextRole(cx, cy + 6.0f, "Designed exclusively for use inside FL Studio Patcher.",
+    QuickFontStyle titleSt{QuickFontFace::OpenSansCondLight, 19.0f, 1.0f, 0.65f, 0.0f, 0.90f};
+    c.drawQuickText(cx, cy - 22.0f, "PATCHER MODULE", FLTheme::kFLAmber, titleSt, TextAlign::Center);
+    c.drawTextRole(cx, cy + 5.0f, "Designed exclusively for use inside FL Studio Patcher.",
                    12.5f, FLTheme::kTextBright, FontRole::UIRegular, TextAlign::Center);
 }
 
@@ -1409,9 +1395,6 @@ void DrawFLPhatPanoramicMonitor(
         if (ty < inner.y + 4 || ty > inner.bottom() - 4) continue;
         c.fillRect(inner.x, ty, inner.w - 24, 1, (tDb > 0) ? 0xFF2B3538 : 0xFF443D46);
     }
-
-    // Stealth Bespoke Tri-Band Vector Crest + Upright Architectural Watermark (ZERO "OTT" text!)
-    PluginLogos::DrawMultibandMonitorWatermark(c, static_cast<float>(inner.x) + 12.0f, static_cast<float>(inner.y) + 9.0f);
 
     // Crisp 1px sky-blue 0 dB center reference line (#86CCFF)
     c.fillRect(inner.x, zeroY, inner.w, 1, MaximusTheme::kMonitorZeroLine);

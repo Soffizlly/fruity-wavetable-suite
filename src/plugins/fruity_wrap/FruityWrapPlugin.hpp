@@ -55,7 +55,7 @@ inline constexpr uint64_t kModFromSidechainAudioUid = 0xFFFFFFFFFFFFFFFEULL;
 class FruityWrapPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
     static constexpr int kEditorWidth  = 680;
-    static constexpr int kEditorHeight = 384;
+    static constexpr int kEditorHeight = 348;
     static constexpr int kNumPolarizableKnobs = 5; // Bend, Formant, Asym, Bias, Tone
 
     FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
@@ -104,7 +104,9 @@ public:
     dsp::KnobPolarityMode knobPolarityMode(int paramIdx) const noexcept;
     void setGlobalPolarityMode(dsp::KnobPolarityMode mode) noexcept;
 
-    void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_patcherWindowId = wndId; ensureAutoLink(); }
+    void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_inPatcher = true; m_patcherWindowId = wndId; ensureAutoLink(); syncToLinkHub(); }
+    void setHostedInPatcherForTest(bool inPatcher) noexcept { m_inPatcher = inPatcher; if (inPatcher) { ensureAutoLink(); syncToLinkHub(); } }
+    bool isHostedInPatcher() const noexcept { return m_inPatcher; }
     bool isFromModAvailable() const noexcept;
 
 private:
@@ -131,9 +133,17 @@ private:
     dsp::WarpDistortionEngine m_dspEngine;
 
     ui::PlatformWindow m_window;
-    ui::RectI m_enableHitRect{};
-    ui::RectI m_zoomHitRect{};
     std::array<ui::RectI, kNumPolarizableKnobs> m_polarityBadgeRects{};
+    bool m_hoverEnable = false;
+    bool m_hoverZoom = false;
+
+    uint64_t m_lastIdleTargetUid = UINT64_MAX;
+    uint64_t m_lastIdleModUid    = UINT64_MAX;
+    std::string m_lastIdleTargetLbl;
+    std::string m_lastIdleModLbl;
+    bool m_lastIdleFromAvail = false;
+    uint32_t m_lastIdleScopeGen = 0;
+    bool m_lastIdleScopeActive = false;
 
     int m_hoveredParam = -1;
     int m_hoveredPolaritySlot = -1;

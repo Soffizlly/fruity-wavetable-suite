@@ -37,7 +37,7 @@ enum FruityWavetableParamId : int {
 class FruityWavetablePlugin final : public TFruityPlug, public ui::IEditorView {
 public:
     static constexpr int kEditorWidth = 520;
-    static constexpr int kEditorHeight = 394;
+    static constexpr int kEditorHeight = 360;
 
     FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityWavetablePlugin() override;
@@ -77,7 +77,7 @@ public:
     ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
     void onUserScaleChanged(float newUserScale) override;
 
-    bool canAcceptDrop() const noexcept override { return true; }
+    bool canAcceptDrop() const noexcept override { return m_inPatcher; }
     void onDragHover(bool hovering) override { m_dragHovering = hovering; }
     void onFileDropped(const std::string& utf8FilePath) override;
 
@@ -86,6 +86,7 @@ public:
     int hubSlot() const noexcept { return m_hubSlot; }
     uint64_t patcherWindowId() const noexcept { return m_patcherWindowId; }
     void setPatcherWindowIdForTest(uint64_t wndId) noexcept;
+    void setHostedInPatcherForTest(bool inPatcher) noexcept { m_inPatcher = inPatcher; }
     bool isHostedInPatcher() const noexcept { return m_inPatcher; }
     void setView3D(bool v3d) noexcept { m_view3D = v3d; }
 
@@ -110,11 +111,12 @@ private:
 
     std::atomic<bool> m_uiHasWrap{false};
     std::atomic<bool> m_uiHasUnison{false};
+    std::atomic<int>  m_idleBeaconBlocksRemaining{8};
     uint64_t m_lastVisualStateHash = 0;
 
     ui::PlatformWindow m_window;
-    ui::RectI m_enableHitRect{};
-    ui::RectI m_zoomHitRect{};
+    bool m_hoverEnable = false;
+    bool m_hoverZoom = false;
     bool m_view3D = false;
     bool m_treeDisplay = true;
     int m_factoryPresetIdx = 0; // 0 = Basic Shapes, 1 = Default Saw, -1 = Library WAV

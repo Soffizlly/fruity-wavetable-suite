@@ -102,6 +102,11 @@ public:
     void applyFLVectorGradient(const RectI& rect, float xOffset, float yOffset,
                                float lightness, float tension) noexcept;
 
+    // Fast physical-resolution static chassis backdrop cache (eliminates per-frame background gradient/panel re-shading!)
+    bool restoreBackdrop(uint64_t stateKey) noexcept;
+    void saveBackdrop(uint64_t stateKey) noexcept;
+    void invalidateBackdrop() noexcept { m_backdropValid = false; }
+
     // Bottom-right FL Studio resizable window corner grip
     void drawResizeCornerGrip(bool hovered = false, Color accentColor = FLTheme::kFLAmber) noexcept;
 
@@ -116,6 +121,12 @@ private:
     int m_height = 1;
     RectI m_clip{0, 0, 1, 1};
     std::vector<uint32_t> m_pixels;
+
+    bool m_backdropValid = false;
+    uint64_t m_backdropKey = 0;
+    int m_backdropW = 0;
+    int m_backdropH = 0;
+    std::vector<uint32_t> m_backdropPixels;
 
     void fillPhysicalRect(int px0, int py0, int px1, int py1, Color color) noexcept;
 };

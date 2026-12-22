@@ -296,6 +296,7 @@ public:
 
     PhatMeterSnapshot readMeters() const noexcept;
     void copyMonitorHistory(std::array<PhatMonitorFrame, kMonitorRingSize>& outFrames, int& outCount) const noexcept;
+    uint32_t visualActivityGeneration() const noexcept { return m_visGen.load(std::memory_order_relaxed); }
 
 private:
     double m_sampleRate = 44100.0;
@@ -304,13 +305,18 @@ private:
 
     struct BandRuntimeState {
         float envPowerSq = 1e-12f; // True 1st-order power envelope (zero 2nd-order cascade lag!)
+        float fastCrestSq = 1e-12f; // Fast 0.6ms peak crest guard preventing +15.5 dB OTT burst clicks after silence!
         float smoothedTotalGainLin = 1.0f;
     };
     std::array<BandRuntimeState, 3> m_bandState{};
     bool m_waitingFirstAudio = true;
     float m_wakeFade = 0.0f;
+    float m_enableFade = 1.0f;
+    int m_silentSamples = 0;
 
     // Lock-free UI telemetry atomics
+    std::atomic<uint32_t> m_visGen{1};
+    bool m_lastBlockWasActive = false;
     std::atomic<float> m_meterDetDb[3];
     std::atomic<float> m_meterNetDynDb[3];
     std::atomic<float> m_meterBelowDb[3];

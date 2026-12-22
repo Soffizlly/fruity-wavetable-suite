@@ -16,13 +16,13 @@ inline constexpr int kNumPhatPresets = 7;
 inline std::array<PhatFactoryPreset, kNumPhatPresets> GetPhatFactoryPresets() noexcept {
     std::array<PhatFactoryPreset, kNumPhatPresets> list;
 
-    // 0: Clean, balanced general-purpose Multiband Dynamics default state
-    list[0].name = "Default";
-    list[0].params = PhatEngineParams::MakeMultibandDefault();
+    // 0: Classic "OTT" Upward/Downward Multiband Preset (loaded by default on Multiband Dynamics!)
+    list[0].name = "OTT";
+    list[0].params = PhatEngineParams::MakeOttPreset();
 
-    // 1: Classic "OTT" Upward/Downward Multiband Preset
-    list[1].name = "OTT";
-    list[1].params = PhatEngineParams::MakeOttPreset();
+    // 1: Clean, balanced general-purpose Multiband Dynamics preset
+    list[1].name = "Balanced";
+    list[1].params = PhatEngineParams::MakeMultibandDefault();
 
     // 2: Tight Synth / Supersaw Glue (45% Amount, clean -78 dB floor tamer, crisp air)
     list[2].name = "Supersaw Glue";

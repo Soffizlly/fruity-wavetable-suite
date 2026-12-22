@@ -37,7 +37,7 @@ enum FruityUnisonParamId : int {
 class FruityUnisonPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
     static constexpr int kEditorWidth  = 520;
-    static constexpr int kEditorHeight = 356;
+    static constexpr int kEditorHeight = 322;
 
     FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityUnisonPlugin() override;
@@ -99,8 +99,10 @@ private:
     dsp::AudioUnisonEngine m_audioEngine;
 
     ui::PlatformWindow m_window;
-    ui::RectI m_enableHitRect{};
-    ui::RectI m_zoomHitRect{};
+    bool m_hoverEnable = false;
+    bool m_hoverZoom = false;
+    uint64_t m_lastIdleTargetUid = UINT64_MAX;
+    std::string m_lastIdleTargetLbl;
     int m_hoveredParam = -1;
     int m_draggingParam = -1;
     int m_dragStartY = 0;

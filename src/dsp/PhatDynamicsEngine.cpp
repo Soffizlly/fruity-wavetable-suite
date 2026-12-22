@@ -4,20 +4,34 @@ namespace fwt::dsp {
 
 namespace {
 
-constexpr float kLn10Over20 = 0.11512925464970228f; // ln(10) / 20
-constexpr float kLn10Over10 = 0.23025850929940457f; // ln(10) / 10
-constexpr float kPowerFloor = 1e-12f;               // -120 dBFS power floor
+constexpr float kLog2_10Over20 = 0.16609640474436812f; // log2(10) / 20
+constexpr float kLog2_10Over10 = 0.33219280948873623f; // log2(10) / 10
+constexpr float k10OverLog2_10 = 3.0102999566398120f;  // 10 / log2(10)
+constexpr float kPowerFloor    = 1e-12f;               // -120 dBFS power floor
 
 inline float dbToLinear(float db) noexcept {
-    return std::exp(db * kLn10Over20);
+    return std::exp2(db * kLog2_10Over20);
 }
 
 inline float dbToPower(float db) noexcept {
-    return std::max(kPowerFloor, std::exp(db * kLn10Over10));
+    return std::max(kPowerFloor, std::exp2(db * kLog2_10Over10));
 }
 
 inline float powerToDb(float powerSq) noexcept {
-    return 10.0f * std::log10(std::max(powerSq, kPowerFloor));
+    return k10OverLog2_10 * std::log2(std::max(powerSq, kPowerFloor));
+}
+
+// Computes the per-band detector power level (in dB) where net applied gain (inGain + aboveDb + belowDb + outGain) <= 0 dB!
+// For OTT (+5.2 dB in, +10.3 dB out = +15.5 dB static makeup), unity 0 dB sits at ~ -19..-20 dBFS (NOT -40.8 dBFS!),
+// preventing +15.5 dB (6x) / +51.6 dB (381x) cold-start & post-silence burst clicks!
+inline float computeBandUnityEquilibriumDb(const PhatBandParams& bp, const PhatEngineParams& ep) noexcept {
+    const float staticGainDb = bp.inGainDb + bp.outGainDb;
+    const float effAboveSlope = bp.aboveSlope * ((bp.aboveSlope >= 0.0f) ? ep.downwardMacro : 1.0f);
+    if (staticGainDb > 0.0f && effAboveSlope > 0.08f) {
+        const float neededOverDb = staticGainDb / effAboveSlope;
+        return std::clamp(bp.aboveThresDb + neededOverDb, bp.belowThresDb, 6.0f);
+    }
+    return std::max(bp.belowThresDb, bp.aboveThresDb - 3.0f);
 }
 
 // Smooth hyperbolic soft-clipper for Maximus/Fruity Limiter optional 0 dBFS safety ceiling
@@ -54,16 +68,20 @@ void PhatDynamicsEngine::reset() noexcept {
     m_scCrossover.reset();
     for (auto& bs : m_bandState) {
         bs.envPowerSq = kPowerFloor;
+        bs.fastCrestSq = kPowerFloor;
         bs.smoothedTotalGainLin = 1.0f;
     }
     m_waitingFirstAudio = true;
     m_wakeFade = 0.0f;
+    m_enableFade = 1.0f;
+    m_silentSamples = 0;
     m_monWriteIdx.store(0, std::memory_order_relaxed);
     m_monFilled.store(0, std::memory_order_relaxed);
     m_monSampleCounter = 0;
     m_monPeakInSq = 0.0f;
     m_monPeakOutSq = 0.0f;
     for (int b = 0; b < 3; ++b) m_monPeakBandSq[b] = 0.0f;
+    m_visGen.fetch_add(1u, std::memory_order_relaxed);
 }
 
 int PhatDynamicsEngine::configureAndGetLatency(const PhatEngineParams& params) noexcept {
@@ -85,7 +103,7 @@ void PhatDynamicsEngine::processBlock(
 
     configureAndGetLatency(params);
 
-    if (!params.enabled) {
+    if (!params.enabled && m_enableFade <= 0.0f) {
         if (mainIn != mainOut) {
             std::memmove(mainOut, mainIn, static_cast<size_t>(numFrames) * sizeof(float) * 2);
         }
@@ -95,22 +113,29 @@ void PhatDynamicsEngine::processBlock(
     const float fs = static_cast<float>(m_sampleRate);
     // Ultra-short 0.6 ms anti-zipper gain smoother so extreme limiting never produces sample steps
     const float alphaVcaSmooth = std::exp(-1.0f / std::max(1.0f, 0.0006f * fs));
-    // 4.0 ms raised-cosine/linear wake-up crossfade after reset() so hot-inserting on playing audio never clicks!
-    const float wakeFadeStep = 1.0f / std::max(32.0f, 0.0040f * fs);
+    // Fast 0.6 ms attack / 35 ms release peak-crest follower preventing OTT transient overshoot bursts after quiet intros
+    const float alphaFastAtt   = std::exp(-1.0f / std::max(1.0f, 0.0006f * fs));
+    const float alphaFastRel   = std::exp(-1.0f / std::max(1.0f, 0.0350f * fs));
+    // Smooth 20 ms silence relaxation toward unity equilibrium during true digital silence (< -100 dBFS for > 15 ms)
+    const float alphaSilenceRelax = std::exp(-1.0f / std::max(1.0f, 0.0200f * fs));
+    const int silenceHoldSamples  = std::max(32, static_cast<int>(0.015f * fs));
+    // 8.0 ms smoothstep wake-up crossfade from raw dry input so hot-inserting on playing audio has ZERO step click!
+    const float wakeFadeStep   = 1.0f / std::max(64.0f, 0.0080f * fs);
+    const float enableFadeStep = 1.0f / std::max(48.0f, 0.0060f * fs);
 
     const float timeMul = std::clamp(params.timeScale, 0.05f, 10.0f);
-    float alphaAtt[3]{}, alphaRel[3]{}, inGainLin[3]{};
+    float alphaAtt[3]{}, alphaRel[3]{}, inGainLin[3]{}, unityEqPowerSq[3]{};
     bool anySolo = false;
     for (int b = 0; b < 3; ++b) {
         const auto& bp = params.bands[b];
         if (bp.solo) anySolo = true;
-        // True 1st-order ballistics: in Peak mode attack captures 3x faster than RMS power integration
         const float modeAttScale = params.rmsMode ? 1.0f : 0.35f;
         const float attSec = std::max(0.00008f, bp.attackMs * 0.001f * timeMul * modeAttScale);
         const float relSec = std::max(0.002f, bp.releaseMs * 0.001f * timeMul);
-        alphaAtt[b]  = std::exp(-1.0f / (attSec * fs));
-        alphaRel[b]  = std::exp(-1.0f / (relSec * fs));
-        inGainLin[b] = dbToLinear(bp.inGainDb);
+        alphaAtt[b]       = std::exp(-1.0f / (attSec * fs));
+        alphaRel[b]       = std::exp(-1.0f / (relSec * fs));
+        inGainLin[b]      = dbToLinear(bp.inGainDb);
+        unityEqPowerSq[b] = dbToPower(computeBandUnityEquilibriumDb(bp, params));
     }
 
     const float masterOutLin = dbToLinear(params.masterOutDb);
@@ -167,28 +192,29 @@ void PhatDynamicsEngine::processBlock(
         });
 
         // Dormant Cold-Start Protection:
-        // Never wind up +48 dB (251x) upward VCA gain on post-reset digital silence (0.00000)!
+        // Never wind up +51.6 dB (381x) or +15.5 dB (6x) OTT VCA gain on post-reset digital silence!
         if (m_waitingFirstAudio) {
-            if (rawInputPowerSq < 1e-11f) {
-                float outL = alignedDryL * masterOutLin;
-                float outR = alignedDryR * masterOutLin;
+            if (rawInputPowerSq < 1e-9f) {
+                float outL = dryInL * masterOutLin;
+                float outR = dryInR * masterOutLin;
                 if (!std::isfinite(outL) || std::fabs(outL) < 1e-20f) outL = 0.0f;
                 if (!std::isfinite(outR) || std::fabs(outR) < 1e-20f) outR = 0.0f;
                 mainOut[n][0] = outL;
                 mainOut[n][1] = outR;
                 continue;
             }
-            // First active audio frame arrived! Pre-seed all 3 band envelopes so there is ZERO cold-start upward pop!
+            // First active audio frame arrived! Seed all 3 band envelopes at >= unity-gain equilibrium (0 dB net gain!)
             m_waitingFirstAudio = false;
             m_wakeFade = 0.0f;
+            m_silentSamples = 0;
             for (int b = 0; b < 3; ++b) {
                 const auto& bp = params.bands[b];
                 auto& bs = m_bandState[b];
                 const float dL = detBandsL[b] * inGainLin[b];
                 const float dR = detBandsR[b] * inGainLin[b];
                 const float initBandSq = std::max({dL * dL, dR * dR, rawInputPowerSq * inGainLin[b] * inGainLin[b] * 0.35f});
-                // Seed at least at belowThresDb so upward compressor starts from neutral 0 dB lift instead of +36.1 dB!
-                bs.envPowerSq = std::max(initBandSq, dbToPower(bp.belowThresDb));
+                bs.envPowerSq  = std::max(initBandSq, unityEqPowerSq[b]);
+                bs.fastCrestSq = bs.envPowerSq;
                 const float seedDb = powerToDb(bs.envPowerSq);
                 const BandGainBreakdown gb = EvaluateBandDynamicCurve(seedDb, seedDb, bp, params);
                 bs.smoothedTotalGainLin = (bp.state == PhatBandState::Mute || (anySolo && !bp.solo))
@@ -196,6 +222,13 @@ void PhatDynamicsEngine::processBlock(
                     : dbToLinear(gb.totalAppliedDb);
             }
         }
+
+        if (rawInputPowerSq < 1e-10f) {
+            ++m_silentSamples;
+        } else {
+            m_silentSamples = 0;
+        }
+        const bool inSustainedDigitalSilence = (m_silentSamples > silenceHoldSamples);
 
         for (int b = 0; b < 3; ++b) {
             const auto& bp = params.bands[b];
@@ -209,16 +242,28 @@ void PhatDynamicsEngine::processBlock(
             const float peakPowerSq = std::max(sqL, sqR);
             const float linkedPowerSq = params.rmsMode ? (0.5f * (sqL + sqR)) : peakPowerSq;
 
-            // 2. Single-Stage 1st-Order Power Envelope Ballistics (zero 2nd-order lag on transients!)
-            const float coeff = (linkedPowerSq > bs.envPowerSq) ? alphaAtt[b] : alphaRel[b];
-            bs.envPowerSq = coeff * bs.envPowerSq + (1.0f - coeff) * linkedPowerSq;
-            if (bs.envPowerSq < kPowerFloor) bs.envPowerSq = kPowerFloor;
+            // 2. Single-Stage 1st-Order Power Envelope Ballistics + Silence Equilibrium Relaxation
+            if (inSustainedDigitalSilence) {
+                // During pure digital silence (< -100 dBFS) between notes, smoothly relax detector to 0 dB unity equilibrium
+                // so Note 2..N NEVER hits a +51.6 dB (381x) or +15.5 dB (6x) OTT gain spike!
+                bs.envPowerSq  = alphaSilenceRelax * bs.envPowerSq  + (1.0f - alphaSilenceRelax) * unityEqPowerSq[b];
+                bs.fastCrestSq = alphaSilenceRelax * bs.fastCrestSq + (1.0f - alphaSilenceRelax) * unityEqPowerSq[b];
+            } else {
+                const float coeff = (linkedPowerSq > bs.envPowerSq) ? alphaAtt[b] : alphaRel[b];
+                bs.envPowerSq = coeff * bs.envPowerSq + (1.0f - coeff) * linkedPowerSq;
+                if (bs.envPowerSq < kPowerFloor) bs.envPowerSq = kPowerFloor;
 
-            const float detLevelDb = powerToDb(bs.envPowerSq);
-            // Upward Transient Crest Guard:
-            // For any steady-state sine A*sin(wt), 0.5 * peakPowerSq <= 0.5 * A^2 == RMS power (0.000 dB steady-state impact!),
-            // while on a sudden transient after 10s of quiet noise, 0.5 * peakPowerSq instantly prevents stale +36 dB upward boost!
-            const float belowGuardDb = powerToDb(std::max(bs.envPowerSq, 0.5f * peakPowerSq));
+                const float rmsEquivPeakSq = 0.5f * peakPowerSq;
+                const float fCoeff = (rmsEquivPeakSq > bs.fastCrestSq) ? alphaFastAtt : alphaFastRel;
+                bs.fastCrestSq = fCoeff * bs.fastCrestSq + (1.0f - fCoeff) * rmsEquivPeakSq;
+                if (bs.fastCrestSq < kPowerFloor) bs.fastCrestSq = kPowerFloor;
+            }
+
+            // Above-Threshold Crest Protection (-6 dB below 0.6ms fast RMS crest):
+            // 0.000 dB impact on steady-state & musical < 6 dB crests, while capping violent post-silence transient overshoots!
+            const float aboveDetSq  = std::max(bs.envPowerSq, bs.fastCrestSq * 0.25f);
+            const float detLevelDb  = powerToDb(aboveDetSq);
+            const float belowGuardDb = powerToDb(std::max({bs.envPowerSq, bs.fastCrestSq, 0.5f * peakPowerSq}));
             const BandGainBreakdown gb = EvaluateBandDynamicCurve(detLevelDb, belowGuardDb, bp, params);
 
             const float targetGainLin = (bp.state == PhatBandState::Mute || (anySolo && !bp.solo))
@@ -239,7 +284,7 @@ void PhatDynamicsEngine::processBlock(
             blockBandOutSq[b] = std::max(blockBandOutSq[b], bandOutSq);
             m_monPeakBandSq[b] = std::max(m_monPeakBandSq[b], bandOutSq);
 
-            blockDetDb[b]   = detLevelDb;
+            blockDetDb[b]   = powerToDb(bs.envPowerSq);
             blockBelowDb[b] = gb.belowDb * params.amount;
             blockAboveDb[b] = gb.aboveDb * params.amount;
             blockDynDb[b]   = (gb.belowDb + gb.aboveDb) * params.amount;
@@ -247,20 +292,29 @@ void PhatDynamicsEngine::processBlock(
         }
         netDynAvg *= (1.0f / 3.0f);
 
-        // 3. Phase-Coherent LMH Mix + Clickless 4ms Post-Reset Wake Ramp + Master Output + Optional Soft Ceiling
-        float effWetMix = lmhMix;
+        // 3. Phase-Coherent LMH Mix + Clickless 8ms Hot-Insert Crossfade from Raw Dry + Smooth Enable Crossfade!
+        float compL = (alignedDryL * (1.0f - lmhMix) + wetSumL * lmhMix) * masterOutLin;
+        float compR = (alignedDryR * (1.0f - lmhMix) + wetSumR * lmhMix) * masterOutLin;
+        if (params.softCeiling) {
+            compL = softClip0dB(compL);
+            compR = softClip0dB(compR);
+        }
+
         if (m_wakeFade < 1.0f) {
             m_wakeFade = std::min(1.0f, m_wakeFade + wakeFadeStep);
-            const float smoothWake = m_wakeFade * m_wakeFade * (3.0f - 2.0f * m_wakeFade);
-            effWetMix *= smoothWake;
+            const float w = m_wakeFade * m_wakeFade * (3.0f - 2.0f * m_wakeFade);
+            compL = dryInL * (1.0f - w) + compL * w;
+            compR = dryInR * (1.0f - w) + compR * w;
         }
-        float outL = (alignedDryL * (1.0f - effWetMix) + wetSumL * effWetMix) * masterOutLin;
-        float outR = (alignedDryR * (1.0f - effWetMix) + wetSumR * effWetMix) * masterOutLin;
 
-        if (params.softCeiling) {
-            outL = softClip0dB(outL);
-            outR = softClip0dB(outR);
+        if (params.enabled) {
+            if (m_enableFade < 1.0f) m_enableFade = std::min(1.0f, m_enableFade + enableFadeStep);
+        } else {
+            if (m_enableFade > 0.0f) m_enableFade = std::max(0.0f, m_enableFade - enableFadeStep);
         }
+
+        float outL = (m_enableFade >= 0.9999f) ? compL : (dryInL * (1.0f - m_enableFade) + compL * m_enableFade);
+        float outR = (m_enableFade >= 0.9999f) ? compR : (dryInR * (1.0f - m_enableFade) + compR * m_enableFade);
 
         if (!std::isfinite(outL) || std::fabs(outL) < 1e-20f) outL = 0.0f;
         if (!std::isfinite(outR) || std::fabs(outR) < 1e-20f) outR = 0.0f;
@@ -300,6 +354,12 @@ void PhatDynamicsEngine::processBlock(
             }
         }
     }
+
+    const bool blockActive = (blockInSq > 1e-10f || blockOutSq > 1e-10f);
+    if (blockActive || m_lastBlockWasActive) {
+        m_visGen.fetch_add(1u, std::memory_order_relaxed);
+    }
+    m_lastBlockWasActive = blockActive;
 
     for (int b = 0; b < 3; ++b) {
         m_meterDetDb[b].store(std::clamp(blockDetDb[b], -80.0f, 12.0f), std::memory_order_relaxed);

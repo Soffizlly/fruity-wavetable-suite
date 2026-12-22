@@ -773,7 +773,7 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
         }
     }
 
-    SetTimer(hwnd, kRepaintTimerId, 16, nullptr);
+    SetTimer(hwnd, kRepaintTimerId, 33, nullptr);
     InvalidateRect(hwnd, nullptr, FALSE);
     return true;
 }

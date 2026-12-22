@@ -14,16 +14,15 @@ namespace fwt::ui::FLWidgets {
     // Official FL Studio Section Title (slanted condensed Cuprum uppercase like Ogun "TIMBRE", "UNISON )(", "FILTER")
     void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& title);
 
-    // Official FL Studio Bottom Footer Bar with bespoke vector logo + optional Zoom pill + Enable LED
-    void DrawFLFooterBar(
+    // Top Toolbar / Header UI Zoom % Pill + Recessed FL Orange Enable LED (replaces bottom footer across the suite!)
+    void DrawFLTopEnableAndZoom(
         VectorCanvas& c,
-        int y, int height,
-        const std::string& prefixWatermark,
-        const std::string& moduleName,
+        const RectI& zoomRect,
+        float currentUserScale,
+        bool zoomHovered,
+        const RectI& enableRect,
         bool enabled,
-        RectI* outEnableHitBox = nullptr,
-        float currentUserScale = 1.0f,
-        RectI* outZoomHitBox = nullptr);
+        bool enableHovered);
 
     // Official FL Studio Chamfered Tab (exact match to VFX Envelope "Velocity | Pitch | Pan | Mod X | Mod Y")
     void DrawFLTab(

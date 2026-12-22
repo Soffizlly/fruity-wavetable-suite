@@ -501,6 +501,14 @@ public:
         outHasSignal = (peak > 1e-4f);
     }
 
+    bool hasActiveScopeSignal() const noexcept {
+        return m_scopeActive.load(std::memory_order_relaxed);
+    }
+
+    uint32_t scopeWriteGeneration() const noexcept {
+        return m_scopeWriteIdx.load(std::memory_order_relaxed);
+    }
+
 private:
     float m_sampleRate = 44100.0f;
     float m_invSampleRate = 1.0f / 44100.0f;
@@ -563,6 +571,7 @@ private:
 
     std::array<std::atomic<float>, kScopeSize> m_scopeRing{};
     std::atomic<uint32_t> m_scopeWriteIdx{0};
+    std::atomic<bool> m_scopeActive{false};
     int m_scopeDecimCounter = 0;
 
     void updateFixedFilters() noexcept {
@@ -664,6 +673,9 @@ private:
     }
 
     void pushScopeSample(float mono) noexcept {
+        if (std::fabs(mono) > 1e-4f) {
+            m_scopeActive.store(true, std::memory_order_relaxed);
+        }
         if (++m_scopeDecimCounter >= 8) {
             m_scopeDecimCounter = 0;
             const uint32_t idx = m_scopeWriteIdx.fetch_add(1u, std::memory_order_relaxed) & (kScopeSize - 1);
@@ -672,8 +684,12 @@ private:
     }
 
     void pushScopeSilent() noexcept {
-        const uint32_t idx = m_scopeWriteIdx.fetch_add(1u, std::memory_order_relaxed) & (kScopeSize - 1);
-        m_scopeRing[idx].store(0.0f, std::memory_order_relaxed);
+        if (m_scopeActive.exchange(false, std::memory_order_relaxed)) {
+            for (int i = 0; i < kScopeSize; ++i) {
+                m_scopeRing[i].store(0.0f, std::memory_order_relaxed);
+            }
+            m_scopeWriteIdx.fetch_add(1u, std::memory_order_relaxed);
+        }
     }
 };
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.9 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.10 LANGUAGES CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -36,7 +36,6 @@ add_library(fwt_core STATIC
     src/dsp/PhatDynamicsEngine.cpp
     src/link/FruityLinkHub.cpp
     src/ui/VectorCanvas.cpp
-    src/ui/PluginLogos.cpp
     src/ui/FLWidgets.cpp
     $<$<NOT:$<BOOL:${APPLE}>>:src/ui/PlatformWindow_Win32.cpp>
     $<$<BOOL:${APPLE}>:src/ui/PlatformWindow_Mac.mm>

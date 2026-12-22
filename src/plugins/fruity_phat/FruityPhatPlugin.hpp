@@ -137,7 +137,9 @@ private:
     int m_hoveredBandTab = -1;
     bool m_linkBands = false;
     bool m_freezeMonitor = false;
+    bool m_hoverZoom = false;
     int m_monitorSpeed = 4; // 1 (fast) .. 12 (slow)
+    uint32_t m_lastRenderedVisGen = 0;
 
     int m_hoveredParam = -1;
     int m_draggingParam = -1;

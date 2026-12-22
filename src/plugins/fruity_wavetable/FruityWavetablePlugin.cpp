@@ -64,14 +64,16 @@ TFruityPlugInfo gPlugInfo = {
     {0}
 };
 
-// Pure FL Studio Vector Layout (520 x 394 — modeled directly on VFX Envelope + Ogun)
+// Pure FL Studio Vector Layout (520 x 360 — zero bottom footer, top-bar Enable & UI %, modeled on VFX Envelope + Ogun)
 namespace Layout {
     // Top Tab Strip (y = 0..28, bg #262B30)
-    constexpr ui::RectI kSlotBadge{46, 5, 48, 19};
-    constexpr ui::RectI kWrapPill{104, 5, 48, 19};
-    constexpr ui::RectI kUnisonPill{156, 5, 54, 19};
-    constexpr ui::RectI kTab2D{358, 4, 82, 24};
-    constexpr ui::RectI kTab3D{432, 4, 82, 24}; // Overlapping BtnGap=-8 exact VFX Envelope TargetSelect style!
+    constexpr ui::RectI kSlotBadge {42,  5, 46, 19};
+    constexpr ui::RectI kWrapPill  {94,  5, 46, 19};
+    constexpr ui::RectI kUnisonPill{144, 5, 52, 19};
+    constexpr ui::RectI kZoomPill  {216, 5, 44, 19};
+    constexpr ui::RectI kEnableHit {268, 4, 72, 20};
+    constexpr ui::RectI kTab2D     {358, 4, 82, 24};
+    constexpr ui::RectI kTab3D     {432, 4, 82, 24}; // Overlapping BtnGap=-8 exact VFX Envelope TargetSelect style!
 
     // FL Studio Toolbar Strip (y = 28..64, bg #2E343A — like VFX Envelope Color / Low / High / MODE bar!)
     constexpr ui::RectI kOpenBtn{8, 35, 24, 22};
@@ -88,7 +90,7 @@ namespace Layout {
     // Center #212830 FL Studio Gridded Graph Screen (y = 66..268)
     constexpr ui::RectI kGraph{8, 66, 504, 202};
 
-    // Lower Ogun-style Flat Panels (y = 274..354)
+    // Lower Ogun-style Flat Panels (y = 274..354, flush 6px bottom margin to 360)
     constexpr ui::RectI kPanelPhase{8, 274, 204, 80};
     constexpr ui::RectI kPanelVfx{216, 274, 172, 80};
     constexpr ui::RectI kPanelOut{392, 274, 120, 80};
@@ -102,10 +104,6 @@ namespace Layout {
 
     constexpr ui::RectI kModXDrop{266, 298, 114, 20};
     constexpr ui::RectI kModYDrop{266, 324, 114, 20};
-
-    // Bottom Official FL Watermark + Enable LED Footer (y = 358..394)
-    constexpr int kFooterY = 358;
-    constexpr int kFooterH = 36;
 }
 
 } // namespace
@@ -141,6 +139,7 @@ FruityWavetablePlugin::FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost
 }
 
 void FruityWavetablePlugin::setPatcherWindowIdForTest(uint64_t wndId) noexcept {
+    m_inPatcher = true;
     m_patcherWindowId = wndId;
     link::FruityLinkHub::Instance().updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
     m_instanceLabel = link::FruityLinkHub::Instance().getWavetableLabel(m_instanceUid);
@@ -196,10 +195,19 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
 
         case FPD_Flush:
             m_engine.killAllVoices();
+            m_idleBeaconBlocksRemaining.store(8, std::memory_order_relaxed);
+            return 0;
+
+        case FPD_RoutingChanged:
+            m_idleBeaconBlocksRemaining.store(8, std::memory_order_relaxed);
             return 0;
 
         case FPD_PreferredNumIO:
-            m_inPatcher = true;
+            if (!m_inPatcher) {
+                m_inPatcher = true;
+                m_idleBeaconBlocksRemaining.store(8, std::memory_order_relaxed);
+                if (m_window.isOpen()) m_window.requestRepaint();
+            }
             if (Index == 0) return -1; // No audio inputs
             if (Index == 1) return 0;  // Default stereo audio output (Yellow pin)
             if (Index == 2) return -1; // No extra green output pin!
@@ -259,6 +267,7 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
 void _stdcall FruityWavetablePlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityWavetablePlugin::Idle_Public() {
+    if (!m_inPatcher) return;
     auto& hub = link::FruityLinkHub::Instance();
     if (m_mixerTrackIdx < 0) {
         int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
@@ -462,6 +471,10 @@ void _stdcall FruityWavetablePlugin::Eff_Render(PWAV32FS, PWAV32FS, int) {}
 
 void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length) {
     if (!DestBuffer || Length <= 0) return;
+    if (!m_inPatcher) {
+        Length = 0;
+        return;
+    }
 
     auto& hub = link::FruityLinkHub::Instance();
     if (m_params[kWTParam_Enabled].load(std::memory_order_relaxed) == 0) {
@@ -485,19 +498,18 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
         }
     }
 
-    // Update UI status badges from any cable-connected or claimed Warp Distortion / Unison modules
-    link::LinkedSynthesisState visLinked;
-    hub.queryLinkedState(m_instanceUid, visLinked, false);
-    m_uiHasWrap.store(visLinked.hasLinkedWrap, std::memory_order_relaxed);
-    m_uiHasUnison.store(visLinked.hasLinkedUnison, std::memory_order_relaxed);
-
     if (!m_engine.hasPendingAudio()) {
-        // When idle in Patcher/Mixer, emit the silent -220 dBFS (1e-11f) balanced anti-phase cable beacon
-        // so downstream Fruity Warp Distortion & Fruity Unison auto-detect the yellow audio cable immediately!
-        if (m_hubSlot >= 0) {
+        // Emit up to 8 brief -220 dBFS beacon blocks right after load/routing change for instant idle cable discovery,
+        // then return Length = 0 so FL Studio & downstream effects consume 0.00% CPU while idle!
+        const int rem = m_idleBeaconBlocksRemaining.load(std::memory_order_relaxed);
+        if (rem > 0 && m_hubSlot >= 0) {
+            m_idleBeaconBlocksRemaining.store(rem - 1, std::memory_order_relaxed);
             link::CableTracer::WriteIdleBeacon(reinterpret_cast<float (*)[2]>(DestBuffer), Length, m_hubSlot);
             hub.publishWavetableRenderBlock(m_hubSlot, 0ULL, nullptr);
         } else {
+            if (m_hubSlot >= 0) {
+                hub.publishWavetableRenderBlock(m_hubSlot, 0ULL, nullptr);
+            }
             Length = 0;
         }
         return;
@@ -551,7 +563,7 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
 }
 
 TVoiceHandle _stdcall FruityWavetablePlugin::TriggerVoice(PVoiceParams VoiceParams, intptr_t SetTag) {
-    if (!VoiceParams) return FVH_Null;
+    if (!VoiceParams || !m_inPatcher) return FVH_Null;
     dsp::UnisonParams liveUni{};
     if (!link::FruityLinkHub::Instance().queryLinkedUnison(m_instanceUid, liveUni)) {
         liveUni.enabled = false;
@@ -739,17 +751,43 @@ int FruityWavetablePlugin::hitTestParam(int x, int y) const noexcept {
 }
 
 void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
-    c.clear(ui::FLTheme::kPanelMain);
+    if (!m_inPatcher) {
+        ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
+        c.drawResizeCornerGrip(false);
+        return;
+    }
+
+    constexpr uint64_t kBackdropKey = 0x57545F42475F3130ULL; // "WT_BG_10"
+    if (!c.restoreBackdrop(kBackdropKey)) {
+        c.clear(ui::FLTheme::kPanelMain);
+
+        // 1. Static Upper Tab Strip (#262B30) + Toolbar Strip (#2E343A)
+        c.fillRect(0, 0, kEditorWidth, 28, ui::FLTheme::kTabStripBg);
+        c.fillRect(0, 27, kEditorWidth, 1, ui::FLTheme::kGrooveDark);
+        c.drawTextRole(10.0f, 7.0f, "Link", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular, ui::TextAlign::Left);
+
+        c.fillRect(0, 28, kEditorWidth, 36, ui::FLTheme::kPanelToolbar);
+        c.fillRect(0, 63, kEditorWidth, 1, ui::FLTheme::kGrooveDark);
+
+        // 2. Static Lower Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
+        c.drawFLFlatPanel(Layout::kPanelPhase.x, Layout::kPanelPhase.y, Layout::kPanelPhase.w, Layout::kPanelPhase.h, ui::FLTheme::kPanelMain);
+        c.drawFLFlatPanel(Layout::kPanelVfx.x, Layout::kPanelVfx.y, Layout::kPanelVfx.w, Layout::kPanelVfx.h, ui::FLTheme::kPanelMain);
+        c.drawFLFlatPanel(Layout::kPanelOut.x, Layout::kPanelOut.y, Layout::kPanelOut.w, Layout::kPanelOut.h, ui::FLTheme::kPanelMain);
+        c.applyFLVectorGradient(ui::RectI{0, 268, kEditorWidth, kEditorHeight - 268}, -70.0f, 8.0f, 0.46f, 0.40f);
+
+        ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelPhase.x) + 8.0f, static_cast<float>(Layout::kPanelPhase.y) + 4.0f, "PHASE & TABLE");
+        ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelVfx.x) + 8.0f, static_cast<float>(Layout::kPanelVfx.y) + 4.0f, "MODULATION");
+        ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelOut.x) + 8.0f, static_cast<float>(Layout::kPanelOut.y) + 4.0f, "OUTPUT");
+
+        c.drawTextRole(static_cast<float>(Layout::kPanelVfx.x) + 9.0f, 301.0f, "Mod X", 11.5f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
+        c.drawTextRole(static_cast<float>(Layout::kPanelVfx.x) + 9.0f, 327.0f, "Mod Y", 11.5f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
+
+        c.saveBackdrop(kBackdropKey);
+    }
+
     const bool enabled = (m_params[kWTParam_Enabled].load() != 0);
-
-    // 1. Upper Tab Strip (#262B30 — exact VFX Envelope top tab bar!)
-    c.fillRect(0, 0, kEditorWidth, 28, ui::FLTheme::kTabStripBg);
-    c.fillRect(0, 27, kEditorWidth, 1, ui::FLTheme::kGrooveDark);
-
-    c.drawTextRole(10.0f, 7.0f, "Link", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular, ui::TextAlign::Left);
     ui::FLWidgets::DrawFLSageSlotBadge(c, Layout::kSlotBadge, m_instanceLabel, true);
 
-    // Small FL-style flat module link indicator boxes (like 1..16 boxes in VFX Envelope!)
     auto drawLinkPill = [&](const ui::RectI& r, const char* txt, bool linked) {
         c.fillRoundedRectGradient(static_cast<float>(r.x), static_cast<float>(r.y),
                                   static_cast<float>(r.w), static_cast<float>(r.h),
@@ -764,7 +802,11 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     drawLinkPill(Layout::kWrapPill, "Warp", m_uiHasWrap.load());
     drawLinkPill(Layout::kUnisonPill, "Unison", m_uiHasUnison.load());
 
-    // Draw inactive tab FIRST and active tab ON TOP so the overlapping diagonal wing merges seamlessly like VFX Envelope!
+    // Relocated Top-Bar UI % Zoom Pill + Recessed FL Orange Enable LED (ZERO bottom footer, ZERO logo!)
+    ui::FLWidgets::DrawFLTopEnableAndZoom(
+        c, Layout::kZoomPill, m_window.userScale(), m_hoverZoom,
+        Layout::kEnableHit, enabled, m_hoverEnable);
+
     if (m_view3D) {
         ui::FLWidgets::DrawFLTab(c, Layout::kTab2D, "2D Wave", false, ui::FLTheme::kFLAmber);
         ui::FLWidgets::DrawFLTab(c, Layout::kTab3D, "3D Table", true, ui::FLTheme::kFLAmber);
@@ -772,10 +814,6 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         ui::FLWidgets::DrawFLTab(c, Layout::kTab3D, "3D Table", false, ui::FLTheme::kFLAmber);
         ui::FLWidgets::DrawFLTab(c, Layout::kTab2D, "2D Wave", true, ui::FLTheme::kFLAmber);
     }
-
-    // 2. FL Studio Toolbar Strip (#2E343A — exact VFX Envelope Color/Low/High/MODE strip!)
-    c.fillRect(0, 28, kEditorWidth, 36, ui::FLTheme::kPanelToolbar);
-    c.fillRect(0, 63, kEditorWidth, 1, ui::FLTheme::kGrooveDark);
 
     std::shared_ptr<dsp::WavetableData> wtSnap;
     {
@@ -834,16 +872,7 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         m_view3D, m_dragHovering, extPreviewPtr,
         shaperFn, shaperCtx);
 
-    // 4. Lower Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
-    c.drawFLFlatPanel(Layout::kPanelPhase.x, Layout::kPanelPhase.y, Layout::kPanelPhase.w, Layout::kPanelPhase.h, ui::FLTheme::kPanelMain);
-    c.drawFLFlatPanel(Layout::kPanelVfx.x, Layout::kPanelVfx.y, Layout::kPanelVfx.w, Layout::kPanelVfx.h, ui::FLTheme::kPanelMain);
-    c.drawFLFlatPanel(Layout::kPanelOut.x, Layout::kPanelOut.y, Layout::kPanelOut.w, Layout::kPanelOut.h, ui::FLTheme::kPanelMain);
-    c.applyFLVectorGradient(ui::RectI{0, 268, kEditorWidth, 90}, -70.0f, 8.0f, 0.46f, 0.40f);
-
-    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelPhase.x) + 8.0f, static_cast<float>(Layout::kPanelPhase.y) + 4.0f, "PHASE & TABLE");
-    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelVfx.x) + 8.0f, static_cast<float>(Layout::kPanelVfx.y) + 4.0f, "MODULATION");
-    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(Layout::kPanelOut.x) + 8.0f, static_cast<float>(Layout::kPanelOut.y) + 4.0f, "OUTPUT");
-
+    // 4. Dynamic Lower Knobs & Mod X / Mod Y Dropdowns (static panels & titles already blitted from backdrop cache!)
     for (int i = 0; i < 5; ++i) {
         int pid = Layout::kKnobParamIds[i];
         const auto& spec = kParamSpecs[pid];
@@ -859,17 +888,9 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber);
     }
 
-    c.drawTextRole(static_cast<float>(Layout::kPanelVfx.x) + 9.0f, 301.0f, "Mod X", 11.5f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
     ui::FLWidgets::DrawFLDropdown(c, Layout::kModXDrop, dsp::VoiceModTargetName(core.modXTarget), m_hoveredParam == kWTParam_ModXTarget);
-
-    c.drawTextRole(static_cast<float>(Layout::kPanelVfx.x) + 9.0f, 327.0f, "Mod Y", 11.5f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
     ui::FLWidgets::DrawFLDropdown(c, Layout::kModYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget);
 
-    // 5. Bespoke Vector Logo + High-DPI Zoom Pill + Enable LED Footer + Resize Corner Grip
-    ui::FLWidgets::DrawFLFooterBar(
-        c, Layout::kFooterY, Layout::kFooterH,
-        "FRUITY", "Wavetable", enabled,
-        &m_enableHitRect, m_window.userScale(), &m_zoomHitRect);
     c.drawResizeCornerGrip(false);
 }
 
@@ -878,6 +899,7 @@ void FruityWavetablePlugin::onTimerTick() {
 }
 
 void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
+    if (!m_inPatcher) return;
     if (m_hubSlot >= 0) {
         link::FruityLinkHub::Instance().touchWavetable(m_hubSlot);
     }
@@ -887,7 +909,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
     if (button == ui::MouseButton::Right) {
         if (pid >= 0) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), pid);
-        } else if (m_enableHitRect.contains(x, y)) {
+        } else if (Layout::kEnableHit.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kWTParam_Enabled);
         } else if (Layout::kGraph.contains(x, y)) {
             m_view3D = !m_view3D;
@@ -903,12 +925,12 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
 
     if (button != ui::MouseButton::Left) return;
 
-    if (m_enableHitRect.contains(x, y)) {
+    if (Layout::kEnableHit.contains(x, y)) {
         setParamFromUI(kWTParam_Enabled, m_params[kWTParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y)) {
-        m_window.showZoomPopup(m_zoomHitRect.x, m_zoomHitRect.y - 120);
+    if (Layout::kZoomPill.contains(x, y)) {
+        m_window.showZoomPopup(Layout::kZoomPill.x, Layout::kZoomPill.bottom());
         return;
     }
 
@@ -1170,6 +1192,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
 }
 
 void FruityWavetablePlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
+    if (!m_inPatcher) return;
     if (m_scrubbingViewer) {
         float sensitivity = mods.ctrl ? 500.0f : 150.0f;
         float delta = static_cast<float>(m_dragStartY - y) / sensitivity;
@@ -1193,8 +1216,12 @@ void FruityWavetablePlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
     }
 
     int hov = hitTestParam(x, y);
-    if (hov != m_hoveredParam) {
+    bool hovEn = Layout::kEnableHit.contains(x, y);
+    bool hovZm = Layout::kZoomPill.contains(x, y);
+    if (hov != m_hoveredParam || hovEn != m_hoverEnable || hovZm != m_hoverZoom) {
         m_hoveredParam = hov;
+        m_hoverEnable  = hovEn;
+        m_hoverZoom    = hovZm;
         if (hov >= 0) sendParamHint(hov);
         m_window.requestRepaint();
     }
@@ -1202,13 +1229,16 @@ void FruityWavetablePlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
 
 void FruityWavetablePlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyModifiers) {
     if (button == ui::MouseButton::Left) {
-        m_draggingParam = -1;
-        m_scrubbingViewer = false;
-        m_window.requestRepaint();
+        if (m_draggingParam != -1 || m_scrubbingViewer) {
+            m_draggingParam = -1;
+            m_scrubbingViewer = false;
+            m_window.requestRepaint();
+        }
     }
 }
 
 void FruityWavetablePlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
+    if (!m_inPatcher) return;
     int pid = hitTestParam(x, y);
     if (pid < 0 && Layout::kGraph.contains(x, y)) pid = kWTParam_WtPos;
     if (pid >= 0) {
@@ -1225,19 +1255,23 @@ void FruityWavetablePlugin::onMouseWheel(int x, int y, float deltaSteps, ui::Key
 }
 
 void FruityWavetablePlugin::onMouseLeave() {
-    if (m_hoveredParam != -1) {
+    if (m_hoveredParam != -1 || m_hoverEnable || m_hoverZoom) {
         m_hoveredParam = -1;
+        m_hoverEnable = false;
+        m_hoverZoom = false;
         m_window.requestRepaint();
     }
 }
 
 void FruityWavetablePlugin::onFileDropped(const std::string& utf8FilePath) {
+    if (!m_inPatcher) return;
     if (loadWavetableFromFile(utf8FilePath)) {
         m_window.requestRepaint();
     }
 }
 
 ui::CursorKind FruityWavetablePlugin::onQueryCursor(int x, int y) const noexcept {
+    if (!m_inPatcher) return ui::CursorKind::Arrow;
     if (m_draggingParam >= 0 || m_scrubbingViewer) {
         return ui::CursorKind::SizeNS;
     }
@@ -1252,8 +1286,8 @@ ui::CursorKind FruityWavetablePlugin::onQueryCursor(int x, int y) const noexcept
         Layout::kSlotBadge.contains(x, y) || Layout::kWrapPill.contains(x, y) ||
         Layout::kUnisonPill.contains(x, y) || Layout::kOpenBtn.contains(x, y) ||
         Layout::kWtDropdown.contains(x, y) || Layout::kPrevBtn.contains(x, y) ||
-        Layout::kNextBtn.contains(x, y) || m_enableHitRect.contains(x, y) ||
-        (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y))) {
+        Layout::kNextBtn.contains(x, y) || Layout::kEnableHit.contains(x, y) ||
+        Layout::kZoomPill.contains(x, y)) {
         return ui::CursorKind::Hand;
     }
     return ui::CursorKind::Arrow;

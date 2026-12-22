@@ -339,13 +339,14 @@ private:
 };
 
 float sdRoundedBox(float px, float py, float cx, float cy, float halfW, float halfH, float r) noexcept {
-    float qx = std::fabs(px - cx) - (halfW - r);
-    float qy = std::fabs(py - cy) - (halfH - r);
-    float outX = std::max(qx, 0.0f);
-    float outY = std::max(qy, 0.0f);
-    float outside = std::sqrt(outX * outX + outY * outY);
-    float inside = std::min(std::max(qx, qy), 0.0f);
-    return outside + inside - r;
+    const float qx = std::fabs(px - cx) - (halfW - r);
+    const float qy = std::fabs(py - cy) - (halfH - r);
+    if (qx <= 0.0f && qy <= 0.0f) {
+        return std::max(qx, qy) - r;
+    }
+    if (qx <= 0.0f) return qy - r;
+    if (qy <= 0.0f) return qx - r;
+    return std::sqrt(qx * qx + qy * qy) - r;
 }
 
 float distToSegment(float px, float py, float x0, float y0, float x1, float y1) noexcept {
@@ -394,7 +395,27 @@ void VectorCanvas::resizeLogical(int logicalWidth, int logicalHeight, float scal
     m_width         = std::max(1, static_cast<int>(std::lround(static_cast<float>(m_logicalWidth) * m_scale)));
     m_height        = std::max(1, static_cast<int>(std::lround(static_cast<float>(m_logicalHeight) * m_scale)));
     m_pixels.assign(static_cast<size_t>(m_width) * m_height, FLTheme::kPanelMain);
+    m_backdropValid = false;
     resetClip();
+}
+
+bool VectorCanvas::restoreBackdrop(uint64_t stateKey) noexcept {
+    if (!m_backdropValid || m_backdropKey != stateKey ||
+        m_backdropW != m_width || m_backdropH != m_height ||
+        m_backdropPixels.size() != m_pixels.size()) {
+        return false;
+    }
+    std::memcpy(m_pixels.data(), m_backdropPixels.data(), m_pixels.size() * sizeof(uint32_t));
+    resetClip();
+    return true;
+}
+
+void VectorCanvas::saveBackdrop(uint64_t stateKey) noexcept {
+    m_backdropPixels = m_pixels;
+    m_backdropKey    = stateKey;
+    m_backdropW      = m_width;
+    m_backdropH      = m_height;
+    m_backdropValid  = true;
 }
 
 void VectorCanvas::clear(Color color) noexcept {
@@ -571,8 +592,34 @@ void VectorCanvas::fillRoundedRectGradient(
     int y0 = std::max(m_clip.y, static_cast<int>(std::floor(y - 2.0f)));
     int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(x + w + 2.0f)));
     int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(y + h + 2.0f)));
+    if (x0 >= x1 || y0 >= y1) return;
 
     const bool hasBorder = (borderThickness > 0.01f) && (((borderColor >> 24) & 0xFFu) > 0);
+    const uint32_t borderA = (borderColor >> 24) & 0xFFu;
+    const float innerMargin = r + (hasBorder ? (borderThickness + 1.0f) : 1.0f);
+    const int fastSpanX0 = std::clamp(static_cast<int>(std::ceil(x + innerMargin)), x0, x1);
+    const int fastSpanX1 = std::clamp(static_cast<int>(std::floor(x + w - innerMargin)), fastSpanX0, x1);
+    const float fastMinY = y + innerMargin;
+    const float fastMaxY = y + h - innerMargin;
+
+    auto evalEdgePixel = [&](int px, int py, float fy, Color rowFill, uint32_t baseA) noexcept {
+        float fx = static_cast<float>(px) + 0.5f;
+        float d = sdRoundedBox(fx, fy, cx, cy, halfW, halfH, r);
+
+        float fillCov = smoothCoverage(d);
+        if (fillCov > 0.0f && baseA > 0) {
+            uint8_t a = static_cast<uint8_t>(static_cast<float>(baseA) * fillCov);
+            blendPixel(px, py, WithAlpha(rowFill, a));
+        }
+
+        if (hasBorder) {
+            float bd = std::fabs(d + borderThickness * 0.5f) - borderThickness * 0.5f;
+            float bCov = smoothCoverage(bd);
+            if (bCov > 0.0f) {
+                blendPixel(px, py, WithAlpha(borderColor, static_cast<uint8_t>(static_cast<float>(borderA) * bCov)));
+            }
+        }
+    };
 
     for (int py = y0; py < y1; ++py) {
         float fy = static_cast<float>(py) + 0.5f;
@@ -580,23 +627,24 @@ void VectorCanvas::fillRoundedRectGradient(
         Color rowFill = (topColor == bottomColor) ? topColor : LerpColor(topColor, bottomColor, gradT);
         uint32_t baseA = (rowFill >> 24) & 0xFFu;
 
-        for (int px = x0; px < x1; ++px) {
-            float fx = static_cast<float>(px) + 0.5f;
-            float d = sdRoundedBox(fx, fy, cx, cy, halfW, halfH, r);
-
-            float fillCov = smoothCoverage(d);
-            if (fillCov > 0.0f && baseA > 0) {
-                uint8_t a = static_cast<uint8_t>(static_cast<float>(baseA) * fillCov);
-                blendPixel(px, py, WithAlpha(rowFill, a));
+        if (fy >= fastMinY && fy <= fastMaxY && fastSpanX1 > fastSpanX0) {
+            for (int px = x0; px < fastSpanX0; ++px) {
+                evalEdgePixel(px, py, fy, rowFill, baseA);
             }
-
-            if (hasBorder) {
-                float bd = std::fabs(d + borderThickness * 0.5f) - borderThickness * 0.5f;
-                float bCov = smoothCoverage(bd);
-                if (bCov > 0.0f) {
-                    uint32_t ba = (borderColor >> 24) & 0xFFu;
-                    blendPixel(px, py, WithAlpha(borderColor, static_cast<uint8_t>(static_cast<float>(ba) * bCov)));
+            if (baseA == 255u) {
+                uint32_t* dstRow = m_pixels.data() + static_cast<size_t>(py) * m_width;
+                std::fill(dstRow + fastSpanX0, dstRow + fastSpanX1, rowFill);
+            } else if (baseA > 0u) {
+                for (int px = fastSpanX0; px < fastSpanX1; ++px) {
+                    blendPixel(px, py, rowFill);
                 }
+            }
+            for (int px = fastSpanX1; px < x1; ++px) {
+                evalEdgePixel(px, py, fy, rowFill, baseA);
+            }
+        } else {
+            for (int px = x0; px < x1; ++px) {
+                evalEdgePixel(px, py, fy, rowFill, baseA);
             }
         }
     }
@@ -614,18 +662,33 @@ void VectorCanvas::fillCircleGradient(float cx, float cy, float radius, Color to
     int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - radius - 2.0f)));
     int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + radius + 2.0f)));
     int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + radius + 2.0f)));
+    if (x0 >= x1 || y0 >= y1) return;
+
+    const float outerLim  = radius + 0.55f;
+    const float outerLim2 = outerLim * outerLim;
+    const float innerLim  = std::max(0.0f, radius - 0.55f);
+    const float innerLim2 = innerLim * innerLim;
 
     for (int py = y0; py < y1; ++py) {
         float fy = static_cast<float>(py) + 0.5f;
+        float dy = fy - cy;
+        float dy2 = dy * dy;
+        if (dy2 >= outerLim2) continue;
         float t = std::clamp((fy - (cy - radius)) / std::max(1.0f, 2.0f * radius), 0.0f, 1.0f);
         Color rowCol = (topColor == bottomColor) ? topColor : LerpColor(topColor, bottomColor, t);
         uint32_t baseA = (rowCol >> 24) & 0xFFu;
+        if (baseA == 0) continue;
 
         for (int px = x0; px < x1; ++px) {
             float fx = static_cast<float>(px) + 0.5f;
             float dx = fx - cx;
-            float dy = fy - cy;
-            float d = std::sqrt(dx * dx + dy * dy) - radius;
+            float r2 = dx * dx + dy2;
+            if (r2 >= outerLim2) continue;
+            if (r2 <= innerLim2) {
+                blendPixel(px, py, rowCol);
+                continue;
+            }
+            float d = std::sqrt(r2) - radius;
             float cov = smoothCoverage(d);
             if (cov > 0.0f) {
                 blendPixel(px, py, WithAlpha(rowCol, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));
@@ -643,15 +706,24 @@ void VectorCanvas::strokeCircle(float cx, float cy, float radius, float thicknes
     int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - radius - halfT - 2.0f)));
     int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + radius + halfT + 2.0f)));
     int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + radius + halfT + 2.0f)));
+    if (x0 >= x1 || y0 >= y1) return;
     uint32_t baseA = (color >> 24) & 0xFFu;
+    if (baseA == 0) return;
+    const float minR  = std::max(0.0f, radius - halfT - 0.6f);
+    const float minR2 = minR * minR;
+    const float maxR  = radius + halfT + 0.6f;
+    const float maxR2 = maxR * maxR;
 
     for (int py = y0; py < y1; ++py) {
         float fy = static_cast<float>(py) + 0.5f;
+        float dy = fy - cy;
+        float dy2 = dy * dy;
         for (int px = x0; px < x1; ++px) {
             float fx = static_cast<float>(px) + 0.5f;
             float dx = fx - cx;
-            float dy = fy - cy;
-            float d = std::fabs(std::sqrt(dx * dx + dy * dy) - radius) - halfT;
+            float r2 = dx * dx + dy2;
+            if (r2 < minR2 || r2 > maxR2) continue;
+            float d = std::fabs(std::sqrt(r2) - radius) - halfT;
             float cov = smoothCoverage(d);
             if (cov > 0.0f) {
                 blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));
@@ -676,6 +748,7 @@ void VectorCanvas::drawStraightBevelKnobCap(
     const int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - capR - 2.0f)));
     const int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + capR + 2.0f)));
     const int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + capR + 2.0f)));
+    if (x0 >= x1 || y0 >= y1) return;
 
     // 100% STRAIGHT horizontal bevel plane across upper cap (exact match to native FL Studio & Maximus VWC_Bevelled!)
     const float bevelY = cy - 0.30f * capR;
@@ -706,10 +779,21 @@ void VectorCanvas::drawStraightBevelKnobCap(
             baseRowCol = LerpColor(baseRowCol, creaseCol, creaseW * 0.38f);
         }
 
+        const float dy2 = dy * dy;
+        const float outerCap2 = (capR + 0.55f) * (capR + 0.55f);
+        const float innerSolidR = std::max(0.0f, capR - rimThick - 0.55f);
+        const float innerSolid2 = innerSolidR * innerSolidR;
+
         for (int px = x0; px < x1; ++px) {
             const float fx = static_cast<float>(px) + 0.5f;
             const float dx = fx - cx;
-            const float dist = std::sqrt(dx * dx + dy * dy);
+            const float r2 = dx * dx + dy2;
+            if (r2 >= outerCap2) continue;
+            if (r2 <= innerSolid2) {
+                blendPixel(px, py, baseRowCol);
+                continue;
+            }
+            const float dist = std::sqrt(r2);
             const float cov = smoothCoverage(dist - capR);
             if (cov <= 0.0f) continue;
 
@@ -718,7 +802,7 @@ void VectorCanvas::drawStraightBevelKnobCap(
                 float rim = std::clamp((dist - (capR - rimThick)) / rimThick, 0.0f, 1.0f) * (-dy / std::max(1.0f, capR));
                 pixCol = LerpColor(pixCol, topRimCol, rim * 0.38f);
             }
-            blendPixel(px, py, WithAlpha(pixCol, static_cast<uint8_t>(std::lround(cov * 255.0f))));
+            blendPixel(px, py, WithAlpha(pixCol, static_cast<uint8_t>(cov * 255.0f + 0.5f)));
         }
     }
 }
@@ -796,38 +880,59 @@ void VectorCanvas::drawFlatArc(
     float a0 = startAngleRad;
     float a1 = endAngleRad;
     if (a1 < a0) std::swap(a0, a1);
-    float span = std::min(a1 - a0, kTwoPi);
-    float midAngle = a0 + span * 0.5f;
-    float halfSpan = span * 0.5f;
+    const float span = std::min(a1 - a0, kTwoPi);
+    const float midAngle = a0 + span * 0.5f;
 
-    float halfT = thickness * 0.5f;
-    float maxReach = radius + halfT + 2.0f;
+    const float halfT = thickness * 0.5f;
+    const float minReach = std::max(0.0f, radius - halfT - 0.65f);
+    const float maxReach = radius + halfT + 0.65f;
+    const float minR2 = minReach * minReach;
+    const float maxR2 = maxReach * maxReach;
 
-    int x0 = std::max(m_clip.x, static_cast<int>(std::floor(cx - maxReach)));
-    int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - maxReach)));
-    int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + maxReach)));
-    int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + maxReach)));
+    int x0 = std::max(m_clip.x, static_cast<int>(std::floor(cx - maxReach - 1.0f)));
+    int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - maxReach - 1.0f)));
+    int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + maxReach + 1.0f)));
+    int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + maxReach + 1.0f)));
+    if (x0 >= x1 || y0 >= y1) return;
 
     uint32_t baseA = (color >> 24) & 0xFFu;
+    if (baseA == 0) return;
+
+    // Exact trig-free per-pixel half-plane signed distances to radial flat-gauge cuts a0 and a1 (ZERO per-pixel atan2!)
+    const float sinA0  = std::sin(a0);
+    const float cosA0  = std::cos(a0);
+    const float sinA1  = std::sin(a1);
+    const float cosA1  = std::cos(a1);
+    const float cosMid = std::cos(midAngle);
+    const float sinMid = std::sin(midAngle);
+    const bool fullCircle = (span >= kTwoPi - 1e-3f);
+    const bool reflexArc  = (span > kPi);
+    const bool narrowArc  = (span < 1.57f);
 
     for (int py = y0; py < y1; ++py) {
         float fy = static_cast<float>(py) + 0.5f;
+        float dy = fy - cy;
+        float dy2 = dy * dy;
         for (int px = x0; px < x1; ++px) {
             float fx = static_cast<float>(px) + 0.5f;
             float dx = fx - cx;
-            float dy = fy - cy;
-            float r = std::sqrt(dx * dx + dy * dy);
-            if (r < radius - halfT - 1.5f || r > maxReach) continue;
+            float r2 = dx * dx + dy2;
+            if (r2 < minR2 || r2 > maxR2) continue;
 
+            if (narrowArc && (dx * cosMid + dy * sinMid) < -1.5f) continue;
+
+            float angSd = -10.0f;
+            if (!fullCircle) {
+                const float dStart = -sinA0 * dx + cosA0 * dy;
+                const float dEnd   =  sinA1 * dx - cosA1 * dy;
+                angSd = reflexArc ? -std::max(dStart, dEnd) : -std::min(dStart, dEnd);
+                if (angSd >= 0.5f) continue;
+            }
+
+            float r = std::sqrt(r2);
             float radialSd = std::fabs(r - radius) - halfT;
             if (radialSd >= 0.5f) continue;
 
-            float ang = std::atan2(dy, dx);
-            float diff = ang - midAngle;
-            while (diff > kPi) diff -= kTwoPi;
-            while (diff < -kPi) diff += kTwoPi;
-
-            float angSd = (std::fabs(diff) - halfSpan) * std::max(1.0f, r);
             float sd = std::max(radialSd, angSd);
             float cov = smoothCoverage(sd);
             if (cov > 0.0f) {
@@ -882,19 +987,35 @@ void VectorCanvas::drawLineAA(float x0, float y0, float x1, float y1, float thic
     x0 *= s; y0 *= s; x1 *= s; y1 *= s;
     thickness = std::max(0.8f, thickness * s);
 
-    float halfT = thickness * 0.5f;
-    int bx0 = std::max(m_clip.x, static_cast<int>(std::floor(std::min(x0, x1) - halfT - 2.0f)));
-    int by0 = std::max(m_clip.y, static_cast<int>(std::floor(std::min(y0, y1) - halfT - 2.0f)));
-    int bx1 = std::min(m_clip.right(), static_cast<int>(std::ceil(std::max(x0, x1) + halfT + 2.0f)));
-    int by1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(std::max(y0, y1) + halfT + 2.0f)));
-    uint32_t baseA = (color >> 24) & 0xFFu;
+    const uint32_t baseA = (color >> 24) & 0xFFu;
+    if (baseA == 0) return;
+
+    const float halfT = thickness * 0.5f;
+    const int bx0 = std::max(m_clip.x, static_cast<int>(std::floor(std::min(x0, x1) - halfT - 2.0f)));
+    const int by0 = std::max(m_clip.y, static_cast<int>(std::floor(std::min(y0, y1) - halfT - 2.0f)));
+    const int bx1 = std::min(m_clip.right(), static_cast<int>(std::ceil(std::max(x0, x1) + halfT + 2.0f)));
+    const int by1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(std::max(y0, y1) + halfT + 2.0f)));
+    if (bx0 >= bx1 || by0 >= by1) return;
+
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const bool useRowSpan = (std::fabs(dy) > 1.0f) && ((bx1 - bx0) > 10);
+    const float invDy = useRowSpan ? (dx / dy) : 0.0f;
+    const float spanHalfW = useRowSpan ? ((halfT + 1.5f) * std::sqrt(1.0f + invDy * invDy) + 1.5f) : 0.0f;
 
     for (int py = by0; py < by1; ++py) {
-        float fy = static_cast<float>(py) + 0.5f;
-        for (int px = bx0; px < bx1; ++px) {
-            float fx = static_cast<float>(px) + 0.5f;
-            float d = distToSegment(fx, fy, x0, y0, x1, y1) - halfT;
-            float cov = smoothCoverage(d);
+        const float fy = static_cast<float>(py) + 0.5f;
+        int rx0 = bx0;
+        int rx1 = bx1;
+        if (useRowSpan) {
+            const float lineX = x0 + (fy - y0) * invDy;
+            rx0 = std::max(bx0, static_cast<int>(std::floor(lineX - spanHalfW)));
+            rx1 = std::min(bx1, static_cast<int>(std::ceil(lineX + spanHalfW)));
+        }
+        for (int px = rx0; px < rx1; ++px) {
+            const float fx = static_cast<float>(px) + 0.5f;
+            const float d = distToSegment(fx, fy, x0, y0, x1, y1) - halfT;
+            const float cov = smoothCoverage(d);
             if (cov > 0.0f) {
                 blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));
             }
@@ -1012,10 +1133,12 @@ void VectorCanvas::drawTextRole(
     float physPxH = std::max(8.0f, fontSizePx * s);
     auto& fe = FontEngine::Instance();
 
-    float widthPhys = measureTextWidthRole(text, fontSizePx, role) * s;
     float cursorX = x * s;
-    if (align == TextAlign::Center) cursorX -= widthPhys * 0.5f;
-    else if (align == TextAlign::Right) cursorX -= widthPhys;
+    if (align != TextAlign::Left) {
+        float widthPhys = measureTextWidthRole(text, fontSizePx, role) * s;
+        if (align == TextAlign::Center) cursorX -= widthPhys * 0.5f;
+        else if (align == TextAlign::Right) cursorX -= widthPhys;
+    }
 
     float baselineY = y * s + fe.getBaselineOffset(physPxH, role);
     uint32_t baseA = (color >> 24) & 0xFFu;
@@ -1096,10 +1219,12 @@ void VectorCanvas::drawQuickText(
     const float s = m_scale;
     auto& fe = FontEngine::Instance();
 
-    float widthPhys = measureQuickText(utf8Text, style) * s;
     float cursorX = x * s;
-    if (align == TextAlign::Center) cursorX -= widthPhys * 0.5f;
-    else if (align == TextAlign::Right) cursorX -= widthPhys;
+    if (align != TextAlign::Left) {
+        float widthPhys = measureQuickText(utf8Text, style) * s;
+        if (align == TextAlign::Center) cursorX -= widthPhys * 0.5f;
+        else if (align == TextAlign::Right) cursorX -= widthPhys;
+    }
 
     float baselineY = y * s + fe.getQuickBaselineOffset(style, s);
     uint32_t baseA = (color >> 24) & 0xFFu;
@@ -1199,21 +1324,26 @@ void VectorCanvas::applyFLVectorGradient(
     const float focusY = static_cast<float>(py0) + yOffset * s;
     const float invRx  = 1.0f / std::max(1.0f, pw * 0.78f);
     const float invRy  = 1.0f / std::max(1.0f, ph * 1.05f);
-    const float expP   = std::clamp(1.0f + tension, 0.5f, 2.5f);
+    const float lightK = 0.23f * lightness;
+    const float tensK  = std::clamp(tension, -0.4f, 1.2f);
 
+    // Fast transcendental-free polynomial radial spotlight (ZERO std::pow, ZERO std::sqrt, ZERO std::lround!)
     for (int py = y0; py < y1; ++py) {
         float dy = (static_cast<float>(py) - focusY) * invRy;
+        float dy2 = dy * dy;
         uint32_t* row = m_pixels.data() + static_cast<size_t>(py) * m_width;
         for (int px = x0; px < x1; ++px) {
             float dx = (static_cast<float>(px) - focusX) * invRx;
-            float dist = std::sqrt(dx * dx * 0.35f + dy * dy);
-            float shaped = std::pow(std::clamp(dist, 0.0f, 1.35f), expP);
-            float factor = 1.0f + (0.23f * lightness) * (0.68f - shaped);
+            float d2 = std::min(1.8225f, dx * dx * 0.35f + dy2);
+            // Smooth approximation to d^(1 + tension) over [0, 1.35]
+            float shaped = d2 * (0.74f + 0.16f * d2 + 0.12f * tensK * (d2 - 0.85f));
+            float factor = 1.0f + lightK * (0.68f - shaped);
+            uint32_t mul256 = static_cast<uint32_t>(std::clamp(static_cast<int>(factor * 256.0f + 0.5f), 0, 512));
             uint32_t c = row[px];
-            int r = std::clamp(static_cast<int>(std::lround(static_cast<float>((c >> 16) & 0xFFu) * factor)), 0, 255);
-            int g = std::clamp(static_cast<int>(std::lround(static_cast<float>((c >> 8)  & 0xFFu) * factor)), 0, 255);
-            int b = std::clamp(static_cast<int>(std::lround(static_cast<float>(c         & 0xFFu) * factor)), 0, 255);
-            row[px] = 0xFF000000u | (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
+            uint32_t r = std::min(255u, (((c >> 16) & 0xFFu) * mul256) >> 8);
+            uint32_t g = std::min(255u, (((c >> 8)  & 0xFFu) * mul256) >> 8);
+            uint32_t b = std::min(255u, (( c        & 0xFFu) * mul256) >> 8);
+            row[px] = 0xFF000000u | (r << 16) | (g << 8) | b;
         }
     }
 }

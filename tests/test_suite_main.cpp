@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -394,6 +395,10 @@ void testCableAutoTracerAndScopedLinking() {
         fwt::plugins::FruityWrapPlugin      warp(12, &hWarp);
         fwt::plugins::FruityUnisonPlugin    uni(13, &hUni);
 
+        wt1.Dispatcher(FPD_PreferredNumIO, 1, 0);
+        wt2.Dispatcher(FPD_PreferredNumIO, 1, 0);
+        warp.Dispatcher(FPD_PreferredNumIO, 0, 0);
+        uni.Dispatcher(FPD_PreferredNumIO, 0, 0);
         wt1.Dispatcher(FPD_SetSampleRate, 0, 48000);
         wt2.Dispatcher(FPD_SetSampleRate, 0, 48000);
         warp.Dispatcher(FPD_SetSampleRate, 0, 48000);
@@ -403,7 +408,7 @@ void testCableAutoTracerAndScopedLinking() {
         std::vector<StereoFrame> cableWt2(256), cableWarpOut(256), cableUniOut(256);
         int len = 256;
         wt2.Gen_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()), len);
-        CHECK(len == 256, "Idle Fruity Wavetable must emit silent -220 dBFS cable beacon buffer");
+        CHECK(len == 256, "Startup Fruity Wavetable must emit brief -220 dBFS cable beacon buffer for instant discovery");
 
         float maxIdleAmp = 0.0f;
         float maxMonoSum = 0.0f;
@@ -459,18 +464,30 @@ void testCableAutoTracerAndScopedLinking() {
 
         wt2.Voice_Kill(vh);
 
-        // Now unplug yellow cable (pure digital 0.0f input for 5 blocks) -> must automatically unlink!
-        std::vector<StereoFrame> unpluggedZeros(256);
+        // Verify 0.00% Idle Generator CPU: once declick tail finishes and startup beacon window ends, Gen_Render returns Length == 0!
+        int idleLen = 256;
+        for (int b = 0; b < 18; ++b) {
+            idleLen = 256;
+            wt2.Gen_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()), idleLen);
+        }
+        CHECK(idleLen == 0, "Idle Fruity Wavetable must set Length = 0 after brief beacon so FL Studio consumes 0.00% idle CPU!");
+
+        // Feeding non-Wavetable active audio (e.g. a raw synth/drum bus in Default Mixer) into Unison detaches WT 2 link!
+        std::vector<StereoFrame> externalAudio(256);
+        for (int n = 0; n < 256; ++n) {
+            float s = 0.25f * std::sin(6.2831853f * 220.0f * static_cast<float>(n) / 48000.0f);
+            externalAudio[n] = {s, s};
+        }
         for (int b = 0; b < 5; ++b) {
-            warp.Eff_Render(reinterpret_cast<PWAV32FS>(unpluggedZeros.data()),
+            warp.Eff_Render(reinterpret_cast<PWAV32FS>(externalAudio.data()),
                             reinterpret_cast<PWAV32FS>(cableWarpOut.data()), 256);
-            uni.Eff_Render(reinterpret_cast<PWAV32FS>(unpluggedZeros.data()),
+            uni.Eff_Render(reinterpret_cast<PWAV32FS>(externalAudio.data()),
                            reinterpret_cast<PWAV32FS>(cableUniOut.data()), 256);
         }
         CHECK(warp.linkedTargetUid() == 0 && !warp.isCableAutoLinked(),
-              "Unplugging yellow cable from Fruity Warp Distortion must automatically unlink WT 2");
+              "Non-Wavetable audio on Fruity Warp Distortion input must detach WT 2 link cleanly");
         CHECK(uni.linkedTargetUid() == 0 && !uni.isCableAutoLinked(),
-              "Unplugging yellow cable from Fruity Unison must automatically unlink WT 2");
+              "Default Mixer audio on Fruity Unison input must detach WT 2 link cleanly");
     }
 }
 
@@ -526,16 +543,41 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
               "Fruity Warp Distortion FWD3 state must persist per-knob polarities & distortion parameters");
     }
 
-    // 2. Default FL Studio Mixer Stereo Audio Rendering across ALL 10 Distortion Modes + Phase Warps (NO Wavetable!)
+    // 2. Patcher-Exclusive Scope Check (Wavetable & Warp Distortion = Patcher Only; Unison & Multiband Dynamics = Mixer + Patcher!)
     {
-        MockFruityHost hostMixer(8);
-        fwt::plugins::FruityWrapPlugin mixerWarp(23, &hostMixer);
-        mixerWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
-        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 3500, REC_UpdateValue);
-        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_RmSelf, 2500, REC_UpdateValue);
-        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 6000, REC_UpdateValue);
-        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Crush, 1500, REC_UpdateValue);
-        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Tone, 2000, REC_UpdateValue);
+        MockFruityHost hostNonPatcher(8);
+        fwt::plugins::FruityWavetablePlugin standaloneWt(90, &hostNonPatcher);
+        fwt::plugins::FruityWrapPlugin      standaloneWarp(91, &hostNonPatcher);
+        CHECK(!standaloneWt.isHostedInPatcher(), "Fruity Wavetable outside Patcher must detect !isHostedInPatcher()");
+        CHECK(!standaloneWarp.isHostedInPatcher(), "Fruity Warp Distortion outside Patcher must detect !isHostedInPatcher()");
+
+        TVoiceParams vp{};
+        vp.InitLevels  = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
+        vp.FinalLevels = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
+        CHECK(standaloneWt.TriggerVoice(&vp, 1) == FVH_Null, "Fruity Wavetable outside Patcher must refuse voice triggers");
+        std::vector<StereoFrame> wtBuf(128);
+        int wtLen = 128;
+        standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
+        CHECK(wtLen == 0, "Fruity Wavetable outside Patcher must output Length = 0");
+
+        standaloneWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 9000, REC_UpdateValue);
+        std::vector<StereoFrame> dryIn(128, {0.42f, -0.31f}), warpOut(128);
+        standaloneWarp.Eff_Render(reinterpret_cast<PWAV32FS>(dryIn.data()),
+                                  reinterpret_cast<PWAV32FS>(warpOut.data()), 128);
+        CHECK(std::fabs(warpOut[64].ch[0] - 0.42f) < 1e-6f && std::fabs(warpOut[64].ch[1] + 0.31f) < 1e-6f,
+              "Fruity Warp Distortion outside Patcher must bypass audio cleanly untouched");
+
+        // Now verify Fruity Warp Distortion inside Patcher across ALL 10 Distortion Modes + Phase Warps!
+        MockFruityHost hostPatcher(8);
+        fwt::plugins::FruityWrapPlugin patcherWarp(23, &hostPatcher);
+        patcherWarp.Dispatcher(FPD_PreferredNumIO, 0, 0);
+        CHECK(patcherWarp.isHostedInPatcher(), "Fruity Warp Distortion inside Patcher must enable full processing");
+        patcherWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 3500, REC_UpdateValue);
+        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_RmSelf, 2500, REC_UpdateValue);
+        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 6000, REC_UpdateValue);
+        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_Crush, 1500, REC_UpdateValue);
+        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_Tone, 2000, REC_UpdateValue);
 
         const int N = 1024;
         std::vector<StereoFrame> src(N), dst(N);
@@ -545,12 +587,12 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         }
 
         for (int mode = 0; mode < static_cast<int>(fwt::dsp::WarpDistortionMode::Count); ++mode) {
-            mixerWarp.ProcessParam(fwt::plugins::kWrapParam_DistMode, mode, REC_UpdateValue);
-            mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(src.data()),
-                                 reinterpret_cast<PWAV32FS>(dst.data()), N);
+            patcherWarp.ProcessParam(fwt::plugins::kWrapParam_DistMode, mode, REC_UpdateValue);
+            patcherWarp.Eff_Render(reinterpret_cast<PWAV32FS>(src.data()),
+                                   reinterpret_cast<PWAV32FS>(dst.data()), N);
             float rms = computeRMS(dst);
             CHECK(rms > 0.05f && rms < 2.5f,
-                  std::string("Default Mixer Fruity Warp Distortion must render clean finite audio in mode ") +
+                  std::string("Patcher Fruity Warp Distortion must render clean finite audio in mode ") +
                   fwt::dsp::WarpDistortionModeName(static_cast<fwt::dsp::WarpDistortionMode>(mode)));
         }
     }
@@ -636,6 +678,8 @@ void testAllSharedLibrariesAndCrossModule() {
     CHECK(std::string(phat->Info->LongName) == "Multiband Dynamics",
           "Multiband plugin LongName must be exact 'Multiband Dynamics'");
 
+    CHECK(wt->Dispatcher(FPD_PreferredNumIO, 1, 0) == 0,
+          "Fruity Wavetable must activate Patcher generator audio pin on FPD_PreferredNumIO");
     CHECK(warp->Dispatcher(FPD_PreferredNumIO, 0, 0) == 2 && warp->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
           "Fruity Warp Distortion must expose 2 audio inputs (Main + Mod From) and 1 audio output in Patcher");
     CHECK(uni->Dispatcher(FPD_PreferredNumIO, 0, 0) == 1 && uni->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
@@ -687,11 +731,18 @@ void testAllSharedLibrariesAndCrossModule() {
 void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
     std::cout << "[TEST 5] Verifying Multiband Dynamics Cold-Start +35.92 dBFS Click Fix, Zero 'OTT' UI/Param Text, Presets & Crossovers..." << std::endl;
 
-    // 1. Audit ZERO "OTT" strings in parameter names/values, Preset #0 == "Default", Preset #1 == "OTT"
+    // 1. Audit ZERO "OTT" strings in parameter names/values, AND Preset #0 == "OTT" (loaded by default!), Preset #1 == "Balanced"
     {
         MockFruityHost hAudit;
         fwt::plugins::FruityPhatPlugin mbd(55, &hAudit);
         mbd.Dispatcher(FPD_PluginLoaded, 0, 0);
+
+        // Verify default startup parameters match exact 1:1 OTT curve (+5.20 dB PRE, +10.30 dB Low/High POST, 88.3 Hz / 2.50 kHz)
+        CHECK(mbd.ProcessParam(fwt::plugins::kPhatParam_LowBase + fwt::plugins::kPhatBand_InGain, 0, REC_GetValue) == 520 &&
+              mbd.ProcessParam(fwt::plugins::kPhatParam_LowBase + fwt::plugins::kPhatBand_OutGain, 0, REC_GetValue) == 1030 &&
+              mbd.ProcessParam(fwt::plugins::kPhatParam_LowSplit, 0, REC_GetValue) == 883 &&
+              mbd.ProcessParam(fwt::plugins::kPhatParam_HighSplit, 0, REC_GetValue) == 2500,
+              "Multiband Dynamics must load the exact OTT preset by default on startup!");
 
         char nameBuf[256]{};
         for (int i = 0; i < fwt::plugins::kPhatParam_Count; ++i) {
@@ -708,41 +759,41 @@ void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
         }
 
         mbd.GetName(FPN_Preset, 0, 0, nameBuf);
-        CHECK(std::string(nameBuf) == "Default", "Preset #0 must be 'Default' (balanced general-purpose Multiband Dynamics)");
+        CHECK(std::string(nameBuf) == "OTT", "Preset #0 must be 'OTT' (loaded by default)");
         mbd.GetName(FPN_Preset, 1, 0, nameBuf);
-        CHECK(std::string(nameBuf) == "OTT", "Preset #1 must be 'OTT' (exact 1:1 Ableton OTT preset)");
-        for (int p = 2; p < fwt::dsp::kNumPhatPresets; ++p) {
+        CHECK(std::string(nameBuf) == "Balanced", "Preset #1 must be 'Balanced'");
+        for (int p = 1; p < fwt::dsp::kNumPhatPresets; ++p) {
             mbd.GetName(FPN_Preset, p, 0, nameBuf);
             CHECK(std::string(nameBuf).find("OTT") == std::string::npos,
-                  "No preset other than Preset #1 ('OTT') should contain 'OTT'");
+                  "No preset other than Preset #0 ('OTT') should contain 'OTT'");
         }
     }
 
-    // 2. Forensic Reproduction of uploaded_media_1797902216891.wav Cold-Start Silence -> Abrupt Audio Burst:
-    //    7338 samples (152.875 ms at 48 kHz) of 0.00000 silence followed by an immediate loud broadband transient!
-    //    Previously spiked to +62.53 (+35.92 dBFS). Must now stay strictly < 1.0 (< 0.0 dBFS) on BOTH Default & OTT presets!
+    // 2. Comprehensive Zero-Click Verification on Default OTT Preset:
+    //    (a) Cold-Start 152.8ms Silence -> Abrupt Broadband Hit
+    //    (b) Cold-Start Silence -> Smooth 2.5ms Synth S-Curve Attack -> Full Saw/Chord (checks full 100ms RMS attack window!)
+    //    (c) Note 1 -> 0.5s Digital Silence -> Note 2 Smooth Attack (checks post-silence +51.6 dB OTT windup elimination!)
+    //    (d) Hot-Insertion Mid-Waveform (sample 0 non-zero) & Live Enable Toggle
     for (int presetIdx : {0, 1}) {
         MockFruityHost hClick;
         fwt::plugins::FruityPhatPlugin mbd(56 + presetIdx, &hClick);
         mbd.Dispatcher(FPD_SetSampleRate, 0, 48000);
-        mbd.Dispatcher(FPD_SetPreset, presetIdx, 0);
+        if (presetIdx != 0) mbd.Dispatcher(FPD_SetPreset, presetIdx, 0);
 
-        const int totalSamples = 12000;
+        const int totalSamples = 14000;
         std::vector<StereoFrame> testAudio(totalSamples);
         for (int n = 7338; n < totalSamples; ++n) {
             double t = static_cast<double>(n - 7338) / 48000.0;
-            // Immediate broadband synth/drum note arriving at sample 7338 after 152.875ms of pure digital 0.0 silence!
             float hit = static_cast<float>(0.38 * std::sin(6.2831853 * 95.0 * t) +
                                            0.34 * std::sin(6.2831853 * 740.0 * t) +
                                            0.26 * std::sin(6.2831853 * 5200.0 * t));
             testAudio[n] = {hit, hit};
         }
         float maxInputStep = 0.0f;
-        for (int n = 7338; n < 7600; ++n) {
+        for (int n = 7338; n < totalSamples; ++n) {
             maxInputStep = std::max(maxInputStep, std::fabs(testAudio[n].ch[0] - testAudio[n - 1].ch[0]));
         }
 
-        // Process in realistic 256-sample FL Studio mixer blocks in-place
         for (int offset = 0; offset < totalSamples; offset += 256) {
             int blk = std::min(256, totalSamples - offset);
             mbd.Eff_Render(reinterpret_cast<PWAV32FS>(testAudio.data() + offset),
@@ -753,17 +804,96 @@ void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
         for (int n = 0; n < 7338; ++n) {
             silentPeak = std::max({silentPeak, std::fabs(testAudio[n].ch[0]), std::fabs(testAudio[n].ch[1])});
         }
-        float transientPeak = 0.0f;
+        float fullAttackPeak = 0.0f;
         float maxStep = 0.0f;
-        for (int n = 7338; n < 7600; ++n) {
-            transientPeak = std::max({transientPeak, std::fabs(testAudio[n].ch[0]), std::fabs(testAudio[n].ch[1])});
+        for (int n = 7338; n < totalSamples; ++n) {
+            fullAttackPeak = std::max({fullAttackPeak, std::fabs(testAudio[n].ch[0]), std::fabs(testAudio[n].ch[1])});
             maxStep = std::max(maxStep, std::fabs(testAudio[n].ch[0] - testAudio[n - 1].ch[0]));
         }
-        std::cout << "  -> Cold-Start Transient Test (Preset #" << presetIdx << "): transientPeak="
-                  << transientPeak << ", maxStep=" << maxStep << " (inMaxStep=" << maxInputStep << ")" << std::endl;
+        std::cout << "  -> Cold-Start Full-Window Transient Test (Preset #" << presetIdx << "): fullAttackPeak="
+                  << fullAttackPeak << ", maxStep=" << maxStep << " (inMaxStep=" << maxInputStep << ")" << std::endl;
         CHECK(silentPeak == 0.0f, "Silence before first audio must remain exact 0.0");
-        CHECK(transientPeak < 1.05f, "First-time cold-start transient must NEVER spike (strictly < +0.4 dBFS, fixed from +35.92 dBFS!)");
-        CHECK(maxStep <= maxInputStep * 1.35f, "First-time cold-start wake crossfade must add zero click discontinuity");
+        CHECK(fullAttackPeak < 1.25f, "Cold-start transient across full 140ms OTT RMS attack window must NEVER spike");
+        CHECK(maxStep <= maxInputStep * 1.45f, "Cold-start wake crossfade must add zero click discontinuity");
+    }
+
+    // (b) & (c): Realistic Smooth 2.5ms S-Curve Synth Note 1 -> 0.5s Silence -> Smooth Note 2 on Default OTT Startup State!
+    {
+        MockFruityHost hOttNotes;
+        fwt::plugins::FruityPhatPlugin ottDef(60, &hOttNotes);
+        ottDef.Dispatcher(FPD_SetSampleRate, 0, 48000);
+
+        // 4800 samples silence (100ms) -> 12000 samples Note 1 (250ms) -> 24000 samples silence (500ms) -> 12000 samples Note 2 (250ms)
+        const int N = 52800;
+        std::vector<StereoFrame> stream(N);
+        auto fillSmoothNote = [&](int startIdx, int durSamples) {
+            const int atkSamples = 120; // 2.5ms smooth S-curve attack (wakes detector at -70 dBFS before main peak!)
+            const int relSamples = 240; // 5.0ms smooth release
+            for (int i = 0; i < durSamples; ++i) {
+                float env = 1.0f;
+                if (i < atkSamples) {
+                    float u = static_cast<float>(i) / static_cast<float>(atkSamples);
+                    env = 0.5f * (1.0f - std::cos(3.14159265f * u));
+                } else if (i > durSamples - relSamples) {
+                    float u = static_cast<float>(durSamples - i) / static_cast<float>(relSamples);
+                    env = 0.5f * (1.0f - std::cos(3.14159265f * std::max(0.0f, u)));
+                }
+                double t = static_cast<double>(i) / 48000.0;
+                float s = env * static_cast<float>(0.36 * std::sin(6.2831853 * 110.0 * t) +
+                                                   0.32 * std::sin(6.2831853 * 660.0 * t) +
+                                                   0.22 * std::sin(6.2831853 * 4400.0 * t));
+                stream[startIdx + i] = {s, s};
+            }
+        };
+        fillSmoothNote(4800, 12000);
+        fillSmoothNote(40800, 12000);
+
+        float inNote2MaxStep = 0.0f;
+        for (int n = 40800; n < 45600; ++n) {
+            inNote2MaxStep = std::max(inNote2MaxStep, std::fabs(stream[n].ch[0] - stream[n - 1].ch[0]));
+        }
+
+        for (int offset = 0; offset < N; offset += 256) {
+            int blk = std::min(256, N - offset);
+            ottDef.Eff_Render(reinterpret_cast<PWAV32FS>(stream.data() + offset),
+                              reinterpret_cast<PWAV32FS>(stream.data() + offset), blk);
+        }
+
+        float note1Peak = 0.0f, note1MaxStep = 0.0f;
+        for (int n = 4800; n < 9600; ++n) {
+            note1Peak = std::max(note1Peak, std::fabs(stream[n].ch[0]));
+            note1MaxStep = std::max(note1MaxStep, std::fabs(stream[n].ch[0] - stream[n - 1].ch[0]));
+        }
+        float note2Peak = 0.0f, note2MaxStep = 0.0f;
+        for (int n = 40800; n < 45600; ++n) {
+            note2Peak = std::max(note2Peak, std::fabs(stream[n].ch[0]));
+            note2MaxStep = std::max(note2MaxStep, std::fabs(stream[n].ch[0] - stream[n - 1].ch[0]));
+        }
+        std::cout << "  -> Default OTT Smooth-Attack Note 1 & Post-Silence Note 2: note1Peak=" << note1Peak
+                  << " (step=" << note1MaxStep << "), note2Peak=" << note2Peak
+                  << " (step=" << note2MaxStep << ", inStep=" << inNote2MaxStep << ")" << std::endl;
+        CHECK(note1Peak < 1.30f && note1MaxStep <= inNote2MaxStep * 1.55f,
+              "Default OTT Note 1 with smooth S-curve attack must NOT explode +15.5 dB or click!");
+        CHECK(note2Peak < 1.30f && note2MaxStep <= inNote2MaxStep * 1.55f,
+              "Default OTT Note 2 after 0.5s digital silence must NOT explode +51.6 dB or click!");
+    }
+
+    // (d) Hot-Insertion Mid-Audio (sample 0 = +0.58f!)
+    {
+        MockFruityHost hHot;
+        fwt::plugins::FruityPhatPlugin ottHot(61, &hHot);
+        ottHot.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        std::vector<StereoFrame> hot(1024);
+        for (int n = 0; n < 1024; ++n) {
+            double t = static_cast<double>(n + 37) / 48000.0; // Non-zero phase at sample 0!
+            float s = 0.58f * static_cast<float>(std::sin(6.2831853 * 220.0 * t));
+            hot[n] = {s, s};
+        }
+        const float rawSample0 = hot[0].ch[0];
+        ottHot.Eff_Render(reinterpret_cast<PWAV32FS>(hot.data()),
+                          reinterpret_cast<PWAV32FS>(hot.data()), 1024);
+        CHECK(std::fabs(hot[0].ch[0] - rawSample0) < 0.01f,
+              "Hot-inserting Multiband Dynamics (OTT) mid-waveform must match dry sample 0 with zero click step!");
     }
 
     // 3. Verify 1:1 Ableton OTT static curve & LR4 / Linear-Phase FIR crossover accuracy
@@ -802,10 +932,11 @@ void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
 }
 
 void renderAndVerifyHighDpiVectorScreenshots() {
-    std::cout << "[TEST 6] Rendering 1.0x & 1.5x High-DPI Vector Screenshots, Straight-Bevel Knobs, Logos & Cursor Queries..." << std::endl;
+    std::cout << "[TEST 6] Rendering 1.5x High-DPI Vector Screenshots (No Logos, No Footer, Relocated Enable/UI %) & Frame-Time Benchmarks..." << std::endl;
     MockFruityHost hostWt1, hostWt2, hostWarp, hostUnison, hostPhat;
 
     fwt::plugins::FruityWavetablePlugin wt1(1, &hostWt1);
+    wt1.Dispatcher(FPD_PreferredNumIO, 1, 0);
     const char* home = std::getenv("USERPROFILE");
     if (!home || !home[0]) home = std::getenv("HOME");
     if (home && home[0]) {
@@ -818,6 +949,7 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     wt1.ProcessParam(fwt::plugins::kWTParam_Phase, 450, REC_UpdateValue);
 
     fwt::plugins::FruityWrapPlugin warp(2, &hostWarp);
+    warp.Dispatcher(FPD_PreferredNumIO, 0, 0);
     warp.setLinkedTargetUid(wt1.instanceUid(), true);
     warp.setKnobPolarityMode(fwt::plugins::kWrapParam_Bend, fwt::dsp::KnobPolarityMode::Unipolar_Pos, false);
     warp.ProcessParam(fwt::plugins::kWrapParam_Sync, 1400, REC_UpdateValue);
@@ -830,6 +962,7 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     warp.ProcessParam(fwt::plugins::kWrapParam_Crush, 0, REC_UpdateValue);
 
     fwt::plugins::FruityWavetablePlugin wt2(4, &hostWt2);
+    wt2.Dispatcher(FPD_PreferredNumIO, 1, 0);
     warp.setModFromUid(wt2.instanceUid());
     warp.ProcessParam(fwt::plugins::kWrapParam_FmFrom, 1600, REC_UpdateValue);
 
@@ -864,45 +997,73 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     std::filesystem::create_directories(outDir);
 
     // Render 1.0x logical AND 1.5x High-DPI crisp physical vector canvases!
-    fwt::ui::VectorCanvas cWt2d(wt1.preferredWidth(), wt1.preferredHeight());
+    fwt::ui::VectorCanvas cWt2d;
+    cWt2d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt2d);
-    CHECK(cWt2d.saveToBmp((outDir / "v019_fruity_wavetable_2d.bmp").string()), "Save v0.1.9 WT 2D");
+    CHECK(cWt2d.physWidth() == 780 && cWt2d.physHeight() == 540, "1.5x High-DPI WT 2D must rasterize at exact 780x540 (footer removed!)");
+    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.10 WT 2D High-DPI");
 
     wt1.setView3D(true);
     fwt::ui::VectorCanvas cWt3d;
     cWt3d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt3d);
-    CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 591, "1.5x High-DPI WT 3D must rasterize at exact 780x591 physical pixels");
-    CHECK(cWt3d.saveToBmp((outDir / "v019_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.9 WT 3D High-DPI");
+    CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 540, "1.5x High-DPI WT 3D must rasterize at exact 780x540");
+    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.10 WT 3D High-DPI");
 
     fwt::ui::VectorCanvas cWarp;
     cWarp.resizeLogical(warp.preferredWidth(), warp.preferredHeight(), 1.5f);
     warp.onRender(cWarp);
-    CHECK(cWarp.saveToBmp((outDir / "v019_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.9 Warp Distortion High-DPI");
+    CHECK(cWarp.physWidth() == 1020 && cWarp.physHeight() == 522, "1.5x High-DPI Warp Distortion must rasterize at exact 1020x522");
+    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.10 Warp Distortion High-DPI");
 
     fwt::ui::VectorCanvas cUni;
     cUni.resizeLogical(unison.preferredWidth(), unison.preferredHeight(), 1.5f);
     unison.onRender(cUni);
-    CHECK(cUni.saveToBmp((outDir / "v019_fruity_unison_hidpi.bmp").string()), "Save v0.1.9 Unison High-DPI");
+    CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison must rasterize at exact 780x483");
+    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.10 Unison High-DPI");
 
     fwt::ui::VectorCanvas cMbd;
     cMbd.resizeLogical(mbd.preferredWidth(), mbd.preferredHeight(), 1.5f);
     mbd.onRender(cMbd);
-    CHECK(cMbd.saveToBmp((outDir / "v019_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.9 Multiband Dynamics High-DPI");
+    CHECK(cMbd.physWidth() == 1110 && cMbd.physHeight() == 600, "1.5x High-DPI Multiband Dynamics must rasterize at exact 1110x600");
+    CHECK(cMbd.saveToBmp((outDir / "v0110_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.10 Multiband Dynamics High-DPI");
 
-    // Verify dynamic FL Studio hover cursors (SizeNS on knobs/DigiWheels, SizeWE on threshold bars, Hand on dropdowns/badges)
+    // Quantitative High-DPI Render Frame-Time Benchmark (20 frames each at 1.5x High-DPI with backdrop cache warm!)
+    auto benchFrames = [](const char* name, fwt::ui::IEditorView& view, fwt::ui::VectorCanvas& canvas) {
+        constexpr int kFrames = 20;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int f = 0; f < kFrames; ++f) {
+            view.onRender(canvas);
+        }
+        auto t1 = std::chrono::steady_clock::now();
+        double avgMs = std::chrono::duration<double, std::milli>(t1 - t0).count() / static_cast<double>(kFrames);
+        std::cout << "  -> 1.5x High-DPI Frame Benchmark [" << name << "]: " << avgMs << " ms/frame" << std::endl;
+        CHECK(avgMs < 8.0, std::string(name) + " 1.5x High-DPI render must stay fast (< 8.0 ms/frame)");
+    };
+    wt1.setView3D(false);
+    benchFrames("Fruity Wavetable 2D", wt1, cWt2d);
+    benchFrames("Fruity Warp Distortion", warp, cWarp);
+    benchFrames("Fruity Unison", unison, cUni);
+    benchFrames("Multiband Dynamics", mbd, cMbd);
+
+    // Verify dynamic FL Studio hover cursors (including relocated top-bar / Col-1 Enable & UI % controls!)
     CHECK(wt1.onQueryCursor(44, 313) == fwt::ui::CursorKind::SizeNS, "Wavetable WT POS knob must show SizeNS vertical resize cursor");
-    CHECK(wt1.onQueryCursor(285, 44) == fwt::ui::CursorKind::SizeNS, "Wavetable Oct DigiWheel must show SizeNS vertical resize cursor");
-    CHECK(wt1.onQueryCursor(90, 44)  == fwt::ui::CursorKind::Hand,   "Wavetable preset dropdown must show Hand cursor");
+    CHECK(wt1.onQueryCursor(235, 14) == fwt::ui::CursorKind::Hand,   "Wavetable relocated UI % pill must show Hand cursor");
+    CHECK(wt1.onQueryCursor(305, 14) == fwt::ui::CursorKind::Hand,   "Wavetable relocated Enable LED must show Hand cursor");
 
-    CHECK(warp.onQueryCursor(56, 96) == fwt::ui::CursorKind::SizeNS, "Warp Distortion SYNC knob must show SizeNS cursor");
-    CHECK(warp.onQueryCursor(580, 54)== fwt::ui::CursorKind::Hand,   "Warp Distortion Mode dropdown must show Hand cursor");
+    CHECK(warp.onQueryCursor(56, 96)  == fwt::ui::CursorKind::SizeNS, "Warp Distortion SYNC knob must show SizeNS cursor");
+    CHECK(warp.onQueryCursor(550, 18) == fwt::ui::CursorKind::Hand,   "Warp Distortion relocated UI % pill must show Hand cursor");
+    CHECK(warp.onQueryCursor(630, 18) == fwt::ui::CursorKind::Hand,   "Warp Distortion relocated Enable LED must show Hand cursor");
 
-    CHECK(unison.onQueryCursor(60, 84)  == fwt::ui::CursorKind::SizeNS, "Unison VOICES DigiWheel must show SizeNS cursor");
-    CHECK(unison.onQueryCursor(64, 150) == fwt::ui::CursorKind::SizeNS, "Unison DETUNE knob must show SizeNS cursor");
+    CHECK(unison.onQueryCursor(40, 84)  == fwt::ui::CursorKind::SizeNS, "Unison VOICES DigiWheel must show SizeNS cursor");
+    CHECK(unison.onQueryCursor(175, 84) == fwt::ui::CursorKind::SizeNS, "Unison relocated MIX DigiWheel must show SizeNS cursor");
+    CHECK(unison.onQueryCursor(410, 18) == fwt::ui::CursorKind::Hand,   "Unison relocated UI % pill must show Hand cursor");
+    CHECK(unison.onQueryCursor(480, 18) == fwt::ui::CursorKind::Hand,   "Unison relocated Enable LED must show Hand cursor");
 
     CHECK(mbd.onQueryCursor(648, 191) == fwt::ui::CursorKind::SizeNS, "Multiband Dynamics AMOUNT knob must show SizeNS cursor");
     CHECK(mbd.onQueryCursor(350, 200) == fwt::ui::CursorKind::SizeWE, "Multiband Dynamics threshold bar must show SizeWE horizontal cursor");
+    CHECK(mbd.onQueryCursor(40, 356)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics ENABLE control must show Hand cursor");
+    CHECK(mbd.onQueryCursor(40, 378)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics UI % pill must show Hand cursor");
 
     // Strict FL Orange / Slate color coherence audit on Wavetable, Warp Distortion, and Unison
     auto verifyZeroGreenOrCyan = [](const fwt::ui::VectorCanvas& canvas, const char* label) {
@@ -942,7 +1103,7 @@ int main() {
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.9 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.10 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

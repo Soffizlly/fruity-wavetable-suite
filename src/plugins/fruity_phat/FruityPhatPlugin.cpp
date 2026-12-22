@@ -14,47 +14,47 @@ namespace {
 constexpr uint32_t kPhatStateMagic   = 0x46504854u; // "FPHT"
 constexpr uint32_t kPhatStateVersion = 2u;
 
-// Clean, balanced Multiband Dynamics Default startup parameters (ZERO "OTT" text anywhere; "OTT" is Preset #1!)
+// Multiband Dynamics Default Startup Parameters = Exact 1:1 "OTT" Preset Curve (Preset #0 = "OTT"; ZERO "OTT" text in parameter names!)
 const std::array<core::ParamSpec, kPhatParam_Count> kPhatSpecs = {{
-    // --- Band 0: LOW (< 100.0 Hz) ---
-    {"Low Input Gain",      "PRE",       -2400,  2400,   0,     true,  PT_Db},
-    {"Low Output Gain",     "POST",      -2400,  2400,   150,   true,  PT_Db},
-    {"Low Below Threshold", "BELOW THR", -8000,  0,     -4200,  false, PT_Db},
-    {"Low Below Ratio",     "BELOW RAT", -10000, 10000,  2860,  true,  PT_Value}, // 1 : 1.40
-    {"Low Above Threshold", "ABOVE THR", -8000,  0,     -1800,  false, PT_Db},
-    {"Low Above Ratio",     "ABOVE RAT", -10000, 10000,  6000,  true,  PT_Value}, // 1 : 2.50
-    {"Low Attack",          "ATT",        1,     2500,   350,   false, PT_Ms},    // 35.0 ms
-    {"Low Release",         "REL",        5,     2000,   220,   false, PT_Ms},    // 220 ms
+    // --- Band 0: LOW (< 88.3 Hz) ---
+    {"Low Input Gain",      "PRE",       -2400,  2400,   520,   true,  PT_Db},    // +5.20 dB
+    {"Low Output Gain",     "POST",      -2400,  2400,   1030,  true,  PT_Db},    // +10.30 dB
+    {"Low Below Threshold", "BELOW THR", -8000,  0,     -4080,  false, PT_Db},    // -40.8 dB
+    {"Low Below Ratio",     "BELOW RAT", -10000, 10000,  7600,  true,  PT_Value}, // 1 : 4.17
+    {"Low Above Threshold", "ABOVE THR", -8000,  0,     -3380,  false, PT_Db},    // -33.8 dB
+    {"Low Above Ratio",     "ABOVE RAT", -10000, 10000,  9850,  true,  PT_Value}, // 1 : 66.7
+    {"Low Attack",          "ATT",        1,     2500,   478,   false, PT_Ms},    // 47.8 ms
+    {"Low Release",         "REL",        5,     2000,   282,   false, PT_Ms},    // 282 ms
     {"Low Band State",      "STATE",      0,     2,      0,     false, PT_Text},
     {"Low Solo",            "SOLO",       0,     1,      0,     false, PT_Text},
 
-    // --- Band 1: MID (100.0 Hz - 2.80 kHz) ---
-    {"Mid Input Gain",      "PRE",       -2400,  2400,   0,     true,  PT_Db},
-    {"Mid Output Gain",     "POST",      -2400,  2400,   120,   true,  PT_Db},
-    {"Mid Below Threshold", "BELOW THR", -8000,  0,     -4200,  false, PT_Db},
-    {"Mid Below Ratio",     "BELOW RAT", -10000, 10000,  2860,  true,  PT_Value}, // 1 : 1.40
-    {"Mid Above Threshold", "ABOVE THR", -8000,  0,     -1800,  false, PT_Db},
-    {"Mid Above Ratio",     "ABOVE RAT", -10000, 10000,  6000,  true,  PT_Value}, // 1 : 2.50
-    {"Mid Attack",          "ATT",        1,     2500,   180,   false, PT_Ms},    // 18.0 ms
-    {"Mid Release",         "REL",        5,     2000,   180,   false, PT_Ms},    // 180 ms
+    // --- Band 1: MID (88.3 Hz - 2.50 kHz) ---
+    {"Mid Input Gain",      "PRE",       -2400,  2400,   520,   true,  PT_Db},    // +5.20 dB
+    {"Mid Output Gain",     "POST",      -2400,  2400,   570,   true,  PT_Db},    // +5.70 dB
+    {"Mid Below Threshold", "BELOW THR", -8000,  0,     -4180,  false, PT_Db},    // -41.8 dB
+    {"Mid Below Ratio",     "BELOW RAT", -10000, 10000,  7600,  true,  PT_Value}, // 1 : 4.17
+    {"Mid Above Threshold", "ABOVE THR", -8000,  0,     -3020,  false, PT_Db},    // -30.2 dB
+    {"Mid Above Ratio",     "ABOVE RAT", -10000, 10000,  9850,  true,  PT_Value}, // 1 : 66.7
+    {"Mid Attack",          "ATT",        1,     2500,   224,   false, PT_Ms},    // 22.4 ms
+    {"Mid Release",         "REL",        5,     2000,   282,   false, PT_Ms},    // 282 ms
     {"Mid Band State",      "STATE",      0,     2,      0,     false, PT_Text},
     {"Mid Solo",            "SOLO",       0,     1,      0,     false, PT_Text},
 
-    // --- Band 2: HIGH (> 2.80 kHz) ---
-    {"High Input Gain",      "PRE",       -2400,  2400,   0,     true,  PT_Db},
-    {"High Output Gain",     "POST",      -2400,  2400,   150,   true,  PT_Db},
-    {"High Below Threshold", "BELOW THR", -8000,  0,     -4200,  false, PT_Db},
-    {"High Below Ratio",     "BELOW RAT", -10000, 10000,  2860,  true,  PT_Value}, // 1 : 1.40
-    {"High Above Threshold", "ABOVE THR", -8000,  0,     -1800,  false, PT_Db},
-    {"High Above Ratio",     "ABOVE RAT", -10000, 10000,  6000,  true,  PT_Value}, // 1 : 2.50
-    {"High Attack",          "ATT",        1,     2500,   100,   false, PT_Ms},    // 10.0 ms
-    {"High Release",         "REL",        5,     2000,   110,   false, PT_Ms},    // 110 ms
+    // --- Band 2: HIGH (> 2.50 kHz) ---
+    {"High Input Gain",      "PRE",       -2400,  2400,   520,   true,  PT_Db},    // +5.20 dB
+    {"High Output Gain",     "POST",      -2400,  2400,   1030,  true,  PT_Db},    // +10.30 dB
+    {"High Below Threshold", "BELOW THR", -8000,  0,     -4080,  false, PT_Db},    // -40.8 dB
+    {"High Below Ratio",     "BELOW RAT", -10000, 10000,  7600,  true,  PT_Value}, // 1 : 4.17
+    {"High Above Threshold", "ABOVE THR", -8000,  0,     -3550,  false, PT_Db},    // -35.5 dB
+    {"High Above Ratio",     "ABOVE RAT", -10000, 10000,  10000, true,  PT_Value}, // 1 : Inf
+    {"High Attack",          "ATT",        1,     2500,   135,   false, PT_Ms},    // 13.5 ms
+    {"High Release",         "REL",        5,     2000,   132,   false, PT_Ms},    // 132 ms
     {"High Band State",      "STATE",      0,     2,      0,     false, PT_Text},
     {"High Solo",            "SOLO",       0,     1,      0,     false, PT_Text},
 
     // --- Global Crossover, Sidechain & Dynamics Master Macros ---
-    {"Low Crossover Freq",   "LOW Hz",     200,   10000,  1000,  false, PT_Hz},      // 100.0 Hz
-    {"High Crossover Freq",  "HIGH Hz",    400,   16000,  2800,  false, PT_Hz},      // 2.80 kHz
+    {"Low Crossover Freq",   "LOW Hz",     200,   10000,  883,   false, PT_Hz},      // 88.3 Hz
+    {"High Crossover Freq",  "HIGH Hz",    400,   16000,  2500,  false, PT_Hz},      // 2.50 kHz
     {"Crossover Slope",      "SLOPE",      0,     2,      1,     false, PT_Text},    // 24 dB/oct LR4
     {"Linear Phase",         "LIN",        0,     1,      0,     false, PT_Text},
     {"Soft Knee",            "KNEE",       0,     1,      1,     false, PT_Text},    // ON
@@ -63,7 +63,7 @@ const std::array<core::ParamSpec, kPhatParam_Count> kPhatSpecs = {{
     {"Dynamics Amount",      "AMOUNT",     0,     20000,  10000, false, PT_Percent}, // 100%
     {"Upward Macro",         "UPWARD",     0,     20000,  10000, false, PT_Percent}, // 100%
     {"Downward Macro",       "DOWNWARD",   0,     20000,  10000, false, PT_Percent}, // 100%
-    {"Noise Floor Gate",     "FLOOR",     -1200, -400,   -900,   false, PT_Db},      // -90.0 dB
+    {"Noise Floor Gate",     "FLOOR",     -1200, -400,   -1200,  false, PT_Db},      // Off (-120 dB)
     {"Parallel LMH Mix",     "LMH MIX",    0,     10000,  10000, false, PT_Percent}, // 100%
     {"Master Output",        "OUTPUT",    -2400,  2400,   0,     true,  PT_Db},      // 0.00 dB
     {"0dB Soft Ceiling",     "CEIL",       0,     1,      0,     false, PT_Text},
@@ -137,15 +137,16 @@ namespace PhatLayout {
     constexpr int kCol4Right = 616;
 
     // --- Col 1: SIDECHAIN (x = 0..88, Maximus DarkRightBevel #3E4546) ---
-    constexpr ui::RectI kExtScCheck {9,  168, 48, 18};
-    constexpr ui::RectI kScListenBtn{59, 165, 22, 22};
-    constexpr ui::RectI kScDigiWheel{10, 204, 68, 21};
+    constexpr ui::RectI kExtScCheck {9,  166, 48, 18};
+    constexpr ui::RectI kScListenBtn{59, 163, 22, 22};
+    constexpr ui::RectI kScDigiWheel{10, 202, 68, 20};
     constexpr float kScKnobX   = 44.0f;
-    constexpr float kScGainY   = 257.0f;
-    constexpr float kScMixY    = 320.0f;
-    constexpr float kScKnobR   = 18.5f;
-    constexpr ui::RectI kActiveBevel{8,  366, 72, 26};
-    constexpr ui::RectI kEnableCheck{13, 370, 62, 18};
+    constexpr float kScGainY   = 248.0f;
+    constexpr float kScMixY    = 304.0f;
+    constexpr float kScKnobR   = 17.5f;
+    constexpr ui::RectI kActiveBevel{8,  344, 72, 48};
+    constexpr ui::RectI kEnableCheck{13, 348, 62, 18};
+    constexpr ui::RectI kZoomPill   {14, 370, 60, 17};
 
     // --- Col 2: SPLIT & INPUT (x = 88..224, Maximus SynthPanel #566065) ---
     // Maximus flush colored band tiles aligned to OTT rows, with 2.50k & 88.3Hz DigiWheels sitting RIGHT on the crossover boundaries!
@@ -590,7 +591,10 @@ intptr_t _stdcall FruityPhatPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
 }
 
 void _stdcall FruityPhatPlugin::Idle_Public() {
-    if (m_window.isOpen()) {
+    if (!m_window.isOpen() || m_freezeMonitor) return;
+    const uint32_t curGen = m_engine.visualActivityGeneration();
+    if (curGen != m_lastRenderedVisGen) {
+        m_lastRenderedVisGen = curGen;
         m_window.requestRepaint();
     }
 }
@@ -909,65 +913,76 @@ int FruityPhatPlugin::hitTestKnobOrControl(int x, int y) const noexcept {
 
 void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     using namespace ui;
-    // 1. Base Maximus SynthPanel (#566065) + Fruity Limiter / Maximus Recessed Bevel Surfaces
-    c.clear(MaximusTheme::kSynthPanel);
+    constexpr uint64_t kBackdropKey = 0x4D42445F42473130ULL; // "MBD_BG10"
+    if (!c.restoreBackdrop(kBackdropKey)) {
+        // 1. Static Base Maximus SynthPanel (#566065) + Fruity Limiter / Maximus Recessed Bevel Surfaces
+        c.clear(MaximusTheme::kSynthPanel);
 
-    // Top Panoramic Monitor Bevel (#2B3136, y = 0..142)
-    c.fillRect(PhatLayout::kVisualBevel.x, PhatLayout::kVisualBevel.y,
-               PhatLayout::kVisualBevel.w, PhatLayout::kVisualBevel.h, MaximusTheme::kVisualBevel);
+        // Top Panoramic Monitor Bevel (#2B3136, y = 0..142)
+        c.fillRect(PhatLayout::kVisualBevel.x, PhatLayout::kVisualBevel.y,
+                   PhatLayout::kVisualBevel.w, PhatLayout::kVisualBevel.h, MaximusTheme::kVisualBevel);
 
-    // Maximus DarkRightBevel (#3E4546) outer side bays (Col 1 SIDECHAIN & Col 5 MASTER)
-    c.fillRect(0, PhatLayout::kDeckY, PhatLayout::kCol1Right, PhatLayout::kDeckH, MaximusTheme::kDarkRight);
-    c.fillRect(PhatLayout::kCol4Right, PhatLayout::kDeckY,
-               kEditorWidth - PhatLayout::kCol4Right, PhatLayout::kDeckH, MaximusTheme::kDarkRight);
+        // Maximus DarkRightBevel (#3E4546) outer side bays (Col 1 SIDECHAIN & Col 5 MASTER)
+        c.fillRect(0, PhatLayout::kDeckY, PhatLayout::kCol1Right, PhatLayout::kDeckH, MaximusTheme::kDarkRight);
+        c.fillRect(PhatLayout::kCol4Right, PhatLayout::kDeckY,
+                   kEditorWidth - PhatLayout::kCol4Right, PhatLayout::kDeckH, MaximusTheme::kDarkRight);
 
-    // Authentic Fruity Limiter EnvSettingsBevel Floating Rounded Island (#424C52 VB_PlainRounded, 5px radius, ZERO harsh black outline!)
-    c.fillRoundedRect(static_cast<float>(PhatLayout::kCenterIsland.x),
-                      static_cast<float>(PhatLayout::kCenterIsland.y),
-                      static_cast<float>(PhatLayout::kCenterIsland.w),
-                      static_cast<float>(PhatLayout::kCenterIsland.h),
-                      5.0f, 0xFF424C52);
+        // Authentic Fruity Limiter EnvSettingsBevel Floating Rounded Island (#424C52 VB_PlainRounded)
+        c.fillRoundedRect(static_cast<float>(PhatLayout::kCenterIsland.x),
+                          static_cast<float>(PhatLayout::kCenterIsland.y),
+                          static_cast<float>(PhatLayout::kCenterIsland.w),
+                          static_cast<float>(PhatLayout::kCenterIsland.h),
+                          5.0f, 0xFF424C52);
 
-    // Maximus SoftSatBevel-style rounded recessed sub-island (#353C3E) around UPWARD & DOWN macros in MASTER!
-    c.fillRoundedRect(static_cast<float>(PhatLayout::kMacroSubIsland.x),
-                      static_cast<float>(PhatLayout::kMacroSubIsland.y),
-                      static_cast<float>(PhatLayout::kMacroSubIsland.w),
-                      static_cast<float>(PhatLayout::kMacroSubIsland.h),
-                      4.5f, 0xFF353C3E);
+        // Maximus SoftSatBevel-style rounded recessed sub-island (#353C3E) around UPWARD & DOWN macros in MASTER
+        c.fillRoundedRect(static_cast<float>(PhatLayout::kMacroSubIsland.x),
+                          static_cast<float>(PhatLayout::kMacroSubIsland.y),
+                          static_cast<float>(PhatLayout::kMacroSubIsland.w),
+                          static_cast<float>(PhatLayout::kMacroSubIsland.h),
+                          4.5f, 0xFF353C3E);
 
-    // Maximus SoloBoxBevel-style sunken rounded pad (#33393B) around ACTIVE LED in Col 1
-    c.fillRoundedRect(static_cast<float>(PhatLayout::kActiveBevel.x),
-                      static_cast<float>(PhatLayout::kActiveBevel.y),
-                      static_cast<float>(PhatLayout::kActiveBevel.w),
-                      static_cast<float>(PhatLayout::kActiveBevel.h),
-                      4.0f, 0xFF33393B);
+        // Maximus sunken rounded pad (#33393B) around ENABLE LED & UI % Zoom Pill in Col 1
+        c.fillRoundedRect(static_cast<float>(PhatLayout::kActiveBevel.x),
+                          static_cast<float>(PhatLayout::kActiveBevel.y),
+                          static_cast<float>(PhatLayout::kActiveBevel.w),
+                          static_cast<float>(PhatLayout::kActiveBevel.h),
+                          4.0f, 0xFF33393B);
 
-    // Crisp 1px Maximus vertical groove dividers on side bays
-    c.fillRect(PhatLayout::kCol1Right, PhatLayout::kDeckY, 1, PhatLayout::kDeckH, 0xFF2B3136);
-    c.fillRect(PhatLayout::kCol4Right, PhatLayout::kDeckY, 1, PhatLayout::kDeckH, 0xFF2B3136);
+        // Crisp 1px Maximus vertical groove dividers on side bays
+        c.fillRect(PhatLayout::kCol1Right, PhatLayout::kDeckY, 1, PhatLayout::kDeckH, 0xFF2B3136);
+        c.fillRect(PhatLayout::kCol4Right, PhatLayout::kDeckY, 1, PhatLayout::kDeckH, 0xFF2B3136);
 
-    // Authentic Maximus VectorGradient1 Radial Metallic Spotlight across entire Lower Hardware Deck!
-    c.applyFLVectorGradient(RectI{0, PhatLayout::kDeckY, kEditorWidth, PhatLayout::kDeckH},
-                            -85.0f, 10.0f, 0.66f, 0.40f);
+        // Authentic Maximus VectorGradient1 Radial Metallic Spotlight across Lower Hardware Deck
+        c.applyFLVectorGradient(RectI{0, PhatLayout::kDeckY, kEditorWidth, PhatLayout::kDeckH},
+                                -85.0f, 10.0f, 0.66f, 0.40f);
 
-    // 2. Fruity Limiter 18px Upright Section Header Strip (y = 142..160, #2B3136, crisp upright Arial + 1px #586267 dividers!)
-    c.fillRect(0, PhatLayout::kHeaderY, kEditorWidth, PhatLayout::kHeaderH, MaximusTheme::kVisualBevel);
-    c.fillRect(0, PhatLayout::kHeaderY, kEditorWidth, 1, 0xFF1F2428);
-    c.fillRect(0, PhatLayout::kHeaderY + PhatLayout::kHeaderH - 1, kEditorWidth, 1, 0xFF21262A);
+        // 2. Fruity Limiter 18px Upright Section Header Strip (y = 142..160, #2B3136)
+        c.fillRect(0, PhatLayout::kHeaderY, kEditorWidth, PhatLayout::kHeaderH, MaximusTheme::kVisualBevel);
+        c.fillRect(0, PhatLayout::kHeaderY, kEditorWidth, 1, 0xFF1F2428);
+        c.fillRect(0, PhatLayout::kHeaderY + PhatLayout::kHeaderH - 1, kEditorWidth, 1, 0xFF21262A);
 
-    QuickFontStyle secHdrFont{QuickFontFace::Arial, 11.5f, 0.94f, 0.45f, 0.0f, 0.65f};
-    auto drawSectionHdr = [&](int x0, int x1, const char* title, bool drawRightDiv) {
-        c.drawQuickText(static_cast<float>(x0 + x1) * 0.5f, static_cast<float>(PhatLayout::kHeaderY) + 2.5f,
-                        title, 0xFFCED8DA, secHdrFont, TextAlign::Center);
-        if (drawRightDiv) {
-            c.fillRect(x1, PhatLayout::kHeaderY + 1, 1, PhatLayout::kHeaderH - 2, 0xFF566065);
-        }
-    };
-    drawSectionHdr(0,                      PhatLayout::kCol1Right, "SIDECHAIN",     true);
-    drawSectionHdr(PhatLayout::kCol1Right, PhatLayout::kCol2Right, "SPLIT & INPUT", true);
-    drawSectionHdr(PhatLayout::kCol2Right, PhatLayout::kCol3Right, "DYNAMICS",      true);
-    drawSectionHdr(PhatLayout::kCol3Right, PhatLayout::kCol4Right, "OUTPUT",        true);
-    drawSectionHdr(PhatLayout::kCol4Right, kEditorWidth,           "MASTER",        false);
+        QuickFontStyle secHdrFont{QuickFontFace::Arial, 11.5f, 0.94f, 0.45f, 0.0f, 0.65f};
+        auto drawSectionHdr = [&](int x0, int x1, const char* title, bool drawRightDiv) {
+            c.drawQuickText(static_cast<float>(x0 + x1) * 0.5f, static_cast<float>(PhatLayout::kHeaderY) + 2.5f,
+                            title, 0xFFCED8DA, secHdrFont, TextAlign::Center);
+            if (drawRightDiv) {
+                c.fillRect(x1, PhatLayout::kHeaderY + 1, 1, PhatLayout::kHeaderH - 2, 0xFF566065);
+            }
+        };
+        drawSectionHdr(0,                      PhatLayout::kCol1Right, "SIDECHAIN",     true);
+        drawSectionHdr(PhatLayout::kCol1Right, PhatLayout::kCol2Right, "SPLIT & INPUT", true);
+        drawSectionHdr(PhatLayout::kCol2Right, PhatLayout::kCol3Right, "DYNAMICS",      true);
+        drawSectionHdr(PhatLayout::kCol3Right, PhatLayout::kCol4Right, "OUTPUT",        true);
+        drawSectionHdr(PhatLayout::kCol4Right, kEditorWidth,           "MASTER",        false);
+
+        c.fillRoundedRect(static_cast<float>(PhatLayout::kLeftToolbarCapsule.x),
+                          static_cast<float>(PhatLayout::kLeftToolbarCapsule.y),
+                          static_cast<float>(PhatLayout::kLeftToolbarCapsule.w),
+                          static_cast<float>(PhatLayout::kLeftToolbarCapsule.h),
+                          3.5f, 0xFF212528);
+
+        c.saveBackdrop(kBackdropKey);
+    }
 
     const dsp::PhatEngineParams ep = buildEngineParams();
     const dsp::PhatMeterSnapshot meters = m_engine.readMeters();
@@ -978,12 +993,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
     // 3. Top Panoramic Monitor + Fruity Limiter Floating Left Toolbar Capsule & Tall 3D Vertical SpeedSlider
     FLWidgets::DrawFLPhatPanoramicMonitor(c, PhatLayout::kMonitorBounds, ep, monHist.data(), monCount, m_visFlags);
-
-    c.fillRoundedRect(static_cast<float>(PhatLayout::kLeftToolbarCapsule.x),
-                      static_cast<float>(PhatLayout::kLeftToolbarCapsule.y),
-                      static_cast<float>(PhatLayout::kLeftToolbarCapsule.w),
-                      static_cast<float>(PhatLayout::kLeftToolbarCapsule.h),
-                      3.5f, 0xFF212528);
     FLWidgets::DrawFLToolbarIconBtn(c, PhatLayout::kOptMenuBtn, "\xEF\x81\x9F", true,  0xFFAEC0C3, true, false);
     FLWidgets::DrawFLToolbarIconBtn(c, PhatLayout::kFreezeBtn,  "\xEF\x81\xBE", true,  0xFF86CCFF, m_freezeMonitor, false);
     FLWidgets::DrawFLToolbarIconBtn(c, PhatLayout::kVisInBtn,   "\xD7\x80",     false, 0xFFB978FF, m_visFlags.inputPeaks, false);
@@ -1030,7 +1039,22 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
               ep.enabled && ep.extSidechain, MaximusTheme::kArcPre, MaximusTheme::kArcPreHover, "SC GAIN");
     drawWheel(kPhatParam_ScMix,  PhatLayout::kScKnobX, PhatLayout::kScMixY,  PhatLayout::kScKnobR,
               ep.enabled && ep.extSidechain, MaximusTheme::kArcSteel, MaximusTheme::kArcSteelHover, "SC MIX");
-    FLWidgets::DrawFLMaximusCheckBox(c, PhatLayout::kEnableCheck, "ACTIVE", ep.enabled, false, MaximusTheme::kBandMasterTrace, true);
+    FLWidgets::DrawFLMaximusCheckBox(c, PhatLayout::kEnableCheck, "ENABLE", ep.enabled, false, MaximusTheme::kBandMasterTrace, true);
+
+    // Dedicated visible High-DPI UI % Zoom Pill right below ENABLE inside Col 1 sunken pad
+    {
+        const auto& zb = PhatLayout::kZoomPill;
+        Color zTop = m_hoverZoom ? 0xFF475156 : 0xFF293033;
+        Color zBot = m_hoverZoom ? 0xFF3C4549 : 0xFF242A2D;
+        c.fillRoundedRectGradient(static_cast<float>(zb.x), static_cast<float>(zb.y),
+                                  static_cast<float>(zb.w), static_cast<float>(zb.h),
+                                  2.8f, zTop, zBot, 0xFF1A1F22, 1.0f);
+        char zTxt[20]{};
+        std::snprintf(zTxt, sizeof(zTxt), "UI %d%%", static_cast<int>(std::lround(m_window.userScale() * 100.0f)));
+        QuickFontStyle zSt{QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.35f};
+        c.drawQuickText(zb.centerX(), static_cast<float>(zb.y) + 1.5f, zTxt,
+                        m_hoverZoom ? 0xFFFFFFFF : MaximusTheme::kLabelText, zSt, TextAlign::Center);
+    }
 
     // 5. Col 2: SPLIT & INPUT (Flush Maximus colored band tiles + boundary Split DigiWheels + 38x38 PRE knobs + Maximus TSwitchSelectors!)
     auto drawMaximusBandTile = [&](int bIdx, const char* bName, const RectI& stRect, const RectI& soloRect) {
@@ -1235,7 +1259,7 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_ExtSidechain);
         } else if (PhatLayout::kScListenBtn.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_ScListen);
-        } else if (PhatLayout::kEnableCheck.contains(x, y) || PhatLayout::kActiveBevel.contains(x, y)) {
+        } else if (PhatLayout::kEnableCheck.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_Enabled);
         } else if (PhatLayout::kHighStateTile.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_HighBase + kPhatBand_State);
@@ -1313,7 +1337,11 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         setParamFromUI(kPhatParam_ScListen, m_params[kPhatParam_ScListen].load() ? 0 : 1);
         return;
     }
-    if (PhatLayout::kEnableCheck.contains(x, y) || PhatLayout::kActiveBevel.contains(x, y)) {
+    if (PhatLayout::kZoomPill.contains(x, y)) {
+        m_window.showZoomPopup(PhatLayout::kZoomPill.x, PhatLayout::kZoomPill.y - 125);
+        return;
+    }
+    if (PhatLayout::kEnableCheck.contains(x, y)) {
         setParamFromUI(kPhatParam_Enabled, m_params[kPhatParam_Enabled].load() ? 0 : 1);
         return;
     }
@@ -1501,8 +1529,10 @@ void FruityPhatPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
     }
 
     int hov = hitTestKnobOrControl(x, y);
-    if (hov != m_hoveredParam) {
+    bool hovZm = PhatLayout::kZoomPill.contains(x, y);
+    if (hov != m_hoveredParam || hovZm != m_hoverZoom) {
         m_hoveredParam = hov;
+        m_hoverZoom = hovZm;
         if (hov >= 0) sendParamHint(hov);
         m_window.requestRepaint();
     }
@@ -1528,10 +1558,12 @@ void FruityPhatPlugin::onMouseUp(int x, int y, ui::MouseButton button, ui::KeyMo
                 setParamFromUI(kPhatParam_ExtSidechain, sel > 0 ? 1 : 0, false);
             }
         }
-        m_draggingParam = -1;
-        m_draggingAllBandsLinked = false;
-        m_graphDrag = GraphDragKind::None;
-        m_window.requestRepaint();
+        if (m_draggingParam != -1 || m_draggingAllBandsLinked || m_graphDrag != GraphDragKind::None) {
+            m_draggingParam = -1;
+            m_draggingAllBandsLinked = false;
+            m_graphDrag = GraphDragKind::None;
+            m_window.requestRepaint();
+        }
     }
 }
 
@@ -1568,9 +1600,10 @@ void FruityPhatPlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModif
 }
 
 void FruityPhatPlugin::onMouseLeave() {
-    if (m_hoveredParam != -1 || m_hoveredBandTab != -1) {
+    if (m_hoveredParam != -1 || m_hoveredBandTab != -1 || m_hoverZoom) {
         m_hoveredParam = -1;
         m_hoveredBandTab = -1;
+        m_hoverZoom = false;
         m_window.requestRepaint();
     }
 }
@@ -1603,7 +1636,7 @@ ui::CursorKind FruityPhatPlugin::onQueryCursor(int x, int y) const noexcept {
         PhatLayout::kVisInBtn.contains(x, y)   || PhatLayout::kVisOutBtn.contains(x, y) ||
         PhatLayout::kVisAnaBtn.contains(x, y)  || PhatLayout::kVisAllBtn.contains(x, y) ||
         PhatLayout::kExtScCheck.contains(x, y) || PhatLayout::kScListenBtn.contains(x, y) ||
-        PhatLayout::kEnableCheck.contains(x, y)|| PhatLayout::kActiveBevel.contains(x, y) ||
+        PhatLayout::kEnableCheck.contains(x, y)|| PhatLayout::kZoomPill.contains(x, y) ||
         PhatLayout::kHighStateTile.contains(x, y) || PhatLayout::kHighSoloTile.contains(x, y) ||
         PhatLayout::kMidStateTile.contains(x, y)  || PhatLayout::kMidSoloTile.contains(x, y) ||
         PhatLayout::kLowStateTile.contains(x, y)  || PhatLayout::kLowSoloTile.contains(x, y) ||

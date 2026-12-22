@@ -461,6 +461,9 @@ void FruityLinkHub::updateWavetableScopeHints(int slot, uint64_t explicitScopeId
 void FruityLinkHub::updateWavetableCore(int slot, const dsp::OscCoreParams& core) noexcept {
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
     auto& s = m_mem->wavetables[slot];
+    if (std::memcmp(&s.coreParams, &core, sizeof(dsp::OscCoreParams)) == 0) {
+        return;
+    }
     seqLockWrite(s.seqLock, s.coreParams, core);
     notifyDependentsOfModulatorUid(s.uid.load(std::memory_order_relaxed));
 }
@@ -632,12 +635,20 @@ void FruityLinkHub::updateWrap(
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
     auto& s = m_mem->wraps[slot];
     uint64_t prevTarget = s.targetWavetableUid.load(std::memory_order_relaxed);
+    uint64_t prevMod    = s.modFromWavetableUid.load(std::memory_order_relaxed);
+    uint32_t prevLegacy = s.legacySynthLinkMode.load(std::memory_order_relaxed);
+    const uint32_t nextLegacy = legacySynthMode ? 1u : 0u;
+
+    if (prevTarget == targetWtUid && prevMod == modFromWtUid && prevLegacy == nextLegacy &&
+        std::memcmp(&s.params, &wp, sizeof(dsp::WarpParams)) == 0) {
+        return;
+    }
 
     s.seqLock.fetch_add(1u, std::memory_order_acq_rel);
     std::atomic_thread_fence(std::memory_order_release);
     s.targetWavetableUid.store(targetWtUid, std::memory_order_relaxed);
     s.modFromWavetableUid.store(modFromWtUid, std::memory_order_relaxed);
-    s.legacySynthLinkMode.store(legacySynthMode ? 1u : 0u, std::memory_order_relaxed);
+    s.legacySynthLinkMode.store(nextLegacy, std::memory_order_relaxed);
     std::memcpy(&s.params, &wp, sizeof(dsp::WarpParams));
     std::atomic_thread_fence(std::memory_order_release);
     s.seqLock.fetch_add(1u, std::memory_order_release);
@@ -713,11 +724,18 @@ void FruityLinkHub::updateUnison(
     if (slot < 0 || slot >= kMaxLinkedInstances) return;
     auto& s = m_mem->unisons[slot];
     uint64_t prevTarget = s.targetWavetableUid.load(std::memory_order_relaxed);
+    uint32_t prevLegacy = s.legacySynthLinkMode.load(std::memory_order_relaxed);
+    const uint32_t nextLegacy = legacySynthMode ? 1u : 0u;
+
+    if (prevTarget == targetWtUid && prevLegacy == nextLegacy &&
+        std::memcmp(&s.params, &up, sizeof(dsp::UnisonParams)) == 0) {
+        return;
+    }
 
     s.seqLock.fetch_add(1u, std::memory_order_acq_rel);
     std::atomic_thread_fence(std::memory_order_release);
     s.targetWavetableUid.store(targetWtUid, std::memory_order_relaxed);
-    s.legacySynthLinkMode.store(legacySynthMode ? 1u : 0u, std::memory_order_relaxed);
+    s.legacySynthLinkMode.store(nextLegacy, std::memory_order_relaxed);
     std::memcpy(&s.params, &up, sizeof(dsp::UnisonParams));
     std::atomic_thread_fence(std::memory_order_release);
     s.seqLock.fetch_add(1u, std::memory_order_release);

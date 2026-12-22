@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.9 beta) - Local Build Windows Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.10 beta) - Local Build Windows Installer
 param(
     [string]$BuildDir = (Join-Path $PSScriptRoot "..\build")
 )
@@ -26,6 +26,9 @@ if (-not $TargetFL) {
 }
 
 $ResolvedBuild = (Resolve-Path $BuildDir).Path
+if ((Test-Path (Join-Path $ResolvedBuild "Release\Fruity Wavetable_x64.dll")) -and -not (Test-Path (Join-Path $ResolvedBuild "Fruity Wavetable_x64.dll"))) {
+    $ResolvedBuild = Join-Path $ResolvedBuild "Release"
+}
 $StagingDir = Join-Path $env:TEMP ("FruityLocalInstall_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 
@@ -68,7 +71,7 @@ try {
             throw "Elevated copy failed (exit code $($proc.ExitCode)). Make sure FL Studio is closed."
         }
     }
-    Write-Host "[OK] Installed v0.1.9 beta DLLs into $TargetFL" -ForegroundColor Green
+    Write-Host "[OK] Installed v0.1.10 beta DLLs into $TargetFL" -ForegroundColor Green
 } finally {
     Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
 }
