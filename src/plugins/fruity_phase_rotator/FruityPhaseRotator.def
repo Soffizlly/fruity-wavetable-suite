@@ -1,0 +1,3 @@
+LIBRARY "Fruity Phase Rotator_x64"
+EXPORTS
+    CreatePlugInstance

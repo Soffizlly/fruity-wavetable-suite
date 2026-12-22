@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.15 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.16 LANGUAGES CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -34,6 +34,7 @@ add_library(fwt_core STATIC
     src/dsp/WavetableData.cpp
     src/dsp/OscillatorEngine.cpp
     src/dsp/PhatDynamicsEngine.cpp
+    src/dsp/PhaseRotatorEngine.cpp
     src/link/FruityLinkHub.cpp
     src/ui/VectorCanvas.cpp
     src/ui/FLWidgets.cpp
@@ -114,6 +115,11 @@ add_fl_native_plugin(fruity_phat "Multiband Dynamics"
     src/plugins/fruity_phat/FruityPhat.def
 )
 
+add_fl_native_plugin(fruity_phase_rotator "Fruity Phase Rotator"
+    src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
+    src/plugins/fruity_phase_rotator/FruityPhaseRotator.def
+)
+
 enable_testing()
 
 add_executable(fwt_test_suite
@@ -122,10 +128,11 @@ add_executable(fwt_test_suite
     src/plugins/fruity_wrap/FruityWrapPlugin.cpp
     src/plugins/fruity_unison/FruityUnisonPlugin.cpp
     src/plugins/fruity_phat/FruityPhatPlugin.cpp
+    src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
 )
 target_link_libraries(fwt_test_suite PRIVATE fwt_core)
 target_compile_definitions(fwt_test_suite PRIVATE FWT_STATIC_TEST_BUILD)
-add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison fruity_phat)
+add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison fruity_phat fruity_phase_rotator)
 set_target_properties(fwt_test_suite PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 if(MSVC)
     target_compile_options(fwt_test_suite PRIVATE /O2 /EHsc /W3 /utf-8)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fruity Wavetable & Dynamics Suite (v0.1.15 beta) - One-Command macOS Apple Silicon / Universal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.16 beta) - One-Command macOS Apple Silicon / Universal Installer
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_mac.sh | bash
 
@@ -22,14 +22,14 @@ fi
 
 FL_FRUITY="$TARGET_APP/Contents/Resources/FL/Plugins/Fruity"
 echo ""
-echo "=== Fruity Wavetable & Dynamics Suite v0.1.15 beta - macOS Installer ==="
+echo "=== Fruity Wavetable & Dynamics Suite v0.1.16 beta - macOS Installer ==="
 echo "Detected FL Studio: $TARGET_APP"
 
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 
-ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.15-beta/FruityWavetableSuite-MacUniversal.zip"
-echo "Downloading v0.1.15 beta native macOS Universal2 (_x64.dylib) binaries..."
+ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.16-beta/FruityWavetableSuite-MacUniversal.zip"
+echo "Downloading v0.1.16 beta native macOS Universal2 (_x64.dylib) binaries..."
 curl -fsSL "$ZIP_URL" -o "$STAGING/mac.zip"
 unzip -q "$STAGING/mac.zip" -d "$STAGING/bin"
 
@@ -51,8 +51,9 @@ install_plug "Fruity Wavetable_x64.dylib"       "Generators/Fruity Wavetable"
 install_plug "Fruity Warp Distortion_x64.dylib" "Effects/Fruity Warp Distortion"
 install_plug "Fruity Unison_x64.dylib"          "Effects/Fruity Unison"
 install_plug "Multiband Dynamics_x64.dylib"     "Effects/Multiband Dynamics"
+install_plug "Fruity Phase Rotator_x64.dylib"   "Effects/Fruity Phase Rotator"
 
 echo ""
-echo "[OK] Installed v0.1.15 beta native macOS plugins into:"
+echo "[OK] Installed v0.1.16 beta native macOS plugins into:"
 echo "     $FL_FRUITY"
-echo "Restart FL Studio completely so the new v0.1.15 beta plugins load!"
+echo "Restart FL Studio completely so the new v0.1.16 beta plugins load!"

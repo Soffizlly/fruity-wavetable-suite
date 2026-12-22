@@ -23,6 +23,7 @@
 #include "../src/core/Version.hpp"
 #include "../src/dsp/AudioUnisonEngine.hpp"
 #include "../src/dsp/OscillatorEngine.hpp"
+#include "../src/dsp/PhaseRotatorEngine.hpp"
 #include "../src/dsp/PhatPresets.hpp"
 #include "../src/dsp/UnisonDistributor.hpp"
 #include "../src/dsp/WarpDistortionEngine.hpp"
@@ -30,6 +31,7 @@
 #include "../src/dsp/WavetableData.hpp"
 #include "../src/link/CableTracer.hpp"
 #include "../src/link/FruityLinkHub.hpp"
+#include "../src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.hpp"
 #include "../src/plugins/fruity_phat/FruityPhatPlugin.hpp"
 #include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
 #include "../src/plugins/fruity_wavetable/FruityWavetablePlugin.hpp"
@@ -1642,6 +1644,271 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
     }
 }
 
+void testFruityPhaseRotator() {
+    std::cout << "[Test] Fruity Phase Rotator (1:1 KHS Allpass, Modular Modes, Sidechain, State, UI Bench)..." << std::endl;
+    constexpr double kSr = 48000.0;
+
+    // 1. Unity Magnitude Verification (|H(f)| == 1.000 +- 0.05 dB)
+    {
+        auto presets = fwt::dsp::GetPhaseRotatorFactoryPresets();
+        auto p16 = presets[0].params; // KHS Classic: 16 stages @ 250 Hz, Pinch 50%
+        p16.dcBlock = false;
+        auto p32 = p16;
+        p32.bands[0].amountStages = 32.0f;
+        p32.bands[0].pinch01 = 0.85f;
+
+        auto measureGainDb = [&](const fwt::dsp::PhaseRotatorParams& pr, double freqHz) -> double {
+            fwt::dsp::PhaseRotatorEngine eng;
+            eng.setSampleRate(kSr);
+            constexpr int kTotal = 96000;
+            constexpr int kSkip  = 72000;
+            std::vector<StereoFrame> in(kTotal), out(kTotal);
+            for (int i = 0; i < kTotal; ++i) {
+                float s = static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979323846 * freqHz * i / kSr));
+                in[i].ch[0] = s;
+                in[i].ch[1] = s;
+            }
+            eng.processBlock(reinterpret_cast<const float (*)[2]>(in.data()), nullptr,
+                             reinterpret_cast<float (*)[2]>(out.data()), kTotal, pr);
+            double sumIn = 0.0, sumOut = 0.0;
+            for (int i = kSkip; i < kTotal; ++i) {
+                sumIn += static_cast<double>(in[i].ch[0]) * in[i].ch[0];
+                sumOut += static_cast<double>(out[i].ch[0]) * out[i].ch[0];
+            }
+            const double rmsIn = std::sqrt(sumIn / (kTotal - kSkip));
+            const double rmsOut = std::sqrt(sumOut / (kTotal - kSkip));
+            return 20.0 * std::log10(std::max(1e-12, rmsOut / std::max(1e-12, rmsIn)));
+        };
+
+        const double testFreqs[5] = {60.0, 250.0, 1000.0, 4000.0, 12000.0};
+        for (double f : testFreqs) {
+            double db16 = measureGainDb(p16, f);
+            double db32 = measureGainDb(p32, f);
+            CHECK(std::fabs(db16) < 0.05, "KHS Classic 16-stage must preserve unity magnitude within +-0.05 dB!");
+            CHECK(std::fabs(db32) < 0.05, "32-stage resonant allpass must preserve unity magnitude within +-0.05 dB!");
+        }
+        std::cout << "  -> Unity Magnitude check passed at 60/250/1k/4k/12k Hz (16 & 32 stages, 2s steady-state)." << std::endl;
+    }
+
+    // 2. Group Delay Monotonic Increase & Analytic vs Measured Impulse Peak Delay
+    {
+        auto presets = fwt::dsp::GetPhaseRotatorFactoryPresets();
+        auto p16 = presets[0].params;
+        p16.bands[0].freqHz = 500.0f;
+        p16.bands[0].pinch01 = 0.45f;
+        auto p32 = p16;
+        p32.bands[0].amountStages = 32.0f;
+
+        const float gd16 = fwt::dsp::PhaseRotatorEngine::computeBandGroupDelayMs(p16.bands[0], 500.0f, kSr);
+        const float gd32 = fwt::dsp::PhaseRotatorEngine::computeBandGroupDelayMs(p32.bands[0], 500.0f, kSr);
+        CHECK(gd16 > 5.0f && gd32 > gd16 * 1.9f && gd32 < gd16 * 2.1f,
+              "Group delay must scale linearly with stage count!");
+
+        auto pHighPinch = p16;
+        pHighPinch.bands[0].pinch01 = 0.85f;
+        const float gdAtCenter = fwt::dsp::PhaseRotatorEngine::computeBandGroupDelayMs(pHighPinch.bands[0], 500.0f, kSr);
+        const float gdOffCenter = fwt::dsp::PhaseRotatorEngine::computeBandGroupDelayMs(pHighPinch.bands[0], 2000.0f, kSr);
+        CHECK(gdAtCenter > gdOffCenter * 10.0f, "High Pinch must sharply concentrate group delay around Freq!");
+
+        constexpr int kIrLen = 4096;
+        std::vector<float> ir16(kIrLen), ir32(kIrLen);
+        fwt::dsp::PhaseRotatorEngine::computeImpulseResponse(p16, kSr, ir16.data(), kIrLen);
+        fwt::dsp::PhaseRotatorEngine::computeImpulseResponse(p32, kSr, ir32.data(), kIrLen);
+        auto energyCentroidMs = [&](const std::vector<float>& ir) -> double {
+            double num = 0.0, den = 0.0;
+            for (int i = 0; i < kIrLen; ++i) {
+                double e = static_cast<double>(ir[i]) * ir[i];
+                num += e * i;
+                den += e;
+            }
+            return (den > 1e-12) ? (num / den) * 1000.0 / kSr : 0.0;
+        };
+        const double c16 = energyCentroidMs(ir16);
+        const double c32 = energyCentroidMs(ir32);
+        CHECK(c16 > 0.4 && c32 > c16 * 1.9 && c32 < c16 * 2.1,
+              "Impulse energy centroid must scale linearly with allpass Amount!");
+        std::cout << "  -> Group Delay @500Hz: 16stg=" << gd16 << "ms (IR centroid=" << c16
+                  << "ms), 32stg=" << gd32 << "ms (IR centroid=" << c32 << "ms)." << std::endl;
+    }
+
+    // 3. Zero-Click / Zero-NaN Stress Test Under Extreme Live Sweeps
+    {
+        fwt::dsp::PhaseRotatorEngine eng;
+        eng.setSampleRate(kSr);
+        auto pr = fwt::dsp::GetPhaseRotatorFactoryPresets()[0].params;
+        constexpr int kBlk = 64;
+        std::vector<StereoFrame> in(kBlk), out(kBlk);
+        float p1 = 0.0f, p2 = 0.0f, p3 = 0.0f;
+        float maxDiff = 0.0f;
+        float maxJerk = 0.0f;
+        bool hasBad = false;
+        int sampleIdx = 0;
+        for (int b = 0; b < 320; ++b) {
+            const float t = static_cast<float>(b) / 319.0f;
+            const float s = 0.5f - 0.5f * std::cos(t * 2.0f * 3.14159265f);
+            pr.bands[0].amountStages = s * 32.0f;
+            pr.bands[0].freqHz = 80.0f * std::pow(40.0f, s); // 80 Hz -> 3.2 kHz musical sweep
+            pr.bands[0].pinch01 = 0.1f + 0.65f * s;
+            pr.bands[0].spread = -0.8f + 1.6f * s;
+            if (b == 160) pr.bands[0].topology = fwt::dsp::BandTopology::Smooth1st;
+            for (int i = 0; i < kBlk; ++i) {
+                float v = static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979323846 * 220.0 * (sampleIdx + i) / kSr));
+                in[i].ch[0] = v;
+                in[i].ch[1] = v;
+            }
+            eng.processBlock(reinterpret_cast<const float (*)[2]>(in.data()), nullptr,
+                             reinterpret_cast<float (*)[2]>(out.data()), kBlk, pr);
+            for (int i = 0; i < kBlk; ++i) {
+                const float y = out[i].ch[0];
+                if (!std::isfinite(y)) hasBad = true;
+                if (sampleIdx + i > 256) {
+                    maxDiff = std::max(maxDiff, std::fabs(y - p1));
+                    maxJerk = std::max(maxJerk, std::fabs(y - 3.0f * p1 + 3.0f * p2 - p3));
+                }
+                p3 = p2;
+                p2 = p1;
+                p1 = y;
+            }
+            sampleIdx += kBlk;
+        }
+        CHECK(!hasBad, "Phase Rotator must produce zero NaNs/Infs under extreme sweeps!");
+        CHECK(maxDiff < 0.25f && maxJerk < 0.15f, "Extreme sweeps of Amount/Freq/Pinch/Spread must remain click-free!");
+        std::cout << "  -> Extreme Sweep Stress Test: maxDiff=" << maxDiff << ", maxJerk=" << maxJerk << " (no NaN/Inf)." << std::endl;
+    }
+
+    // 4. Modular Modes: Sub-Safe, Mid/Side, Sidechain Env Follower
+    {
+        // Sub-Safe (120 Hz): 50 Hz should be nearly untouched in phase vs 500 Hz
+        fwt::dsp::PhaseRotatorEngine eng;
+        eng.setSampleRate(kSr);
+        auto pr = fwt::dsp::GetPhaseRotatorFactoryPresets()[0].params;
+        pr.subSafeHz = 120.0f;
+        pr.dcBlock = false;
+        pr.bands[0].freqHz = 50.0f;
+        pr.bands[0].amountStages = 24.0f;
+        pr.bands[0].pinch01 = 0.6f;
+
+        // Sub-Safe (120 Hz): compare 50 Hz output with ALLPASS ON vs ALLPASS OFF (isolates allpass protection from LR4 crossover phase!)
+        auto corrOnVsOff = [&](double freqHz) -> double {
+            constexpr int kN = 20000;
+            constexpr int kSkip = 12000;
+            std::vector<StereoFrame> in(kN), outOn(kN), outOff(kN);
+            for (int i = 0; i < kN; ++i) {
+                float v = static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979323846 * freqHz * i / kSr));
+                in[i] = {{v, v}};
+            }
+            auto prOff = pr;
+            prOff.bands[0].enabled = false;
+            eng.reset();
+            eng.processBlock(reinterpret_cast<const float (*)[2]>(in.data()), nullptr,
+                             reinterpret_cast<float (*)[2]>(outOn.data()), kN, pr);
+            eng.reset();
+            eng.processBlock(reinterpret_cast<const float (*)[2]>(in.data()), nullptr,
+                             reinterpret_cast<float (*)[2]>(outOff.data()), kN, prOff);
+            double dot = 0.0, n1 = 0.0, n2 = 0.0;
+            for (int i = kSkip; i < kN; ++i) {
+                dot += outOn[i].ch[0] * outOff[i].ch[0];
+                n1 += outOn[i].ch[0] * outOn[i].ch[0];
+                n2 += outOff[i].ch[0] * outOff[i].ch[0];
+            }
+            return dot / std::max(1e-12, std::sqrt(n1 * n2));
+        };
+        const double subCorr = corrOnVsOff(50.0);
+        CHECK(subCorr > 0.96, "Sub-Safe crossover must keep sub frequencies (< 120 Hz) phase-protected from allpass rotation!");
+
+        // Mid/Side: Band 4 (Side) must leave pure mono untouched
+        fwt::dsp::PhaseRotatorParams msPr{};
+        msPr.routing = fwt::dsp::RoutingMode::MidSide;
+        msPr.dcBlock = false;
+        msPr.bands[3] = {true, 500.0f, 24.0f, 0.7f, 0.0f, fwt::dsp::BandTopology::Khs2nd, 0.0f, 1.0f, false};
+        eng.reset();
+        std::vector<StereoFrame> monoIn(2048), monoOut(2048);
+        for (int i = 0; i < 2048; ++i) {
+            float v = static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979323846 * 500.0 * i / kSr));
+            monoIn[i] = {{v, v}};
+        }
+        eng.processBlock(reinterpret_cast<const float (*)[2]>(monoIn.data()), nullptr,
+                         reinterpret_cast<float (*)[2]>(monoOut.data()), 2048, msPr);
+        double maxMonoDiff = 0.0;
+        for (int i = 0; i < 2048; ++i) {
+            maxMonoDiff = std::max(maxMonoDiff, static_cast<double>(std::fabs(monoOut[i].ch[0] - monoIn[i].ch[0])));
+            maxMonoDiff = std::max(maxMonoDiff, static_cast<double>(std::fabs(monoOut[i].ch[1] - monoIn[i].ch[1])));
+        }
+        CHECK(maxMonoDiff < 1e-4, "Mid/Side Side band (B4) must leave pure mono signal bit-identical!");
+
+        // Sidechain Env Follower
+        fwt::dsp::PhaseRotatorParams scPr = fwt::dsp::GetPhaseRotatorFactoryPresets()[0].params;
+        scPr.envUseSidechain = true;
+        scPr.envDepth = 0.9f;
+        scPr.envAttackMs = 1.0f;
+        scPr.envReleaseMs = 80.0f;
+        eng.reset();
+        std::vector<StereoFrame> mainBuf(1024), scBuf(1024), outBuf(1024);
+        for (int i = 0; i < 1024; ++i) {
+            float s = static_cast<float>(0.25 * std::sin(2.0 * 3.14159265358979323846 * 300.0 * i / kSr));
+            mainBuf[i] = {{s, s}};
+            scBuf[i] = {{(i < 256) ? 1.0f : 0.0f, (i < 256) ? 1.0f : 0.0f}};
+        }
+        eng.processBlock(reinterpret_cast<const float (*)[2]>(mainBuf.data()),
+                         reinterpret_cast<const float (*)[2]>(scBuf.data()),
+                         reinterpret_cast<float (*)[2]>(outBuf.data()), 1024, scPr);
+        CHECK(eng.meters().envValue.load() > 0.25f, "External Sidechain (Pin 2) must drive Envelope Follower!");
+        std::cout << "  -> Modular modes verified (subCorr=" << subCorr << ", maxMonoDiff=" << maxMonoDiff
+                  << ", scEnv=" << eng.meters().envValue.load() << ")." << std::endl;
+    }
+
+    // 5. Plugin DLL Load, State Round-Trip (FPR1) & High-DPI 1.5x UI Render Benchmark
+    {
+        auto exeDir = getExecutableDir();
+        ScopedPlugModule mod;
+        CHECK(mod.open(exeDir, "Fruity Phase Rotator"), "Fruity Phase Rotator shared library must load!");
+        if (mod.handle) {
+            auto createFn = reinterpret_cast<TFruityPlug* (_stdcall*)(TFruityPlugHost*, TPluginTag)>(mod.sym("CreatePlugInstance"));
+            CHECK(createFn != nullptr, "Fruity Phase Rotator must export CreatePlugInstance!");
+        }
+
+        MockFruityHost host(16);
+        fwt::plugins::FruityPhaseRotatorPlugin plug(1601, &host);
+        plug.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        plug.applyFactoryPreset(4); // Colour Bass Shimmer
+        plug.setBandOrder({3, 2, 1, 0, 4, 5});
+
+        MemoryIStream strm;
+        plug.SaveRestoreState(&strm, TRUE);
+        strm.rewind();
+
+        fwt::plugins::FruityPhaseRotatorPlugin plug2(1602, &host);
+        plug2.SaveRestoreState(&strm, FALSE);
+        CHECK(plug2.bandOrder()[0] == 3 && plug2.bandOrder()[3] == 0,
+              "FPR1 state round-trip must preserve custom modular bandOrder!");
+        const int f1 = plug.ProcessParam(fwt::plugins::FruityPhaseRotatorPlugin::bandParamId(0, fwt::plugins::kPRBand_Freq), 0, REC_GetValue);
+        const int f2 = plug2.ProcessParam(fwt::plugins::FruityPhaseRotatorPlugin::bandParamId(0, fwt::plugins::kPRBand_Freq), 0, REC_GetValue);
+        CHECK(f1 == f2, "FPR1 state round-trip must preserve exact band parameters!");
+
+        // Render all 8 presets & all 3 view modes at 1.5x High-DPI and benchmark cached frame time
+        fwt::ui::VectorCanvas canvas(plug.preferredWidth(), plug.preferredHeight());
+        canvas.resizeLogical(plug.preferredWidth(), plug.preferredHeight(), 1.5f);
+        for (int pre = 0; pre < fwt::dsp::kNumPhaseRotatorPresets; ++pre) {
+            plug.applyFactoryPreset(pre);
+            plug.setViewMode(fwt::plugins::PhaseRotatorViewMode::GroupDelay);
+            plug.onRender(canvas);
+            plug.setViewMode(fwt::plugins::PhaseRotatorViewMode::Phase);
+            plug.onRender(canvas);
+            plug.setViewMode(fwt::plugins::PhaseRotatorViewMode::Impulse);
+            plug.onRender(canvas);
+        }
+        plug.applyFactoryPreset(0);
+        plug.setViewMode(fwt::plugins::PhaseRotatorViewMode::GroupDelay);
+        plug.onRender(canvas); // warm backdrop cache
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 20; ++i) plug.onRender(canvas);
+        auto t1 = std::chrono::steady_clock::now();
+        double msPerFrame = std::chrono::duration<double, std::milli>(t1 - t0).count() / 20.0;
+        std::cout << "  -> High-DPI 1.5x Cached UI Render: " << msPerFrame << " ms/frame" << std::endl;
+        CHECK(msPerFrame < 12.0, "Fruity Phase Rotator 1.5x High-DPI render must stay under 12 ms/frame!");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1652,10 +1919,11 @@ int main() {
     testAllSharedLibrariesAndCrossModule();
     testMultibandDynamicsColdStartClickFixAndZeroOttText();
     testSubBlockKnobSweepsAndSerumUnison1to1();
+    testFruityPhaseRotator();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.15 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.16 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;
