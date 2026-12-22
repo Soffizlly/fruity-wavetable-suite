@@ -5,10 +5,12 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "fp_plugclass.h"
 
 #include "../../core/FLParamDescriptor.hpp"
+#include "../../dsp/WarpDistortionEngine.hpp"
 #include "../../dsp/WarpFunctions.hpp"
 #include "../../link/FruityLinkHub.hpp"
 #include "../../ui/FLWidgets.hpp"
@@ -17,6 +19,7 @@
 namespace fwt::plugins {
 
 enum FruityWrapParamId : int {
+    // 0..14: Preserves 100% parameter-automation compatibility with v0.1.0..v0.1.8
     kWrapParam_Sync = 0,
     kWrapParam_Bend,
     kWrapParam_Formant,
@@ -32,13 +35,28 @@ enum FruityWrapParamId : int {
     kWrapParam_RmFrom,
     kWrapParam_RmSelf,
     kWrapParam_Enabled,
+
+    // 15..23: v0.1.9 Fruity Warp Distortion Multi-Stage Waveshaper, Lo-Fi & Tone Parameters
+    kWrapParam_DistMode,     // 0..9 (WarpDistortionMode)
+    kWrapParam_DistDrive,    // 0..10000 (0..100%)
+    kWrapParam_DistShape,    // 0..10000 (0..100%, default 50%)
+    kWrapParam_DistBias,     // -10000..10000 (polarizable: -/+, +, -)
+    kWrapParam_Crush,        // 0..10000 (0..100%)
+    kWrapParam_Decimate,     // 0..10000 (0..100%)
+    kWrapParam_Tone,         // -10000..10000 (polarizable: -/+, +, -)
+    kWrapParam_DryWetMix,    // 0..10000 (0..100%, default 100%)
+    kWrapParam_OutGain,      // -2400..1200 (-24.00..+12.00 dB, default 0.00 dB)
     kWrapParam_Count
 };
 
+// Special sentinel for Mod From = External Sidechain Audio Input 2 (Patcher Pin 2 / Mixer Sidechain)
+inline constexpr uint64_t kModFromSidechainAudioUid = 0xFFFFFFFFFFFFFFFEULL;
+
 class FruityWrapPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth = 500;
-    static constexpr int kEditorHeight = 352;
+    static constexpr int kEditorWidth  = 680;
+    static constexpr int kEditorHeight = 384;
+    static constexpr int kNumPolarizableKnobs = 5; // Bend, Formant, Asym, Bias, Tone
 
     FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityWrapPlugin() override;
@@ -73,11 +91,19 @@ public:
     void onMouseUp(int x, int y, ui::MouseButton button, ui::KeyModifiers mods) override;
     void onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) override;
     void onMouseLeave() override;
+    ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
+    void onUserScaleChanged(float newUserScale) override;
 
-    void setLinkedTargetUid(uint64_t targetUid) noexcept;
+    void setLinkedTargetUid(uint64_t targetUid, bool manualOverride = true) noexcept;
     void setModFromUid(uint64_t fromUid) noexcept;
-    uint64_t linkedTargetUid() const noexcept { return m_targetWtUid; }
-    uint64_t modFromUid() const noexcept { return m_modFromWtUid; }
+    uint64_t linkedTargetUid() const noexcept { return m_targetWtUid.load(std::memory_order_relaxed); }
+    uint64_t modFromUid() const noexcept { return m_modFromWtUid.load(std::memory_order_relaxed); }
+    bool isCableAutoLinked() const noexcept { return m_cableAutoLinked.load(std::memory_order_relaxed); }
+
+    void setKnobPolarityMode(int paramIdx, dsp::KnobPolarityMode mode, bool preserveAudioValue = true) noexcept;
+    dsp::KnobPolarityMode knobPolarityMode(int paramIdx) const noexcept;
+    void setGlobalPolarityMode(dsp::KnobPolarityMode mode) noexcept;
+
     void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_patcherWindowId = wndId; ensureAutoLink(); }
     bool isFromModAvailable() const noexcept;
 
@@ -86,31 +112,51 @@ private:
     bool m_inPatcher = false;
     uint64_t m_patcherWindowId = 0;
     int m_mixerTrackIdx = -1;
+    int m_registeredScIndex = 0;
 
     uint64_t m_instanceUid = 0;
     int m_hubSlot = -1;
-    uint64_t m_targetWtUid = 0;
-    uint64_t m_modFromWtUid = 0;
+
+    std::atomic<uint64_t> m_targetWtUid{0};
+    std::atomic<uint64_t> m_modFromWtUid{0};
+    std::atomic<bool>     m_manualTargetOverride{false};
+    std::atomic<bool>     m_cableAutoLinked{false};
+    std::atomic<bool>     m_effRenderActive{false};
+    std::atomic<bool>     m_hasActiveSidechainAudio{false};
+    int m_silentUnplugBlocks = 0;
 
     std::array<std::atomic<int>, kWrapParam_Count> m_params{};
-    std::unique_ptr<dsp::IWarpAudioProcessor> m_futureMixerAudioProcessor;
+    std::array<std::atomic<uint8_t>, kNumPolarizableKnobs> m_polarities{};
+
+    dsp::WarpDistortionEngine m_dspEngine;
 
     ui::PlatformWindow m_window;
     ui::RectI m_enableHitRect{};
+    ui::RectI m_zoomHitRect{};
+    std::array<ui::RectI, kNumPolarizableKnobs> m_polarityBadgeRects{};
+
     int m_hoveredParam = -1;
+    int m_hoveredPolaritySlot = -1;
     int m_draggingParam = -1;
     int m_dragStartY = 0;
     float m_dragStartNorm = 0.0f;
 
+    static int polarizableSlotForParam(int paramIdx) noexcept;
+    static int paramForPolarizableSlot(int slot) noexcept;
     static bool isFromParam(int paramIdx) noexcept;
+
+    float evalSignedPolarizedParam(int paramIdx, int rawVal) const noexcept;
+    int neutralRawValueForParam(int paramIdx) const noexcept;
     dsp::WarpParams buildWarpParams() const noexcept;
     void ensureAutoLink() noexcept;
+    void updateSidechainRegistration() noexcept;
     void syncToLinkHub() noexcept;
     std::string resolveScopedLabel(uint64_t uid, const char* fallback) const;
     void setParamFromUI(int paramIdx, int newRawVal, bool showHint = true);
     void formatParamValue(int paramIdx, int rawVal, char* outBuf, size_t bufLen) const noexcept;
     void sendParamHint(int paramIdx) noexcept;
     int hitTestKnob(int x, int y) const noexcept;
+    int hitTestPolarityBadge(int x, int y) const noexcept;
 };
 
 } // namespace fwt::plugins

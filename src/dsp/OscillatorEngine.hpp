@@ -26,7 +26,7 @@ inline const char* VoiceModTargetName(VoiceModTarget t) noexcept {
     switch (t) {
         case VoiceModTarget::None:         return "Off";
         case VoiceModTarget::WavetablePos: return "WT Position";
-        case VoiceModTarget::WarpAmount:   return "Wrap Amount";
+        case VoiceModTarget::WarpAmount:   return "Warp Amount";
         case VoiceModTarget::PitchOctave:  return "Pitch (+/-12st)";
         case VoiceModTarget::UnisonDetune: return "Unison Detune";
         default:                           return "Off";
@@ -100,6 +100,38 @@ struct ActivePolyVoice {
     std::array<float, kMaxUnisonVoices> subModPrevOut2{};
 };
 
+// Lightweight lock-free per-block snapshot of active polyphonic oscillator voices for direct-cable synthesis coupling
+struct CoupledVoiceState {
+    float basePhase = 0.0f;       // Phase at start of current audio block [0..1)
+    float phaseInc  = 0.0f;       // Cycles per sample (freqHz / sampleRate)
+    float startGainL = 0.0f;      // Pre-envelope voice pan/level gain at start of block
+    float startGainR = 0.0f;
+    float stepGainL  = 0.0f;      // Per-sample linear ramp of pan/level gain
+    float stepGainR  = 0.0f;
+    float attackProgress  = 1.0f; // Exact raised-cosine S-curve attack progress [0..1]
+    float attackStep      = 0.01f;
+    float releaseProgress = 1.0f; // Exact raised-cosine S-curve release progress [1..0]
+    float releaseStep     = 0.005f;
+    bool  releasing       = false;
+    float wtPos           = 0.0f;
+    float voiceDetuneMod  = 0.0f;
+    float voiceWarpMod    = 0.0f;
+    uint32_t randomSeed   = 1u;
+    std::array<float, kMaxUnisonVoices> subBasePhases{};
+    std::array<float, kMaxUnisonVoices> subDriftPhases{};
+};
+
+struct VoiceCouplingSnapshot {
+    int activeCount = 0;
+    int blockFrames = 0;
+    float sampleRate = 44100.0f;
+    float declickStartL = 0.0f;
+    float declickStartR = 0.0f;
+    float declickDecay  = 0.99f;
+    OscCoreParams core{};
+    std::array<CoupledVoiceState, kMaxPolyNotes> voices{};
+};
+
 class PolyWavetableEngine {
 public:
     PolyWavetableEngine();
@@ -135,7 +167,8 @@ public:
         const UnisonParams& unison,
         const ExternalOscillatorSource* extModSource,
         intptr_t* outFinishedHostTags,
-        int& outFinishedCount) noexcept;
+        int& outFinishedCount,
+        VoiceCouplingSnapshot* outCouplingSnap = nullptr) noexcept;
 
 private:
     float m_sampleRate = 44100.0f;

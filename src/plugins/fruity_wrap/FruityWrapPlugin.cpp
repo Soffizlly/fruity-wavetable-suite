@@ -1,4 +1,5 @@
 #include "FruityWrapPlugin.hpp"
+#include "../../core/Version.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,35 +10,54 @@ namespace fwt::plugins {
 
 namespace {
 
-constexpr uint32_t kWrapStateMagic = 0x46575232u; // "FWR2"
-constexpr uint32_t kWrapStateVersion = 2u;
+constexpr uint32_t kLegacyWrapStateMagic = 0x46575232u; // "FWR2" (v0.1.0 .. v0.1.8)
+constexpr uint32_t kWarpDistStateMagic   = 0x46574433u; // "FWD3" (v0.1.9+ Fruity Warp Distortion)
+constexpr uint32_t kWarpDistStateVersion = 3u;
+constexpr int      kLegacyWrapParamCount = 15;
 
 const std::array<core::ParamSpec, kWrapParam_Count> kWrapSpecs = {{
-    {"Sync",     "SYNC",     0,      10000, 0, false, PT_Percent},
-    {"Bend",     "BEND",     -10000, 10000, 0, true,  PT_Centered},
-    {"Formant",  "FORMANT",  -10000, 10000, 0, true,  PT_Centered},
-    {"PWM",      "PWM",      0,      10000, 0, false, PT_Percent},
-    {"Asym",     "ASYM",     -10000, 10000, 0, true,  PT_Centered},
-    {"Flip",     "FLIP",     0,      10000, 0, false, PT_Percent},
-    {"Mirror",   "MIRROR",   0,      10000, 0, false, PT_Percent},
-    {"Quantize", "QUANTIZE", 0,      10000, 0, false, PT_Percent},
-    {"FM From",  "FROM",     0,      10000, 0, false, PT_Percent},
-    {"FM Self",  "SELF",     0,      10000, 0, false, PT_Percent},
-    {"AM From",  "FROM",     0,      10000, 0, false, PT_Percent},
-    {"AM Self",  "SELF",     0,      10000, 0, false, PT_Percent},
-    {"RM From",  "FROM",     0,      10000, 0, false, PT_Percent},
-    {"RM Self",  "SELF",     0,      10000, 0, false, PT_Percent},
-    {"Enable",   "ENABLE",   0,      1,     1, false, PT_Number},
+    {"Sync",             "SYNC",     0,      10000, 0,     false, PT_Percent},
+    {"Bend",             "BEND",     -10000, 10000, 0,     true,  PT_Centered},
+    {"Formant",          "FORMANT",  -10000, 10000, 0,     true,  PT_Centered},
+    {"PWM",              "PWM",      0,      10000, 0,     false, PT_Percent},
+    {"Asym",             "ASYM",     -10000, 10000, 0,     true,  PT_Centered},
+    {"Flip",             "FLIP",     0,      10000, 0,     false, PT_Percent},
+    {"Mirror",           "MIRROR",   0,      10000, 0,     false, PT_Percent},
+    {"Quantize",         "QUANTIZE", 0,      10000, 0,     false, PT_Percent},
+    {"FM From",          "FROM",     0,      10000, 0,     false, PT_Percent},
+    {"FM Self",          "SELF",     0,      10000, 0,     false, PT_Percent},
+    {"AM From",          "FROM",     0,      10000, 0,     false, PT_Percent},
+    {"AM Self",          "SELF",     0,      10000, 0,     false, PT_Percent},
+    {"RM From",          "FROM",     0,      10000, 0,     false, PT_Percent},
+    {"RM Self",          "SELF",     0,      10000, 0,     false, PT_Percent},
+    {"Enable",           "ENABLE",   0,      1,     1,     false, PT_Number},
+
+    // v0.1.9 Multi-Stage Waveshaper, Lo-Fi & Tone Section
+    {"Distortion Mode",  "MODE",     0,      9,     0,     false, PT_Text},
+    {"Distortion Drive", "DRIVE",    0,      10000, 0,     false, PT_Percent},
+    {"Distortion Shape", "SHAPE",    0,      10000, 5000,  false, PT_Percent},
+    {"Distortion Bias",  "BIAS",     -10000, 10000, 0,     true,  PT_Centered},
+    {"Bit Crush",        "CRUSH",    0,      10000, 0,     false, PT_Percent},
+    {"Sample Decimate",  "DECIM",    0,      10000, 0,     false, PT_Percent},
+    {"Post Tone Tilt",   "TONE",     -10000, 10000, 0,     true,  PT_Centered},
+    {"Dry / Wet Mix",    "MIX",      0,      10000, 10000, false, PT_Percent},
+    {"Output Gain",      "OUT",      -2400,  1200,  0,     true,  PT_Centered},
 }};
 
-char gWrapLongName[]  = "Fruity Wrap";
-char gWrapShortName[] = "Wrap";
+char gWrapLongName[]  = "Fruity Warp Distortion";
+char gWrapShortName[] = "Warp Dist";
+
+#ifdef __APPLE__
+constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
+#else
+constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable;
+#endif
 
 TFruityPlugInfo gWrapPlugInfo = {
     CurrentSDKVersion,
     gWrapLongName,
     gWrapShortName,
-    FPF_Type_Effect | FPF_CantSmartDisable,
+    kPlatformPlugFlags,
     kWrapParam_Count,
     0,
     0,
@@ -46,39 +66,81 @@ TFruityPlugInfo gWrapPlugInfo = {
 };
 
 namespace WrapLayout {
-    constexpr ui::RectI kTargetDrop{56, 7, 140, 22};
-    constexpr ui::RectI kFromDrop{262, 7, 158, 22};
-    constexpr ui::RectI kResetBtn{434, 7, 56, 22};
+    // Top FL Studio Toolbar Strip (680 x 36)
+    constexpr ui::RectI kTargetDrop       {68,  7, 154, 22};
+    constexpr ui::RectI kFromDrop         {284, 7, 154, 22};
+    constexpr ui::RectI kGlobalPolarityBox{494, 7, 114, 22};
+    constexpr ui::RectI kResetBtn         {616, 7,  56, 22};
 
-    constexpr ui::RectI kPhasePanel{8, 42, 484, 162};
-    constexpr float kPhaseColX[4] = {72.0f, 190.0f, 310.0f, 428.0f};
-    constexpr float kPhaseRowY[2] = {92.0f, 158.0f};
+    // Left Bay: Wavetable & Audio Phase Warp (8..404)
+    constexpr ui::RectI kPhasePanel{8, 42, 396, 174};
+    constexpr float kPhaseColX[4] = {56.0f, 156.0f, 256.0f, 356.0f};
+    constexpr float kPhaseRowY[2] = {96.0f, 168.0f};
+    constexpr float kPhaseKnobR   = 13.0f;
 
-    constexpr ui::RectI kFmPanel{8, 210, 158, 100};
-    constexpr ui::RectI kAmPanel{171, 210, 158, 100};
-    constexpr ui::RectI kRmPanel{334, 210, 158, 100};
+    // Bottom-Left: FM / AM / RM Cross & Self Modulation Islands
+    constexpr ui::RectI kFmPanel{8,   222, 128, 118};
+    constexpr ui::RectI kAmPanel{142, 222, 128, 118};
+    constexpr ui::RectI kRmPanel{276, 222, 128, 118};
+    constexpr float kModColX[6] = {42.0f, 102.0f, 176.0f, 236.0f, 310.0f, 370.0f};
+    constexpr float kModRowY    = 280.0f;
+    constexpr float kModKnobR   = 12.5f;
 
-    constexpr float kModColX[6] = {52.0f, 122.0f, 215.0f, 285.0f, 378.0f, 448.0f};
-    constexpr float kModRowY = 262.0f;
-    constexpr float kKnobR = 13.5f;
+    // Right Bay: Multi-Stage Waveshaper, Lo-Fi & Live Scope (410..672)
+    constexpr ui::RectI kDistPanel   {410, 42, 262, 298};
+    constexpr ui::RectI kDistModeDrop{544, 46, 120,  20};
+    constexpr ui::RectI kDistScope   {420, 72, 242,  90};
 
-    constexpr int kFooterY = 316;
+    constexpr float kDistColX[4] = {442.0f, 504.0f, 566.0f, 628.0f};
+    constexpr float kDistRowY[2] = {198.0f, 282.0f};
+    constexpr float kDistKnobR   = 12.0f;
+    constexpr int   kDistGridParams[8] = {
+        kWrapParam_DistDrive,
+        kWrapParam_DistShape,
+        kWrapParam_DistBias,
+        kWrapParam_Tone,
+        kWrapParam_Crush,
+        kWrapParam_Decimate,
+        kWrapParam_DryWetMix,
+        kWrapParam_OutGain
+    };
+
+    constexpr int kFooterY = 348;
     constexpr int kFooterH = 36;
 }
 
-void getKnobPos(int paramIdx, float& outX, float& outY) noexcept {
+bool getKnobPosAndRadius(int paramIdx, float& outX, float& outY, float& outR) noexcept {
     if (paramIdx >= kWrapParam_Sync && paramIdx <= kWrapParam_Quantize) {
         int idx = paramIdx - kWrapParam_Sync;
         outX = WrapLayout::kPhaseColX[idx % 4];
         outY = WrapLayout::kPhaseRowY[idx / 4];
-    } else if (paramIdx >= kWrapParam_FmFrom && paramIdx <= kWrapParam_RmSelf) {
+        outR = WrapLayout::kPhaseKnobR;
+        return true;
+    }
+    if (paramIdx >= kWrapParam_FmFrom && paramIdx <= kWrapParam_RmSelf) {
         int idx = paramIdx - kWrapParam_FmFrom;
         outX = WrapLayout::kModColX[idx];
         outY = WrapLayout::kModRowY;
-    } else {
-        outX = -100.0f;
-        outY = -100.0f;
+        outR = WrapLayout::kModKnobR;
+        return true;
     }
+    for (int i = 0; i < 8; ++i) {
+        if (WrapLayout::kDistGridParams[i] == paramIdx) {
+            outX = WrapLayout::kDistColX[i % 4];
+            outY = WrapLayout::kDistRowY[i / 4];
+            outR = WrapLayout::kDistKnobR;
+            return true;
+        }
+    }
+    outX = -100.0f;
+    outY = -100.0f;
+    outR = 12.0f;
+    return false;
+}
+
+void repaintFromHubCallback(void* ctx) noexcept {
+    if (!ctx) return;
+    static_cast<ui::PlatformWindow*>(ctx)->requestRepaint();
 }
 
 } // namespace
@@ -91,6 +153,9 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
 
     for (int i = 0; i < kWrapParam_Count; ++i) {
         m_params[i].store(kWrapSpecs[i].defaultVal, std::memory_order_relaxed);
+    }
+    for (auto& pol : m_polarities) {
+        pol.store(static_cast<uint8_t>(dsp::KnobPolarityMode::Bipolar_PM), std::memory_order_relaxed);
     }
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
@@ -110,9 +175,13 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
 
 FruityWrapPlugin::~FruityWrapPlugin() {
     if (m_hubSlot >= 0) {
-        link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, 0);
+        link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, 0, nullptr, nullptr);
     }
     m_window.detach();
+    if (m_host && m_registeredScIndex > 0) {
+        m_host->Dispatcher(HostTag, FHD_RegisterSideInput, m_registeredScIndex, RSIO_Unregister);
+        m_registeredScIndex = 0;
+    }
     if (m_hubSlot >= 0) {
         link::FruityLinkHub::Instance().unregisterWrap(m_hubSlot, m_instanceUid);
         m_hubSlot = -1;
@@ -123,6 +192,82 @@ void _stdcall FruityWrapPlugin::DestroyObject() {
     delete this;
 }
 
+int FruityWrapPlugin::polarizableSlotForParam(int paramIdx) noexcept {
+    switch (paramIdx) {
+        case kWrapParam_Bend:     return 0;
+        case kWrapParam_Formant:  return 1;
+        case kWrapParam_Asym:     return 2;
+        case kWrapParam_DistBias: return 3;
+        case kWrapParam_Tone:     return 4;
+        default:                  return -1;
+    }
+}
+
+int FruityWrapPlugin::paramForPolarizableSlot(int slot) noexcept {
+    static constexpr int kMap[kNumPolarizableKnobs] = {
+        kWrapParam_Bend,
+        kWrapParam_Formant,
+        kWrapParam_Asym,
+        kWrapParam_DistBias,
+        kWrapParam_Tone
+    };
+    return (slot >= 0 && slot < kNumPolarizableKnobs) ? kMap[slot] : -1;
+}
+
+dsp::KnobPolarityMode FruityWrapPlugin::knobPolarityMode(int paramIdx) const noexcept {
+    int slot = polarizableSlotForParam(paramIdx);
+    if (slot < 0) return dsp::KnobPolarityMode::Bipolar_PM;
+    uint8_t raw = m_polarities[slot].load(std::memory_order_relaxed);
+    return (raw <= 2u) ? static_cast<dsp::KnobPolarityMode>(raw) : dsp::KnobPolarityMode::Bipolar_PM;
+}
+
+float FruityWrapPlugin::evalSignedPolarizedParam(int paramIdx, int rawVal) const noexcept {
+    const auto& spec = kWrapSpecs[paramIdx];
+    const float norm = core::NormalizeParam(rawVal, spec.minVal, spec.maxVal);
+    return dsp::MapPolarizedKnobToSigned(norm, knobPolarityMode(paramIdx));
+}
+
+int FruityWrapPlugin::neutralRawValueForParam(int paramIdx) const noexcept {
+    int slot = polarizableSlotForParam(paramIdx);
+    if (slot < 0) return kWrapSpecs[paramIdx].defaultVal;
+    auto mode = knobPolarityMode(paramIdx);
+    // In Unipolar + or - mode, neutral 0.0 sits at left stop (norm01 = 0.0 => minVal = -10000)!
+    return (mode == dsp::KnobPolarityMode::Bipolar_PM) ? 0 : kWrapSpecs[paramIdx].minVal;
+}
+
+void FruityWrapPlugin::setKnobPolarityMode(int paramIdx, dsp::KnobPolarityMode mode, bool preserveAudioValue) noexcept {
+    int slot = polarizableSlotForParam(paramIdx);
+    if (slot < 0) return;
+
+    const float curSigned = preserveAudioValue
+        ? evalSignedPolarizedParam(paramIdx, m_params[paramIdx].load(std::memory_order_relaxed))
+        : 0.0f;
+
+    m_polarities[slot].store(static_cast<uint8_t>(mode), std::memory_order_relaxed);
+
+    if (preserveAudioValue) {
+        const auto& spec = kWrapSpecs[paramIdx];
+        const float newNorm = dsp::MapSignedToPolarizedKnob(curSigned, mode);
+        const int newRaw = core::DenormalizeParam(newNorm, spec.minVal, spec.maxVal);
+        m_params[paramIdx].store(newRaw, std::memory_order_relaxed);
+        if (m_host) m_host->OnParamChanged(HostTag, paramIdx, newRaw);
+    }
+    syncToLinkHub();
+    m_window.requestRepaint();
+}
+
+void FruityWrapPlugin::setGlobalPolarityMode(dsp::KnobPolarityMode mode) noexcept {
+    for (int s = 0; s < kNumPolarizableKnobs; ++s) {
+        setKnobPolarityMode(paramForPolarizableSlot(s), mode, true);
+    }
+    if (m_host) {
+        char msg[128]{};
+        std::snprintf(msg, sizeof(msg), "Bipolar Knob Range set to [%s] for envelope modulation",
+                      dsp::KnobPolarityBadgeText(mode));
+        m_host->OnHint(HostTag, msg);
+    }
+}
+
 bool FruityWrapPlugin::isFromParam(int paramIdx) noexcept {
     return paramIdx == kWrapParam_FmFrom ||
            paramIdx == kWrapParam_AmFrom ||
@@ -130,41 +275,75 @@ bool FruityWrapPlugin::isFromParam(int paramIdx) noexcept {
 }
 
 bool FruityWrapPlugin::isFromModAvailable() const noexcept {
-    if (m_modFromWtUid == 0 || m_modFromWtUid == m_targetWtUid) return false;
-    return link::FruityLinkHub::Instance().isWavetableActive(m_modFromWtUid);
+    const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
+    if (modUid == kModFromSidechainAudioUid) {
+        return true;
+    }
+    if (m_hasActiveSidechainAudio.load(std::memory_order_relaxed)) {
+        return true;
+    }
+    const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
+    if (modUid == 0 || modUid == tgtUid) return false;
+    return link::FruityLinkHub::Instance().isWavetableActive(modUid);
 }
 
-void FruityWrapPlugin::setLinkedTargetUid(uint64_t targetUid) noexcept {
-    m_targetWtUid = targetUid;
-    if (m_modFromWtUid == m_targetWtUid) m_modFromWtUid = 0;
-    syncToLinkHub();
-}
-
-void FruityWrapPlugin::setModFromUid(uint64_t fromUid) noexcept {
-    m_modFromWtUid = (fromUid == m_targetWtUid) ? 0 : fromUid;
-    syncToLinkHub();
+void FruityWrapPlugin::updateSidechainRegistration() noexcept {
+    if (!m_host) return;
+    const int desiredSc = 1; // Pin 2 / Sidechain Input 1 always ready for audio-rate FM/AM/RM From
+    if (desiredSc != m_registeredScIndex) {
+        if (m_registeredScIndex > 0) {
+            m_host->Dispatcher(HostTag, FHD_RegisterSideInput, m_registeredScIndex, RSIO_Unregister);
+        }
+        m_host->Dispatcher(HostTag, FHD_RegisterSideInput, desiredSc, RSIO_Register);
+        m_registeredScIndex = desiredSc;
+    }
 }
 
 void FruityWrapPlugin::ensureAutoLink() noexcept {
-    auto& hub = link::FruityLinkHub::Instance();
-    if (m_hubSlot >= 0) {
-        uint64_t hubTarget = hub.getWrapTargetUid(m_hubSlot);
-        if (hubTarget != 0 && hubTarget != m_targetWtUid && hub.isWavetableActive(hubTarget)) {
-            m_targetWtUid = hubTarget;
-            if (m_modFromWtUid == m_targetWtUid) m_modFromWtUid = 0;
-        }
+    if (m_effRenderActive.load(std::memory_order_relaxed) ||
+        m_manualTargetOverride.load(std::memory_order_relaxed)) {
+        return;
     }
-    if (m_targetWtUid == 0 || !hub.isWavetableActive(m_targetWtUid)) {
+    auto& hub = link::FruityLinkHub::Instance();
+    uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+    if (curTgt == 0 || !hub.isWavetableActive(curTgt)) {
         uint64_t def = hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Wrap);
         if (def != 0) {
-            m_targetWtUid = def;
-            if (m_modFromWtUid == m_targetWtUid) m_modFromWtUid = 0;
+            m_targetWtUid.store(def, std::memory_order_relaxed);
+            if (m_modFromWtUid.load(std::memory_order_relaxed) == def) {
+                m_modFromWtUid.store(0, std::memory_order_relaxed);
+            }
             syncToLinkHub();
         }
     }
 }
 
+void FruityWrapPlugin::setLinkedTargetUid(uint64_t targetUid, bool manualOverride) noexcept {
+    m_targetWtUid.store(targetUid, std::memory_order_relaxed);
+    m_manualTargetOverride.store(manualOverride && targetUid != 0, std::memory_order_relaxed);
+    if (!manualOverride) {
+        m_cableAutoLinked.store(targetUid != 0, std::memory_order_relaxed);
+    } else if (targetUid == 0) {
+        m_cableAutoLinked.store(false, std::memory_order_relaxed);
+    }
+    if (m_modFromWtUid.load(std::memory_order_relaxed) == targetUid && targetUid != 0) {
+        m_modFromWtUid.store(0, std::memory_order_relaxed);
+    }
+    syncToLinkHub();
+}
+
+void FruityWrapPlugin::setModFromUid(uint64_t fromUid) noexcept {
+    const uint64_t tgt = m_targetWtUid.load(std::memory_order_relaxed);
+    if (fromUid != kModFromSidechainAudioUid && fromUid == tgt) {
+        fromUid = 0;
+    }
+    m_modFromWtUid.store(fromUid, std::memory_order_relaxed);
+    updateSidechainRegistration();
+    syncToLinkHub();
+}
+
 std::string FruityWrapPlugin::resolveScopedLabel(uint64_t uid, const char* fallback) const {
+    if (uid == kModFromSidechainAudioUid) return "Audio In 2 (Sidechain)";
     if (uid == 0) return fallback;
     auto& hub = link::FruityLinkHub::Instance();
     if (!hub.isWavetableActive(uid)) return fallback;
@@ -177,29 +356,43 @@ std::string FruityWrapPlugin::resolveScopedLabel(uint64_t uid, const char* fallb
 
 dsp::WarpParams FruityWrapPlugin::buildWarpParams() const noexcept {
     dsp::WarpParams wp;
-    wp.sync     = static_cast<float>(m_params[kWrapParam_Sync].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.bend     = static_cast<float>(m_params[kWrapParam_Bend].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.formant  = static_cast<float>(m_params[kWrapParam_Formant].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.pwm      = static_cast<float>(m_params[kWrapParam_PWM].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.asym     = static_cast<float>(m_params[kWrapParam_Asym].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.flip     = static_cast<float>(m_params[kWrapParam_Flip].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.mirror   = static_cast<float>(m_params[kWrapParam_Mirror].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.quantize = static_cast<float>(m_params[kWrapParam_Quantize].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.fmFrom   = static_cast<float>(m_params[kWrapParam_FmFrom].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.fmSelf   = static_cast<float>(m_params[kWrapParam_FmSelf].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.amFrom   = static_cast<float>(m_params[kWrapParam_AmFrom].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.amSelf   = static_cast<float>(m_params[kWrapParam_AmSelf].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.rmFrom   = static_cast<float>(m_params[kWrapParam_RmFrom].load(std::memory_order_relaxed)) * 0.0001f;
-    wp.rmSelf   = static_cast<float>(m_params[kWrapParam_RmSelf].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.sync      = static_cast<float>(m_params[kWrapParam_Sync].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.bend      = evalSignedPolarizedParam(kWrapParam_Bend, m_params[kWrapParam_Bend].load(std::memory_order_relaxed));
+    wp.formant   = evalSignedPolarizedParam(kWrapParam_Formant, m_params[kWrapParam_Formant].load(std::memory_order_relaxed));
+    wp.pwm       = static_cast<float>(m_params[kWrapParam_PWM].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.asym      = evalSignedPolarizedParam(kWrapParam_Asym, m_params[kWrapParam_Asym].load(std::memory_order_relaxed));
+    wp.flip      = static_cast<float>(m_params[kWrapParam_Flip].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.mirror    = static_cast<float>(m_params[kWrapParam_Mirror].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.quantize  = static_cast<float>(m_params[kWrapParam_Quantize].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.fmFrom    = static_cast<float>(m_params[kWrapParam_FmFrom].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.fmSelf    = static_cast<float>(m_params[kWrapParam_FmSelf].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.amFrom    = static_cast<float>(m_params[kWrapParam_AmFrom].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.amSelf    = static_cast<float>(m_params[kWrapParam_AmSelf].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.rmFrom    = static_cast<float>(m_params[kWrapParam_RmFrom].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.rmSelf    = static_cast<float>(m_params[kWrapParam_RmSelf].load(std::memory_order_relaxed)) * 0.0001f;
+
+    wp.distMode  = static_cast<dsp::WarpDistortionMode>(
+        std::clamp(m_params[kWrapParam_DistMode].load(std::memory_order_relaxed), 0, 9));
+    wp.distDrive = static_cast<float>(m_params[kWrapParam_DistDrive].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.distShape = static_cast<float>(m_params[kWrapParam_DistShape].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.distBias  = evalSignedPolarizedParam(kWrapParam_DistBias, m_params[kWrapParam_DistBias].load(std::memory_order_relaxed));
+    wp.crush     = static_cast<float>(m_params[kWrapParam_Crush].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.decimate  = static_cast<float>(m_params[kWrapParam_Decimate].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.tone      = evalSignedPolarizedParam(kWrapParam_Tone, m_params[kWrapParam_Tone].load(std::memory_order_relaxed));
+    wp.dryWetMix = static_cast<float>(m_params[kWrapParam_DryWetMix].load(std::memory_order_relaxed)) * 0.0001f;
+    wp.outGainDb = static_cast<float>(m_params[kWrapParam_OutGain].load(std::memory_order_relaxed)) * 0.01f;
+
     wp.hasExternalFrom = isFromModAvailable();
-    wp.enabled  = (m_params[kWrapParam_Enabled].load(std::memory_order_relaxed) != 0);
+    wp.enabled   = (m_params[kWrapParam_Enabled].load(std::memory_order_relaxed) != 0);
     return wp;
 }
 
 void FruityWrapPlugin::syncToLinkHub() noexcept {
     if (m_hubSlot >= 0) {
-        uint64_t activeFrom = isFromModAvailable() ? m_modFromWtUid : 0;
-        link::FruityLinkHub::Instance().updateWrap(m_hubSlot, m_targetWtUid, activeFrom, buildWarpParams());
+        const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
+        const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
+        const uint64_t hubMod = (modUid != kModFromSidechainAudioUid && isFromModAvailable()) ? modUid : 0;
+        link::FruityLinkHub::Instance().updateWrap(m_hubSlot, tgtUid, hubMod, buildWarpParams(), false);
     }
 }
 
@@ -207,44 +400,87 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
     switch (ID) {
         case FPD_ShowEditor:
             if (Value == 0) {
-                link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, 0);
+                link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, 0, nullptr, nullptr);
                 m_window.detach();
                 EditorHandle = 0;
             } else {
                 if (m_mixerTrackIdx < 0) {
                     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
                 }
-                ensureAutoLink();
                 m_window.attach(Value, this);
-                EditorHandle = reinterpret_cast<HWND>(m_window.nativeHandle());
-                link::FruityLinkHub::Instance().setWrapEditorHwnd(m_hubSlot, m_window.nativeHandle());
+                EditorHandle = (HWND)(m_window.nativeHandle());
+                link::FruityLinkHub::Instance().setWrapEditorHwnd(
+                    m_hubSlot, m_window.nativeHandle(), &m_window, &repaintFromHubCallback);
+                if (m_host) {
+                    m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+                }
             }
+            return 0;
+
+        case FPD_WindowMinMax:
+            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            return 1;
+
+        case FPD_SetSampleRate:
+            if (Value > 0) {
+                m_dspEngine.setSampleRate(static_cast<float>(Value));
+            }
+            return 0;
+
+        case FPD_Flush:
+            m_dspEngine.reset();
             return 0;
 
         case FPD_PreferredNumIO:
             m_inPatcher = true;
-            if (Index == 0) return -1;
-            if (Index == 1) return -1;
+            // Real stereo audio effect in Patcher:
+            // Pin 1 = Main Audio Input (from Fruity Wavetable or any generator/effect)
+            // Pin 2 = Mod From / Sidechain Audio Input (for audio-rate FM/AM/RM From!)
+            // Output 1 = Main Stereo Audio Output
+            if (Index == 0) return 2;
+            if (Index == 1) return 1;
             if (Index == 2) return -1;
+            return 0;
+
+        case FPD_RoutingChanged:
+            if (Value & RCV_SideIOCleared) {
+                m_registeredScIndex = 0;
+                updateSidechainRegistration();
+            }
+            if (m_window.isOpen()) m_window.requestRepaint();
             return 0;
 
         case FPD_PluginLoaded:
             if (m_host) {
                 m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 2);
             }
+            updateSidechainRegistration();
             return 0;
 
         case FPD_GetParamInfo:
             if (Index >= 0 && Index < kWrapParam_Count) {
                 int flags = 0;
-                if (kWrapSpecs[Index].bipolar) flags |= PI_Centered;
-                if (Index == kWrapParam_Enabled) flags |= PI_CantInterpolate;
+                int polSlot = polarizableSlotForParam(static_cast<int>(Index));
+                if (polSlot >= 0) {
+                    if (knobPolarityMode(static_cast<int>(Index)) == dsp::KnobPolarityMode::Bipolar_PM) {
+                        flags |= PI_Centered;
+                    }
+                } else if (kWrapSpecs[Index].bipolar) {
+                    flags |= PI_Centered;
+                }
+                if (Index == kWrapParam_Enabled || Index == kWrapParam_DistMode) {
+                    flags |= PI_CantInterpolate;
+                }
                 return flags;
             }
             return 0;
 
         case FPD_GetParamType:
             if (Index >= 0 && Index < kWrapParam_Count) {
+                int polSlot = polarizableSlotForParam(static_cast<int>(Index));
+                if (polSlot >= 0 && knobPolarityMode(static_cast<int>(Index)) != dsp::KnobPolarityMode::Bipolar_PM) {
+                    return PT_Percent;
+                }
                 return kWrapSpecs[Index].flParamType;
             }
             return PT_Default;
@@ -267,13 +503,31 @@ void _stdcall FruityWrapPlugin::Idle_Public() {
     if (m_mixerTrackIdx < 0) {
         m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
     }
-    uint64_t prevTarget = m_targetWtUid;
-    std::string prevTargetLbl = resolveScopedLabel(prevTarget, "None");
-    bool prevFrom = isFromModAvailable();
+
+    auto& hub = link::FruityLinkHub::Instance();
+    // Adopt external one-click claim if user clicked "Warp" pill on Fruity Wavetable
+    if (m_hubSlot >= 0) {
+        uint64_t hubTarget = hub.getWrapTargetUid(m_hubSlot);
+        uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+        if (hubTarget != curTgt) {
+            if (hubTarget != 0 && hub.isWavetableActive(hubTarget)) {
+                m_targetWtUid.store(hubTarget, std::memory_order_relaxed);
+                m_manualTargetOverride.store(true, std::memory_order_relaxed);
+            }
+        }
+    }
+
     ensureAutoLink();
-    syncToLinkHub();
-    if ((m_targetWtUid != prevTarget || resolveScopedLabel(m_targetWtUid, "None") != prevTargetLbl || isFromModAvailable() != prevFrom) &&
-        m_window.isOpen()) {
+
+    uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+    if (curTgt != 0 && !hub.isWavetableActive(curTgt)) {
+        m_targetWtUid.store(0, std::memory_order_relaxed);
+        m_cableAutoLinked.store(false, std::memory_order_relaxed);
+        m_manualTargetOverride.store(false, std::memory_order_relaxed);
+        syncToLinkHub();
+    }
+
+    if (m_window.isOpen()) {
         m_window.requestRepaint();
     }
 }
@@ -282,18 +536,32 @@ void _stdcall FruityWrapPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
     if (!Stream) return;
     if (Save) {
         ULONG written = 0;
-        uint32_t magic = kWrapStateMagic;
-        uint32_t ver = kWrapStateVersion;
+        uint32_t magic = kWarpDistStateMagic;
+        uint32_t ver   = kWarpDistStateVersion;
+        uint64_t tgtUid = m_manualTargetOverride.load(std::memory_order_relaxed)
+            ? m_targetWtUid.load(std::memory_order_relaxed)
+            : 0ULL; // Auto-cable targets re-discover dynamically from cables on project load!
+        uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
+
         Stream->Write(&magic, sizeof(magic), &written);
         Stream->Write(&ver, sizeof(ver), &written);
-        Stream->Write(&m_targetWtUid, sizeof(m_targetWtUid), &written);
-        Stream->Write(&m_modFromWtUid, sizeof(m_modFromWtUid), &written);
+        Stream->Write(&tgtUid, sizeof(tgtUid), &written);
+        Stream->Write(&modUid, sizeof(modUid), &written);
 
         int32_t rawVals[kWrapParam_Count]{};
         for (int i = 0; i < kWrapParam_Count; ++i) {
             rawVals[i] = m_params[i].load(std::memory_order_relaxed);
         }
         Stream->Write(rawVals, sizeof(rawVals), &written);
+
+        uint8_t polBytes[kNumPolarizableKnobs]{};
+        for (int s = 0; s < kNumPolarizableKnobs; ++s) {
+            polBytes[s] = m_polarities[s].load(std::memory_order_relaxed);
+        }
+        Stream->Write(polBytes, sizeof(polBytes), &written);
+
+        float uiScale = m_window.userScale();
+        Stream->Write(&uiScale, sizeof(uiScale), &written);
     } else {
         ULONG readBytes = 0;
         uint32_t magic = 0, ver = 0;
@@ -301,20 +569,60 @@ void _stdcall FruityWrapPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
             return;
         }
         Stream->Read(&ver, sizeof(ver), &readBytes);
-        if (magic == kWrapStateMagic && ver <= kWrapStateVersion) {
-            Stream->Read(&m_targetWtUid, sizeof(m_targetWtUid), &readBytes);
-            Stream->Read(&m_modFromWtUid, sizeof(m_modFromWtUid), &readBytes);
-        } else if (magic != 0x46575233u) {
+
+        // Reset all parameters & polarities to clean defaults before reading legacy or v3 state
+        for (int i = 0; i < kWrapParam_Count; ++i) {
+            m_params[i].store(kWrapSpecs[i].defaultVal, std::memory_order_relaxed);
+        }
+        for (auto& pol : m_polarities) {
+            pol.store(static_cast<uint8_t>(dsp::KnobPolarityMode::Bipolar_PM), std::memory_order_relaxed);
+        }
+
+        if (magic == kLegacyWrapStateMagic) {
+            // Backward-compatibility with v0.1.0..v0.1.8 "Fruity Wrap" saved projects!
+            uint64_t tgtUid = 0, modUid = 0;
+            Stream->Read(&tgtUid, sizeof(tgtUid), &readBytes);
+            Stream->Read(&modUid, sizeof(modUid), &readBytes);
+            m_targetWtUid.store(tgtUid, std::memory_order_relaxed);
+            m_manualTargetOverride.store(tgtUid != 0, std::memory_order_relaxed);
+            m_modFromWtUid.store(modUid, std::memory_order_relaxed);
+
+            int32_t legacyVals[kLegacyWrapParamCount]{};
+            Stream->Read(legacyVals, sizeof(legacyVals), &readBytes);
+            for (int i = 0; i < kLegacyWrapParamCount; ++i) {
+                m_params[i].store(std::clamp(legacyVals[i], kWrapSpecs[i].minVal, kWrapSpecs[i].maxVal),
+                                  std::memory_order_relaxed);
+            }
+        } else if (magic == kWarpDistStateMagic && ver <= kWarpDistStateVersion) {
+            uint64_t tgtUid = 0, modUid = 0;
+            Stream->Read(&tgtUid, sizeof(tgtUid), &readBytes);
+            Stream->Read(&modUid, sizeof(modUid), &readBytes);
+            m_targetWtUid.store(tgtUid, std::memory_order_relaxed);
+            m_manualTargetOverride.store(tgtUid != 0, std::memory_order_relaxed);
+            m_modFromWtUid.store(modUid, std::memory_order_relaxed);
+
+            int32_t rawVals[kWrapParam_Count]{};
+            Stream->Read(rawVals, sizeof(rawVals), &readBytes);
+            for (int i = 0; i < kWrapParam_Count; ++i) {
+                m_params[i].store(std::clamp(rawVals[i], kWrapSpecs[i].minVal, kWrapSpecs[i].maxVal),
+                                  std::memory_order_relaxed);
+            }
+
+            uint8_t polBytes[kNumPolarizableKnobs]{};
+            if (SUCCEEDED(Stream->Read(polBytes, sizeof(polBytes), &readBytes)) && readBytes == sizeof(polBytes)) {
+                for (int s = 0; s < kNumPolarizableKnobs; ++s) {
+                    m_polarities[s].store(polBytes[s] <= 2u ? polBytes[s] : 0u, std::memory_order_relaxed);
+                }
+            }
+
+            float savedScale = 1.0f;
+            if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
+                m_window.setUserScale(savedScale, m_window.isOpen());
+            }
+        } else {
             return;
         }
 
-        int32_t rawVals[kWrapParam_Count]{};
-        Stream->Read(rawVals, sizeof(rawVals), &readBytes);
-        for (int i = 0; i < kWrapParam_Count; ++i) {
-            m_params[i].store(std::clamp(rawVals[i], kWrapSpecs[i].minVal, kWrapSpecs[i].maxVal),
-                              std::memory_order_relaxed);
-        }
-        ensureAutoLink();
         syncToLinkHub();
         m_window.requestRepaint();
     }
@@ -360,12 +668,120 @@ int _stdcall FruityWrapPlugin::ProcessParam(int Index, int Value, int RECFlags) 
 
 void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestBuffer, int Length) {
     if (!SourceBuffer || !DestBuffer || Length <= 0) return;
-    if (!m_inPatcher && m_futureMixerAudioProcessor) {
-        m_futureMixerAudioProcessor->processAudioBlock(SourceBuffer, DestBuffer, Length, buildWarpParams());
-        return;
+
+    m_effRenderActive.store(true, std::memory_order_relaxed);
+    auto& hub = link::FruityLinkHub::Instance();
+    const auto* srcStereo = reinterpret_cast<const float (*)[2]>(SourceBuffer);
+    auto* dstStereo       = reinterpret_cast<float (*)[2]>(DestBuffer);
+
+    // 1. Check 2nd Stereo Audio Input (Patcher Pin 2 / Mixer Sidechain) for audio-rate FM/AM/RM From
+    const float (*scStereo)[2] = nullptr;
+    if (m_host) {
+        TIOBuffer ioBuf{};
+        m_host->GetInBuffer(HostTag, 1, &ioBuf);
+        if ((ioBuf.Flags & IO_Filled) && ioBuf.Buffer != nullptr) {
+            scStereo = reinterpret_cast<const float (*)[2]>(ioBuf.Buffer);
+        }
     }
-    if (SourceBuffer != DestBuffer) {
-        std::memmove(DestBuffer, SourceBuffer, static_cast<size_t>(Length) * sizeof(TWAV32FS));
+    const bool prevScActive = m_hasActiveSidechainAudio.exchange(scStereo != nullptr, std::memory_order_relaxed);
+
+    // Also auto-trace Input 2 cable if connected to a 2nd Fruity Wavetable!
+    if (scStereo != nullptr && m_modFromWtUid.load(std::memory_order_relaxed) == 0) {
+        const auto scTrace = hub.traceIncomingCable(scStereo, Length, m_hubSlot, -1);
+        if (scTrace.wavetableUid != 0 && scTrace.wavetableUid != m_targetWtUid.load(std::memory_order_relaxed)) {
+            m_modFromWtUid.store(scTrace.wavetableUid, std::memory_order_relaxed);
+        }
+    }
+
+    // 2. Automatic Cable Tracer on Main Input 1 (-220 dBFS beacon when idle + 64-bit FNV-1a block hash when playing!)
+    const link::CableTraceMatch trace = hub.traceIncomingCable(srcStereo, Length, m_hubSlot, -1);
+    bool hubNeedsSync = (prevScActive != (scStereo != nullptr));
+
+    if (trace.wavetableUid != 0) {
+        m_silentUnplugBlocks = 0;
+        if (!m_manualTargetOverride.load(std::memory_order_relaxed)) {
+            const uint64_t prevTgt = m_targetWtUid.exchange(trace.wavetableUid, std::memory_order_relaxed);
+            m_cableAutoLinked.store(true, std::memory_order_relaxed);
+            if (prevTgt != trace.wavetableUid) {
+                hubNeedsSync = true;
+            }
+        }
+    } else if (!m_manualTargetOverride.load(std::memory_order_relaxed) &&
+               m_targetWtUid.load(std::memory_order_relaxed) != 0)
+    {
+        // Unplug / Non-Wavetable Mixer Audio detection:
+        // If input is pure digital 0.0 (unplugged cable) OR unrelated Mixer audio (no Wavetable hash/beacon)
+        // for 4 consecutive blocks, detach automatic Wavetable link cleanly!
+        if (++m_silentUnplugBlocks >= 4) {
+            m_targetWtUid.store(0, std::memory_order_relaxed);
+            m_cableAutoLinked.store(false, std::memory_order_relaxed);
+            hubNeedsSync = true;
+        }
+    }
+
+    if (hubNeedsSync) {
+        syncToLinkHub();
+    }
+
+    // 3. Prepare Direct-Cable Wavetable Synthesis Context (when connected directly to Fruity Wavetable!)
+    const dsp::WarpParams wp = buildWarpParams();
+    link::LiveVoiceBankSnapshot voiceSnap{};
+    link::SharedWavetableBlob* retainedWtBlob = nullptr;
+    link::ScopedExternalModView extModView{};
+    dsp::ExternalOscillatorSource extOscSrc{};
+    dsp::DirectWavetableWarpContext directCtx{};
+    bool hasDirectCtx = false;
+
+    if (trace.isDirectRawWavetable && trace.wavetableSlot >= 0) {
+        if (hub.readDirectWavetableSnapshot(trace.wavetableSlot, trace.wavetableUid, voiceSnap, retainedWtBlob)) {
+            directCtx.voiceSnap = &voiceSnap;
+            directCtx.wtBlob = retainedWtBlob;
+            hasDirectCtx = true;
+        }
+    }
+
+    // Optional external Wavetable modulator (if selected in Mod From dropdown and no direct sidechain audio overrides it)
+    const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
+    if (scStereo == nullptr && modUid != 0 && modUid != kModFromSidechainAudioUid) {
+        int modSlot = hub.findWavetableSlotByUid(modUid);
+        if (modSlot >= 0) {
+            link::LiveVoiceBankSnapshot dummyVoices{};
+            link::SharedWavetableBlob* modBlob = nullptr;
+            if (hub.readDirectWavetableSnapshot(modSlot, modUid, dummyVoices, modBlob) && modBlob) {
+                extModView.blob = modBlob;
+                extOscSrc.samplerCtx = modBlob;
+                extOscSrc.sampleFn = [](const void* ctx, float pos, float ph, float nf) noexcept -> float {
+                    return static_cast<const link::SharedWavetableBlob*>(ctx)->sampleBandlimited(pos, ph, nf);
+                };
+                extOscSrc.core = dummyVoices.core;
+                directCtx.extModOsc = &extOscSrc;
+                hasDirectCtx = true;
+            }
+        }
+    }
+
+    const int passthroughBeaconSlot = (trace.wavetableSlot >= 0) ? trace.wavetableSlot : -1;
+
+    // 4. Process Stereo Audio Block (Direct-Coupled Oscillator Warp OR Audio-Domain Mixer Warp + 2x-OS Distortion!)
+    m_dspEngine.processBlock(
+        srcStereo,
+        dstStereo,
+        Length,
+        wp,
+        scStereo,
+        hasDirectCtx ? &directCtx : nullptr,
+        passthroughBeaconSlot);
+
+    if (retainedWtBlob) {
+        retainedWtBlob->release();
+    }
+
+    // 5. Publish output audio block hash so downstream Fruity Unison chained after Warp Distortion auto-traces too!
+    if (m_hubSlot >= 0) {
+        const uint64_t outHash = link::CableTracer::IsBufferSilentOrBeacon(dstStereo, Length)
+            ? 0ULL
+            : link::CableTracer::ComputeAudioBlockHash(dstStereo, Length);
+        hub.publishWrapOutputHash(m_hubSlot, outHash, passthroughBeaconSlot);
     }
 }
 
@@ -386,13 +802,29 @@ void FruityWrapPlugin::formatParamValue(int paramIdx, int rawVal, char* outBuf, 
         std::snprintf(outBuf, bufLen, "%s", rawVal ? "Enabled" : "Disabled");
         return;
     }
+    if (paramIdx == kWrapParam_DistMode) {
+        auto m = static_cast<dsp::WarpDistortionMode>(std::clamp(rawVal, 0, 9));
+        std::snprintf(outBuf, bufLen, "%s", dsp::WarpDistortionModeName(m));
+        return;
+    }
+    if (paramIdx == kWrapParam_OutGain) {
+        std::snprintf(outBuf, bufLen, "%+.1f dB", static_cast<float>(rawVal) * 0.01f);
+        return;
+    }
     if (isFromParam(paramIdx) && !isFromModAvailable()) {
         std::snprintf(outBuf, bufLen, "Off");
         return;
     }
-    if (kWrapSpecs[paramIdx].bipolar) {
-        std::snprintf(outBuf, bufLen, "%+.0f%%", static_cast<float>(rawVal) * 0.01f);
-    } else if (paramIdx == kWrapParam_Sync) {
+    if (polarizableSlotForParam(paramIdx) >= 0) {
+        const float signedVal = evalSignedPolarizedParam(paramIdx, rawVal);
+        if (std::fabs(signedVal) < 0.002f) {
+            std::snprintf(outBuf, bufLen, "0%%");
+        } else {
+            std::snprintf(outBuf, bufLen, "%+.0f%%", signedVal * 100.0f);
+        }
+        return;
+    }
+    if (paramIdx == kWrapParam_Sync) {
         float s = static_cast<float>(rawVal) * 0.0001f;
         float ratio = 1.0f + 15.0f * (s * s * 0.65f + s * 0.35f);
         std::snprintf(outBuf, bufLen, "%.2fx", ratio);
@@ -405,11 +837,19 @@ void FruityWrapPlugin::sendParamHint(int paramIdx) noexcept {
     if (!m_host || paramIdx < 0 || paramIdx >= kWrapParam_Count) return;
     char hint[256]{};
     if (isFromParam(paramIdx) && !isFromModAvailable()) {
-        std::snprintf(hint, sizeof(hint), "%s: Disabled (Select a 2nd Wavetable under Mod From)", kWrapSpecs[paramIdx].name);
+        std::snprintf(hint, sizeof(hint), "%s: Connect Audio Input 2 in Patcher/Mixer or choose Mod From Wavetable",
+                      kWrapSpecs[paramIdx].name);
     } else {
         char valBuf[64]{};
-        formatParamValue(paramIdx, m_params[paramIdx].load(), valBuf, sizeof(valBuf));
-        std::snprintf(hint, sizeof(hint), "%s: %s", kWrapSpecs[paramIdx].name, valBuf);
+        formatParamValue(paramIdx, m_params[paramIdx].load(std::memory_order_relaxed), valBuf, sizeof(valBuf));
+        if (polarizableSlotForParam(paramIdx) >= 0) {
+            std::snprintf(hint, sizeof(hint), "%s [%s]: %s",
+                          kWrapSpecs[paramIdx].name,
+                          dsp::KnobPolarityBadgeText(knobPolarityMode(paramIdx)),
+                          valBuf);
+        } else {
+            std::snprintf(hint, sizeof(hint), "%s: %s", kWrapSpecs[paramIdx].name, valBuf);
+        }
     }
     m_host->OnHint(HostTag, hint);
 }
@@ -425,13 +865,23 @@ void FruityWrapPlugin::setParamFromUI(int paramIdx, int newRawVal, bool showHint
     m_window.requestRepaint();
 }
 
+int FruityWrapPlugin::hitTestPolarityBadge(int x, int y) const noexcept {
+    for (int s = 0; s < kNumPolarizableKnobs; ++s) {
+        if (m_polarityBadgeRects[s].w > 0 && m_polarityBadgeRects[s].contains(x, y)) {
+            return s;
+        }
+    }
+    return -1;
+}
+
 int FruityWrapPlugin::hitTestKnob(int x, int y) const noexcept {
-    for (int i = 0; i <= kWrapParam_RmSelf; ++i) {
-        float kx = 0.0f, ky = 0.0f;
-        getKnobPos(i, kx, ky);
+    for (int i = 0; i < kWrapParam_Count; ++i) {
+        if (i == kWrapParam_Enabled || i == kWrapParam_DistMode) continue;
+        float kx = 0.0f, ky = 0.0f, kr = 12.0f;
+        if (!getKnobPosAndRadius(i, kx, ky, kr)) continue;
         float dx = static_cast<float>(x) - kx;
         float dy = static_cast<float>(y) - ky;
-        if ((dx * dx + dy * dy) <= (WrapLayout::kKnobR + 9.0f) * (WrapLayout::kKnobR + 9.0f)) {
+        if ((dx * dx + dy * dy) <= (kr + 8.5f) * (kr + 8.5f)) {
             return i;
         }
     }
@@ -441,79 +891,208 @@ int FruityWrapPlugin::hitTestKnob(int x, int y) const noexcept {
 void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     c.clear(ui::FLTheme::kPanelMain);
 
-    const bool enabled = (m_params[kWrapParam_Enabled].load() != 0);
-    const bool fromAvail = isFromModAvailable();
+    const dsp::WarpParams wp = buildWarpParams();
+    const bool enabled   = wp.enabled;
+    const bool fromAvail = wp.hasExternalFrom;
 
     // 1. Top FL Studio Toolbar Strip (#2E343A)
     c.fillRect(0, 0, kEditorWidth, 36, ui::FLTheme::kPanelToolbar);
     c.fillRect(0, 35, kEditorWidth, 1, ui::FLTheme::kGrooveDark);
 
-    c.drawTextRole(10.0f, 10.0f, "Link to", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
-    std::string targetTxt = resolveScopedLabel(m_targetWtUid, "None");
+    ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
+    c.drawQuickText(10.0f, 10.5f, "Cable / WT", ui::FLTheme::kTextLabel, barLblSt, ui::TextAlign::Left);
+
+    const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
+    std::string targetTxt;
+    if (tgtUid != 0 && link::FruityLinkHub::Instance().isWavetableActive(tgtUid)) {
+        const std::string base = resolveScopedLabel(tgtUid, "Mixer Audio");
+        targetTxt = m_cableAutoLinked.load(std::memory_order_relaxed) ? ("Cable: " + base) : base;
+    } else {
+        targetTxt = "Audio In (Mixer / Cable)";
+    }
     ui::FLWidgets::DrawFLDropdown(c, WrapLayout::kTargetDrop, targetTxt, false);
 
-    c.drawTextRole(204.0f, 10.0f, "Mod From", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
-    std::string fromTxt = fromAvail ? resolveScopedLabel(m_modFromWtUid, "None (Self Only)") : "None (Self Only)";
+    c.drawQuickText(232.0f, 10.5f, "Mod From", ui::FLTheme::kTextLabel, barLblSt, ui::TextAlign::Left);
+    std::string fromTxt = "None (Self Only)";
+    const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
+    if (modUid == kModFromSidechainAudioUid || (modUid == 0 && m_hasActiveSidechainAudio.load(std::memory_order_relaxed))) {
+        fromTxt = "Audio In 2 (Sidechain)";
+    } else if (fromAvail && modUid != 0) {
+        fromTxt = resolveScopedLabel(modUid, "None (Self Only)");
+    }
     ui::FLWidgets::DrawFLDropdown(c, WrapLayout::kFromDrop, fromTxt, false);
+
+    // Global 3-way Knob Polarity Range Selector ("-/+ | + | -") for effortless FL envelope modulation
+    c.drawQuickText(448.0f, 10.5f, "Range", ui::FLTheme::kTextLabel, barLblSt, ui::TextAlign::Left);
+    {
+        const auto& gb = WrapLayout::kGlobalPolarityBox;
+        c.fillRoundedRect(static_cast<float>(gb.x), static_cast<float>(gb.y),
+                          static_cast<float>(gb.w), static_cast<float>(gb.h),
+                          2.5f, 0xFF1F2327);
+        c.strokeRect1px(gb.x, gb.y, gb.w, gb.h, ui::FLTheme::kGrooveDark);
+
+        // Determine if all 5 bipolar knobs share one global polarity
+        int sharedPol = static_cast<int>(m_polarities[0].load(std::memory_order_relaxed));
+        for (int s = 1; s < kNumPolarizableKnobs; ++s) {
+            if (static_cast<int>(m_polarities[s].load(std::memory_order_relaxed)) != sharedPol) {
+                sharedPol = -1;
+                break;
+            }
+        }
+        static const char* kPolNames[3] = {"-/+", "+", "-"};
+        const int segW = gb.w / 3;
+        for (int m = 0; m < 3; ++m) {
+            int sx = gb.x + m * segW;
+            int sw = (m == 2) ? (gb.right() - sx) : segW;
+            bool act = (sharedPol == m);
+            if (act) {
+                c.fillRoundedRectGradient(static_cast<float>(sx + 1), static_cast<float>(gb.y + 1),
+                                          static_cast<float>(sw - 2), static_cast<float>(gb.h - 2),
+                                          2.0f, 0xFFF29927, 0xFFD97D14, 0xFF191C20, 0.0f);
+            } else if (m > 0) {
+                c.fillRect(sx, gb.y + 3, 1, gb.h - 6, 0xFF2F353B);
+            }
+            ui::QuickFontStyle ps{ui::QuickFontFace::SegoeUI, 10.5f, 1.0f, act ? 0.65f : 0.40f, 0.0f, 0.0f};
+            c.drawQuickText(static_cast<float>(sx) + static_cast<float>(sw) * 0.5f,
+                            static_cast<float>(gb.y) + 3.5f,
+                            kPolNames[m], act ? 0xFF181B1E : 0xFFB8C0C8, ps, ui::TextAlign::Center);
+        }
+    }
 
     ui::FLWidgets::DrawFLStepButton(c, WrapLayout::kResetBtn, "Reset", false);
 
-    // 2. Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
+    // 2. Ogun/Sytrus VB_PlainRounded Hardware Islands + Radial Satin Lighting
     c.drawFLFlatPanel(WrapLayout::kPhasePanel.x, WrapLayout::kPhasePanel.y,
                       WrapLayout::kPhasePanel.w, WrapLayout::kPhasePanel.h, ui::FLTheme::kPanelMain);
     const ui::RectI modPanels[3] = {WrapLayout::kFmPanel, WrapLayout::kAmPanel, WrapLayout::kRmPanel};
-    const char* modTitles[3] = {"FM MOD", "AM MOD", "RM MOD"};
+    const char* modTitles[3]     = {"FM MOD", "AM MOD", "RM MOD"};
     for (int p = 0; p < 3; ++p) {
         c.drawFLFlatPanel(modPanels[p].x, modPanels[p].y, modPanels[p].w, modPanels[p].h, ui::FLTheme::kPanelMain);
     }
+    c.drawFLFlatPanel(WrapLayout::kDistPanel.x, WrapLayout::kDistPanel.y,
+                      WrapLayout::kDistPanel.w, WrapLayout::kDistPanel.h, ui::FLTheme::kPanelMain);
+
     c.applyFLVectorGradient(ui::RectI{0, 36, kEditorWidth, WrapLayout::kFooterY - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
 
-    ui::FLWidgets::DrawFLSectionTitle(c, 18.0f, 47.0f, "WAVETABLE PHASE");
+    ui::FLWidgets::DrawFLSectionTitle(c, 18.0f, 47.0f, "PHASE WARP");
     for (int p = 0; p < 3; ++p) {
         ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(modPanels[p].x) + 10.0f,
                                           static_cast<float>(modPanels[p].y) + 5.0f, modTitles[p]);
     }
+    ui::FLWidgets::DrawFLSectionTitle(c, static_cast<float>(WrapLayout::kDistPanel.x) + 10.0f, 47.0f, "DISTORTION");
+    ui::FLWidgets::DrawFLDropdown(c, WrapLayout::kDistModeDrop,
+                                  dsp::WarpDistortionModeName(wp.distMode),
+                                  m_hoveredParam == kWrapParam_DistMode, true, enabled);
+
+    // 3. Live #212830 Gridded Waveshaper Transfer Curve + Real-Time Audio Scope
+    {
+        const auto& sc = WrapLayout::kDistScope;
+        c.fillRect(sc.x, sc.y, sc.w, sc.h, ui::FLTheme::kGraphBg);
+        c.strokeRect1px(sc.x, sc.y, sc.w, sc.h, ui::FLTheme::kGrooveDark);
+
+        ui::RectI inner{sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2};
+        c.pushClip(inner);
+
+        for (int gx = 1; gx < 8; ++gx) {
+            int px = inner.x + (inner.w * gx) / 8;
+            c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
+        }
+        for (int gy = 1; gy < 4; ++gy) {
+            int py = inner.y + (inner.h * gy) / 4;
+            c.fillRect(inner.x, py, inner.w, 1, (gy == 2) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
+        }
+        // Subtle 1:1 linear unity reference diagonal
+        c.drawLineAA(static_cast<float>(inner.x), static_cast<float>(inner.bottom() - 1),
+                     static_cast<float>(inner.right() - 1), static_cast<float>(inner.y),
+                     1.0f, 0x38788694);
+
+        // Live real-time post-warp/distortion audio oscilloscope trace (background slate-amber)
+        std::array<float, dsp::WarpDistortionEngine::kScopeSize> scopeWave{};
+        bool hasLiveSignal = false;
+        m_dspEngine.copyScopeWaveform(scopeWave, hasLiveSignal);
+        if (hasLiveSignal && enabled) {
+            std::array<ui::PointF, dsp::WarpDistortionEngine::kScopeSize> wPts{};
+            const float midY = inner.centerY();
+            const float ampH = static_cast<float>(inner.h) * 0.42f;
+            for (int i = 0; i < dsp::WarpDistortionEngine::kScopeSize; ++i) {
+                float u = static_cast<float>(i) / static_cast<float>(dsp::WarpDistortionEngine::kScopeSize - 1);
+                wPts[i] = ui::PointF{
+                    static_cast<float>(inner.x) + u * static_cast<float>(inner.w),
+                    midY - std::clamp(scopeWave[i], -1.1f, 1.1f) * ampH
+                };
+            }
+            c.drawPolylineAA(wPts.data(), dsp::WarpDistortionEngine::kScopeSize, 1.15f, 0x72D89844);
+        }
+
+        // Exact Waveshaper & Bitcrusher Transfer Function y = f(x) over x in [-1, +1]
+        constexpr int kCurvePts = 121;
+        std::array<ui::PointF, kCurvePts> tPts{};
+        const float midY = inner.centerY();
+        const float ampH = static_cast<float>(inner.h) * 0.41f;
+        for (int i = 0; i < kCurvePts; ++i) {
+            float u = static_cast<float>(i) / static_cast<float>(kCurvePts - 1);
+            float xIn = 2.0f * u - 1.0f;
+            float yOut = dsp::ApplyPreviewPostShaper(xIn, xIn, wp);
+            tPts[i] = ui::PointF{
+                static_cast<float>(inner.x) + u * static_cast<float>(inner.w),
+                midY - std::clamp(yOut, -1.12f, 1.12f) * ampH
+            };
+        }
+        c.fillWaveformToZero(tPts.data(), kCurvePts, midY, 0x2AF29927, 0x0AF29927);
+        c.drawPolylineAA(tPts.data(), kCurvePts, 1.75f, enabled ? ui::FLTheme::kFLAmber : 0xFF5D656D);
+
+        c.resetClip();
+    }
+
+    // 4. Draw All Straight-Bevel FL Orange Knobs (with per-knob clickable [+/- | + | -] Polarity Micro-Badges!)
+    auto drawParamKnob = [&](int pid, bool knobEnabled) {
+        float kx = 0.0f, ky = 0.0f, kr = 12.5f;
+        if (!getKnobPosAndRadius(pid, kx, ky, kr)) return;
+
+        const auto& spec = kWrapSpecs[pid];
+        const int raw = m_params[pid].load(std::memory_order_relaxed);
+        const float norm = core::NormalizeParam(raw, spec.minVal, spec.maxVal);
+        char vbuf[32]{};
+        formatParamValue(pid, raw, vbuf, sizeof(vbuf));
+
+        const int polSlot = polarizableSlotForParam(pid);
+        bool drawCenteredArc = spec.bipolar;
+        const char* badgeTxt = nullptr;
+        ui::RectI* badgeOutRect = nullptr;
+        bool badgeHov = false;
+
+        if (polSlot >= 0) {
+            const auto polMode = knobPolarityMode(pid);
+            drawCenteredArc = (polMode == dsp::KnobPolarityMode::Bipolar_PM);
+            badgeTxt = dsp::KnobPolarityBadgeText(polMode);
+            badgeOutRect = &m_polarityBadgeRects[polSlot];
+            badgeHov = (m_hoveredPolaritySlot == polSlot);
+        }
+
+        ui::FLWidgets::DrawFLKnob(
+            c, kx, ky, kr,
+            norm, drawCenteredArc, knobEnabled,
+            m_hoveredParam == pid || m_draggingParam == pid,
+            spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber,
+            badgeTxt, badgeOutRect, badgeHov);
+    };
 
     for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) {
-        float kx = 0.0f, ky = 0.0f;
-        getKnobPos(i, kx, ky);
-        const auto& spec = kWrapSpecs[i];
-        int raw = m_params[i].load();
-        float norm = core::NormalizeParam(raw, spec.minVal, spec.maxVal);
-        char vbuf[32]{};
-        formatParamValue(i, raw, vbuf, sizeof(vbuf));
-
-        ui::FLWidgets::DrawFLKnob(
-            c, kx, ky, WrapLayout::kKnobR,
-            norm, spec.bipolar, enabled,
-            m_hoveredParam == i || m_draggingParam == i,
-            spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber);
+        drawParamKnob(i, enabled);
     }
-
     for (int i = kWrapParam_FmFrom; i <= kWrapParam_RmSelf; ++i) {
-        float kx = 0.0f, ky = 0.0f;
-        getKnobPos(i, kx, ky);
-        const auto& spec = kWrapSpecs[i];
-        int raw = m_params[i].load();
-        float norm = core::NormalizeParam(raw, spec.minVal, spec.maxVal);
-        bool knobEn = enabled && (!isFromParam(i) || fromAvail);
-        char vbuf[32]{};
-        formatParamValue(i, raw, vbuf, sizeof(vbuf));
-
-        ui::FLWidgets::DrawFLKnob(
-            c, kx, ky, WrapLayout::kKnobR,
-            norm, false, knobEn,
-            m_hoveredParam == i || m_draggingParam == i,
-            spec.shortLabel, vbuf, false,
-            ui::FLTheme::kFLAmber);
+        drawParamKnob(i, enabled && (!isFromParam(i) || fromAvail));
+    }
+    for (int k = 0; k < 8; ++k) {
+        drawParamKnob(WrapLayout::kDistGridParams[k], enabled);
     }
 
-    // 4. Official FL Studio Bottom Watermark + Enable LED Footer
-    ui::FLWidgets::DrawFLFooterBar(c, WrapLayout::kFooterY, WrapLayout::kFooterH, "FRUITY", "Wrap", enabled, &m_enableHitRect);
-
-    if (!m_inPatcher) {
-        ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
-    }
+    // 5. Bespoke Vector Logo + High-DPI Zoom Pill + Enable LED Footer + Resize Corner Grip
+    ui::FLWidgets::DrawFLFooterBar(
+        c, WrapLayout::kFooterY, WrapLayout::kFooterH,
+        "FRUITY", "Warp Distortion", enabled,
+        &m_enableHitRect, m_window.userScale(), &m_zoomHitRect);
+    c.drawResizeCornerGrip(false);
 }
 
 void FruityWrapPlugin::onTimerTick() {
@@ -521,13 +1100,24 @@ void FruityWrapPlugin::onTimerTick() {
 }
 
 void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
-    if (!m_inPatcher) return;
+    // 1. Check per-knob Polarity Micro-Badges ([+/-] -> [+] -> [-]) first so clicks near top-right of knob toggle cleanly!
+    const int polSlot = hitTestPolarityBadge(x, y);
+    if (polSlot >= 0 && button == ui::MouseButton::Left) {
+        const int pid = paramForPolarizableSlot(polSlot);
+        const auto cur = knobPolarityMode(pid);
+        const auto next = static_cast<dsp::KnobPolarityMode>((static_cast<int>(cur) + 1) % 3);
+        setKnobPolarityMode(pid, next, true);
+        sendParamHint(pid);
+        return;
+    }
 
-    int pid = hitTestKnob(x, y);
+    const int pid = hitTestKnob(x, y);
 
     if (button == ui::MouseButton::Right) {
         if (pid >= 0) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), pid);
+        } else if (WrapLayout::kDistModeDrop.contains(x, y)) {
+            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kWrapParam_DistMode);
         } else if (m_enableHitRect.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kWrapParam_Enabled);
         }
@@ -536,7 +1126,7 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
 
     if (pid >= 0 && (button == ui::MouseButton::Middle || mods.alt || doubleClick)) {
         if (!isFromParam(pid) || isFromModAvailable()) {
-            setParamFromUI(pid, kWrapSpecs[pid].defaultVal);
+            setParamFromUI(pid, neutralRawValueForParam(pid));
         }
         return;
     }
@@ -547,10 +1137,39 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         setParamFromUI(kWrapParam_Enabled, m_params[kWrapParam_Enabled].load() ? 0 : 1);
         return;
     }
+    if (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y)) {
+        m_window.showZoomPopup(m_zoomHitRect.x, m_zoomHitRect.y - 120);
+        return;
+    }
+
+    if (WrapLayout::kGlobalPolarityBox.contains(x, y)) {
+        const auto& gb = WrapLayout::kGlobalPolarityBox;
+        int seg = std::clamp((x - gb.x) * 3 / std::max(1, gb.w), 0, 2);
+        setGlobalPolarityMode(static_cast<dsp::KnobPolarityMode>(seg));
+        return;
+    }
 
     if (WrapLayout::kResetBtn.contains(x, y)) {
-        for (int i = 0; i <= kWrapParam_RmSelf; ++i) {
-            setParamFromUI(i, kWrapSpecs[i].defaultVal, false);
+        for (int i = 0; i < kWrapParam_Count; ++i) {
+            if (i == kWrapParam_Enabled) continue;
+            setParamFromUI(i, neutralRawValueForParam(i), false);
+        }
+        return;
+    }
+
+    if (WrapLayout::kDistModeDrop.contains(x, y)) {
+        const int curMode = std::clamp(m_params[kWrapParam_DistMode].load(), 0, 9);
+        if (x < WrapLayout::kDistModeDrop.x + 18) {
+            setParamFromUI(kWrapParam_DistMode, (curMode + 9) % 10);
+        } else if (x > WrapLayout::kDistModeDrop.right() - 18) {
+            setParamFromUI(kWrapParam_DistMode, (curMode + 1) % 10);
+        } else {
+            std::vector<std::string> modes;
+            for (int i = 0; i < 10; ++i) {
+                modes.push_back(dsp::WarpDistortionModeName(static_cast<dsp::WarpDistortionMode>(i)));
+            }
+            int sel = m_window.showPopupList(WrapLayout::kDistModeDrop.x, WrapLayout::kDistModeDrop.bottom(), modes, curMode);
+            if (sel >= 0) setParamFromUI(kWrapParam_DistMode, sel);
         }
         return;
     }
@@ -558,37 +1177,47 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     auto& hub = link::FruityLinkHub::Instance();
 
     if (WrapLayout::kTargetDrop.contains(x, y)) {
-        auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, m_targetWtUid);
+        const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+        auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, curTgt);
         std::vector<std::string> items;
-        items.push_back("None");
-        int curIdx = 0;
+        items.push_back("Auto (Detect Audio Cable / Mixer)");
+        int curIdx = m_manualTargetOverride.load(std::memory_order_relaxed) ? -1 : 0;
         for (size_t i = 0; i < wts.size(); ++i) {
             items.push_back(wts[i].displayName);
-            if (wts[i].uid == m_targetWtUid) curIdx = static_cast<int>(i) + 1;
+            if (m_manualTargetOverride.load(std::memory_order_relaxed) && wts[i].uid == curTgt) {
+                curIdx = static_cast<int>(i) + 1;
+            }
         }
         int sel = m_window.showPopupList(WrapLayout::kTargetDrop.x, WrapLayout::kTargetDrop.bottom(), items, curIdx);
         if (sel == 0) {
-            setLinkedTargetUid(0);
+            setLinkedTargetUid(0, false);
             m_window.requestRepaint();
         } else if (sel > 0 && (sel - 1) < static_cast<int>(wts.size())) {
-            setLinkedTargetUid(wts[static_cast<size_t>(sel - 1)].uid);
+            setLinkedTargetUid(wts[static_cast<size_t>(sel - 1)].uid, true);
             m_window.requestRepaint();
         }
         return;
     }
 
     if (WrapLayout::kFromDrop.contains(x, y)) {
-        auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, m_modFromWtUid);
+        const uint64_t curMod = m_modFromWtUid.load(std::memory_order_relaxed);
+        const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+        auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx,
+                                            (curMod != kModFromSidechainAudioUid) ? curMod : 0);
         std::vector<std::string> items;
         std::vector<uint64_t> uids;
+
         items.push_back("None (Self Only)");
         uids.push_back(0);
-        int curIdx = 0;
+        items.push_back("Audio In 2 (Sidechain / Cable 2)");
+        uids.push_back(kModFromSidechainAudioUid);
+
+        int curIdx = (curMod == kModFromSidechainAudioUid) ? 1 : 0;
         for (const auto& w : wts) {
-            if (w.uid == m_targetWtUid) continue;
+            if (w.uid == curTgt && curTgt != 0) continue;
             uids.push_back(w.uid);
             items.push_back(w.displayName);
-            if (w.uid == m_modFromWtUid) curIdx = static_cast<int>(uids.size()) - 1;
+            if (w.uid == curMod) curIdx = static_cast<int>(uids.size()) - 1;
         }
         int sel = m_window.showPopupList(WrapLayout::kFromDrop.x, WrapLayout::kFromDrop.bottom(), items, curIdx);
         if (sel >= 0 && sel < static_cast<int>(uids.size())) {
@@ -612,8 +1241,6 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
 }
 
 void FruityWrapPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
-
     if (m_draggingParam >= 0) {
         const auto& spec = kWrapSpecs[m_draggingParam];
         float sensitivity = mods.ctrl ? 650.0f : 165.0f;
@@ -623,9 +1250,14 @@ void FruityWrapPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
         return;
     }
 
-    int hov = hitTestKnob(x, y);
-    if (hov != m_hoveredParam) {
+    const int polHov = hitTestPolarityBadge(x, y);
+    int hov = (polHov >= 0) ? -1 : hitTestKnob(x, y);
+    if (hov < 0 && polHov < 0 && WrapLayout::kDistModeDrop.contains(x, y)) {
+        hov = kWrapParam_DistMode;
+    }
+    if (hov != m_hoveredParam || polHov != m_hoveredPolaritySlot) {
         m_hoveredParam = hov;
+        m_hoveredPolaritySlot = polHov;
         if (hov >= 0) sendParamHint(hov);
         m_window.requestRepaint();
     }
@@ -639,30 +1271,66 @@ void FruityWrapPlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyModifi
 }
 
 void FruityWrapPlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
+    if (WrapLayout::kDistModeDrop.contains(x, y)) {
+        int dir = (deltaSteps > 0.0f) ? -1 : 1;
+        int next = (m_params[kWrapParam_DistMode].load() + dir + 10) % 10;
+        setParamFromUI(kWrapParam_DistMode, next);
+        return;
+    }
     int pid = hitTestKnob(x, y);
     if (pid >= 0) {
         if (isFromParam(pid) && !isFromModAvailable()) {
             sendParamHint(pid);
             return;
         }
-        int step = mods.ctrl ? 25 : 150;
-        int delta = static_cast<int>(std::round(deltaSteps * static_cast<float>(step)));
+        const auto& spec = kWrapSpecs[pid];
+        int span = spec.maxVal - spec.minVal;
+        int step = std::max(1, static_cast<int>(std::lround(static_cast<float>(span) * (mods.ctrl ? 0.0025f : 0.012f))));
+        int delta = static_cast<int>(std::lround(deltaSteps * static_cast<float>(step)));
+        if (delta == 0) delta = (deltaSteps > 0.0f) ? 1 : -1;
         setParamFromUI(pid, m_params[pid].load() + delta);
     }
 }
 
 void FruityWrapPlugin::onMouseLeave() {
-    if (m_hoveredParam != -1) {
+    if (m_hoveredParam != -1 || m_hoveredPolaritySlot != -1) {
         m_hoveredParam = -1;
+        m_hoveredPolaritySlot = -1;
         m_window.requestRepaint();
+    }
+}
+
+ui::CursorKind FruityWrapPlugin::onQueryCursor(int x, int y) const noexcept {
+    if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
+    if (hitTestPolarityBadge(x, y) >= 0) return ui::CursorKind::Hand;
+    if (hitTestKnob(x, y) >= 0) return ui::CursorKind::SizeNS;
+    if (WrapLayout::kTargetDrop.contains(x, y) ||
+        WrapLayout::kFromDrop.contains(x, y) ||
+        WrapLayout::kGlobalPolarityBox.contains(x, y) ||
+        WrapLayout::kResetBtn.contains(x, y) ||
+        WrapLayout::kDistModeDrop.contains(x, y) ||
+        m_enableHitRect.contains(x, y) ||
+        (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y))) {
+        return ui::CursorKind::Hand;
+    }
+    return ui::CursorKind::Arrow;
+}
+
+void FruityWrapPlugin::onUserScaleChanged(float /*newUserScale*/) {
+    if (m_host) {
+        m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        m_host->Dispatcher(HostTag, FHD_SetDirty, 0, 0);
     }
 }
 
 } // namespace fwt::plugins
 
 #ifndef FWT_STATIC_TEST_BUILD
+#ifdef __APPLE__
+extern "C" __attribute__((visibility("default"))) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#else
 extern "C" __declspec(dllexport) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#endif
     if (!Host) return nullptr;
     return new fwt::plugins::FruityWrapPlugin(Tag, Host);
 }

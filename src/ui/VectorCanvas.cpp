@@ -14,6 +14,8 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#elif defined(__APPLE__)
+#include <dlfcn.h>
 #endif
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -42,8 +44,8 @@ struct CachedGlyph {
 class FontEngine {
 public:
     // Slots:
-    //  0 = Segoe UI Regular (or system UI sans)
-    //  1 = Segoe UI Bold
+    //  0 = Segoe UI / OpenSans-Regular / System UI Sans
+    //  1 = Segoe UI Bold / OpenSans-Semibold
     //  2 = Cuprum.ttf
     //  3 = OpenSans-CondLight.ttf
     //  4 = Arial Regular (arial.ttf)
@@ -63,7 +65,7 @@ public:
 
     int resolveSlot(FontRole role) const noexcept {
         if (role == FontRole::FLCondensed || role == FontRole::FLSectionSlant) {
-            if (m_loaded[2]) return 2; // Official FL Studio Cuprum.ttf!
+            if (m_loaded[2]) return 2;
         }
         if (role == FontRole::UIBold && m_loaded[1]) return 1;
         return m_loaded[0] ? 0 : (m_loaded[2] ? 2 : -1);
@@ -96,36 +98,34 @@ public:
         }
     }
 
-    const CachedGlyph* getGlyph(uint32_t codepoint, int pixelHeight, FontRole role) {
+    const CachedGlyph* getGlyph(uint32_t codepoint, float pixelHeight, FontRole role) {
         int slot = resolveSlot(role);
-        return getGlyphEx(slot, codepoint, static_cast<float>(pixelHeight), 1.0f, 0.0f);
+        return getGlyphEx(slot, codepoint, pixelHeight, 1.0f, 0.0f);
     }
 
-    const CachedGlyph* getQuickGlyph(uint32_t codepoint, const QuickFontStyle& style) {
+    const CachedGlyph* getQuickGlyph(uint32_t codepoint, const QuickFontStyle& style, float renderScale) {
         int slot = resolveQuickSlot(style.face);
-        // Note: QuickFont.Height in Image-Line Delphi DFMs corresponds to FreeType logical em/cell height (~1.32x px),
-        // let's check: in Maximus DFM, OpenSans-CondLight Height=11 inside a 15px label box renders ~11px cap+ascent (~14.5px fullstbtt cell)!
-        float effPx = computeEffectiveStbHeight(slot, style.heightPx);
+        float effPx = computeEffectiveStbHeight(slot, style.heightPx * renderScale);
         return getGlyphEx(slot, codepoint, effPx, style.aspect, style.weight);
     }
 
-    float getBaselineOffset(int pixelHeight, FontRole role) {
+    float getBaselineOffset(float pixelHeight, FontRole role) {
         std::lock_guard<std::mutex> lock(m_mutex);
         int slot = resolveSlot(role);
-        if (slot < 0 || !m_loaded[slot]) return static_cast<float>(pixelHeight) * 0.8f;
+        if (slot < 0 || !m_loaded[slot]) return pixelHeight * 0.8f;
         const stbtt_fontinfo& info = m_infos[slot];
-        float scale = stbtt_ScaleForPixelHeight(&info, static_cast<float>(pixelHeight));
+        float scale = stbtt_ScaleForPixelHeight(&info, pixelHeight);
         int ascent = 0, descent = 0, lineGap = 0;
         stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
         return static_cast<float>(ascent) * scale;
     }
 
-    float getQuickBaselineOffset(const QuickFontStyle& style) {
+    float getQuickBaselineOffset(const QuickFontStyle& style, float renderScale) {
         std::lock_guard<std::mutex> lock(m_mutex);
         int slot = resolveQuickSlot(style.face);
-        if (slot < 0 || !m_loaded[slot]) return style.heightPx * 0.85f;
+        if (slot < 0 || !m_loaded[slot]) return style.heightPx * renderScale * 0.85f;
         const stbtt_fontinfo& info = m_infos[slot];
-        float effPx = computeEffectiveStbHeight(slot, style.heightPx);
+        float effPx = computeEffectiveStbHeight(slot, style.heightPx * renderScale);
         float scale = stbtt_ScaleForPixelHeight(&info, effPx);
         int ascent = 0, descent = 0, lineGap = 0;
         stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
@@ -135,9 +135,6 @@ public:
 private:
     float computeEffectiveStbHeight(int slot, float dfmHeight) const noexcept {
         if (slot < 0 || !m_loaded[slot]) return dfmHeight;
-        // In Delphi VCL / QuickFontCache, Height = 11 corresponds to Win32/FreeType EM height (stbtt_ScaleForMappingEmToPixels),
-        // whereas stbtt_ScaleForPixelHeight divides by (ascent - descent) which shrinks OpenSans-CondLight by ~1.36x!
-        // Using EM scaling matches FreeType FT_Set_Pixel_Sizes(face, 0, Height) 1:1!
         const stbtt_fontinfo& info = m_infos[slot];
         float emScale = stbtt_ScaleForMappingEmToPixels(&info, dfmHeight);
         float pxScale = stbtt_ScaleForPixelHeight(&info, dfmHeight);
@@ -149,9 +146,13 @@ private:
         std::lock_guard<std::mutex> lock(m_mutex);
         if (slot < 0 || slot >= kNumSlots || !m_loaded[slot]) return nullptr;
 
-        int hTenths  = std::clamp(static_cast<int>(std::lround(effPixelHeight * 10.0f)), 40, 2000);
-        int aspPct   = std::clamp(static_cast<int>(std::lround(aspect * 100.0f)), 40, 250);
-        int wgtPct   = std::clamp(static_cast<int>(std::lround(weight * 20.0f)), 0, 25);
+        if (m_cache.size() > 8192) {
+            m_cache.clear();
+        }
+
+        int hTenths = std::clamp(static_cast<int>(std::lround(effPixelHeight * 10.0f)), 40, 4000);
+        int aspPct  = std::clamp(static_cast<int>(std::lround(aspect * 100.0f)), 40, 250);
+        int wgtPct  = std::clamp(static_cast<int>(std::lround(weight * 20.0f)), 0, 25);
 
         uint64_t key = (static_cast<uint64_t>(slot) << 56) |
                        (static_cast<uint64_t>(hTenths) << 40) |
@@ -188,7 +189,6 @@ private:
         if (bmp && w > 0 && h > 0) {
             float embolden = std::clamp(weight, 0.0f, 1.2f) * 0.52f;
             if (embolden > 0.02f) {
-                // FreeType-accurate horizontal stem dilation: widens vertical/diagonal stems by +1px blended by weight!
                 int nw = w + 1;
                 cg.width = nw;
                 cg.alpha.assign(static_cast<size_t>(nw) * h, 0);
@@ -217,7 +217,6 @@ private:
         std::vector<std::filesystem::path> flFontDirs;
 
 #ifdef _WIN32
-        // 1. Discover FL Studio root relative to our own plugin DLL when hosted inside Plugins\Fruity\Effects\<Name>\!
         HMODULE hSelf = nullptr;
         if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                reinterpret_cast<LPCWSTR>(&FontEngine::Instance), &hSelf) && hSelf) {
@@ -233,8 +232,20 @@ private:
                 }
             }
         }
+#elif defined(__APPLE__)
+        Dl_info dlInfo{};
+        if (dladdr(reinterpret_cast<const void*>(&FontEngine::Instance), &dlInfo) != 0 && dlInfo.dli_fname) {
+            std::filesystem::path p(dlInfo.dli_fname);
+            for (int up = 0; up < 6 && p.has_parent_path(); ++up) {
+                p = p.parent_path();
+                auto candShared = p / "Shared" / "Artwork" / "Fonts";
+                if (std::filesystem::exists(candShared)) flFontDirs.push_back(candShared);
+                auto candArt = p / "Artwork" / "Fonts";
+                if (std::filesystem::exists(candArt)) flFontDirs.push_back(candArt);
+            }
+        }
 #endif
-        for (const char* ver : {"FL Studio 2026", "FL Studio 2025", "FL Studio 2024", "FL Studio 21", "FL Studio 20"}) {
+        for (const char* ver : {"FL Studio 2026", "FL Studio 2025", "FL Studio 2024", "FL Studio 21", "FL Studio 20", "FL Studio"}) {
             std::filesystem::path baseWin = std::filesystem::path("C:\\Program Files\\Image-Line") / ver;
             flFontDirs.push_back(baseWin / "Shared" / "Artwork" / "Fonts");
             flFontDirs.push_back(baseWin / "Artwork" / "Fonts");
@@ -261,50 +272,52 @@ private:
             }
         };
 
-        // Slot 0: Standard UI Sans (Segoe UI)
-        tryLoadFromFLDirs(0, {}, {
+        // Slot 0: Standard UI Sans (Segoe UI on Win, OpenSans-Regular / SFNS on Mac)
+        tryLoadFromFLDirs(0, {"OpenSans-Regular.ttf"}, {
             "C:\\Windows\\Fonts\\segoeui.ttf",
             "C:\\Windows\\Fonts\\tahoma.ttf",
             "C:\\Windows\\Fonts\\arial.ttf",
-            "/System/Library/Fonts/SFNS.ttf",
-            "/System/Library/Fonts/Supplemental/Arial.ttf"
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/SFNS.ttf"
         });
 
         // Slot 1: Bold UI Sans
-        tryLoadFromFLDirs(1, {}, {
+        tryLoadFromFLDirs(1, {"OpenSans-Semibold.ttf"}, {
             "C:\\Windows\\Fonts\\segoeuib.ttf",
             "C:\\Windows\\Fonts\\tahomabd.ttf",
             "C:\\Windows\\Fonts\\arialbd.ttf",
             "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
         });
 
-        // Slot 2: Official Image-Line Cuprum.ttf (now checks Shared\Artwork\Fonts\Cuprum.ttf!)
+        // Slot 2: Official Image-Line Cuprum.ttf
         tryLoadFromFLDirs(2, {"Cuprum.ttf", "Cuprum\\Cuprum.ttf", "Cuprum/Cuprum.ttf"}, {
-            "C:\\Windows\\Fonts\\bahnschrift.ttf"
+            "C:\\Windows\\Fonts\\bahnschrift.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Narrow.ttf"
         });
 
-        // Slot 3: Official Image-Line OpenSans-CondLight.ttf (used across 100% of Maximus & Fruity Limiter knob labels!)
-        tryLoadFromFLDirs(3, {"OpenSans-CondLight.ttf", "Open_Sans_Condensed\\OpenSans-CondLight.ttf"}, {
+        // Slot 3: Official Image-Line OpenSans-CondLight.ttf
+        tryLoadFromFLDirs(3, {"OpenSans-CondLight.ttf", "Open_Sans_Condensed\\OpenSans-CondLight.ttf", "Open_Sans_Condensed/OpenSans-CondLight.ttf"}, {
             "C:\\Windows\\Fonts\\bahnschrift.ttf",
             "C:\\Windows\\Fonts\\arialn.ttf",
-            "C:\\Windows\\Fonts\\arial.ttf"
+            "/System/Library/Fonts/Supplemental/Arial Narrow.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf"
         });
 
-        // Slot 4: System Arial (used with synthetic shear & aspect in Maximus BandSel, MonitorSel & TVectorDigiWheel)
-        tryLoadFromFLDirs(4, {}, {
+        // Slot 4: System Arial / OpenSans-Regular
+        tryLoadFromFLDirs(4, {"OpenSans-Regular.ttf"}, {
             "C:\\Windows\\Fonts\\arial.ttf",
             "/System/Library/Fonts/Supplemental/Arial.ttf",
             "C:\\Windows\\Fonts\\segoeui.ttf"
         });
 
-        // Slot 5: Official Image-Line ILGlyphsEx.ilfont (657 PUA vector UI icons!)
+        // Slot 5: Official Image-Line ILGlyphsEx.ilfont
         tryLoadFromFLDirs(5, {"ILGlyphsEx.ilfont"}, {});
 
-        // Slot 6: Official Image-Line ILLogos.ilfont (46 FL product logos including \uf005 fruit watermark!)
+        // Slot 6: Official Image-Line ILLogos.ilfont
         tryLoadFromFLDirs(6, {"ILLogos.ilfont"}, {});
 
-        // Slot 7: Official Image-Line Khand-Light.ttf (Edison & Ogun geometric display/watermark typeface!)
-        tryLoadFromFLDirs(7, {"Khand-Light.ttf"}, {});
+        // Slot 7: Official Image-Line Khand-Light.ttf
+        tryLoadFromFLDirs(7, {"Khand-Light.ttf", "Khand/Khand-Light.ttf"}, {});
     }
 
     static bool loadFontFile(const char* path, std::vector<unsigned char>& outBuf, stbtt_fontinfo& outInfo) {
@@ -371,8 +384,15 @@ VectorCanvas::VectorCanvas(int width, int height) {
 }
 
 void VectorCanvas::resize(int width, int height) {
-    m_width = std::max(1, width);
-    m_height = std::max(1, height);
+    resizeLogical(width, height, 1.0f);
+}
+
+void VectorCanvas::resizeLogical(int logicalWidth, int logicalHeight, float scale) {
+    m_logicalWidth  = std::max(1, logicalWidth);
+    m_logicalHeight = std::max(1, logicalHeight);
+    m_scale         = std::clamp(scale, 0.5f, 4.0f);
+    m_width         = std::max(1, static_cast<int>(std::lround(static_cast<float>(m_logicalWidth) * m_scale)));
+    m_height        = std::max(1, static_cast<int>(std::lround(static_cast<float>(m_logicalHeight) * m_scale)));
     m_pixels.assign(static_cast<size_t>(m_width) * m_height, FLTheme::kPanelMain);
     resetClip();
 }
@@ -382,10 +402,11 @@ void VectorCanvas::clear(Color color) noexcept {
 }
 
 void VectorCanvas::pushClip(const RectI& r) noexcept {
-    int x0 = std::clamp(r.x, 0, m_width);
-    int y0 = std::clamp(r.y, 0, m_height);
-    int x1 = std::clamp(r.right(), 0, m_width);
-    int y1 = std::clamp(r.bottom(), 0, m_height);
+    const float s = m_scale;
+    int x0 = std::clamp(static_cast<int>(std::lround(static_cast<float>(r.x) * s)), 0, m_width);
+    int y0 = std::clamp(static_cast<int>(std::lround(static_cast<float>(r.y) * s)), 0, m_height);
+    int x1 = std::clamp(static_cast<int>(std::lround(static_cast<float>(r.right()) * s)), 0, m_width);
+    int y1 = std::clamp(static_cast<int>(std::lround(static_cast<float>(r.bottom()) * s)), 0, m_height);
     m_clip = RectI{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
 }
 
@@ -417,11 +438,11 @@ void VectorCanvas::blendPixel(int px, int py, Color src) noexcept {
     dst = 0xFF000000u | (outR << 16) | (outG << 8) | outB;
 }
 
-void VectorCanvas::fillRect(int x, int y, int w, int h, Color color) noexcept {
-    int x0 = std::max(x, m_clip.x);
-    int y0 = std::max(y, m_clip.y);
-    int x1 = std::min(x + w, m_clip.right());
-    int y1 = std::min(y + h, m_clip.bottom());
+void VectorCanvas::fillPhysicalRect(int px0, int py0, int px1, int py1, Color color) noexcept {
+    int x0 = std::max(px0, m_clip.x);
+    int y0 = std::max(py0, m_clip.y);
+    int x1 = std::min(px1, m_clip.right());
+    int y1 = std::min(py1, m_clip.bottom());
     if (x0 >= x1 || y0 >= y1) return;
 
     uint32_t sa = (color >> 24) & 0xFFu;
@@ -439,17 +460,34 @@ void VectorCanvas::fillRect(int x, int y, int w, int h, Color color) noexcept {
     }
 }
 
+void VectorCanvas::fillRect(int x, int y, int w, int h, Color color) noexcept {
+    if (w <= 0 || h <= 0) return;
+    const float s = m_scale;
+    int px0 = static_cast<int>(std::lround(static_cast<float>(x) * s));
+    int py0 = static_cast<int>(std::lround(static_cast<float>(y) * s));
+    int px1 = static_cast<int>(std::lround(static_cast<float>(x + w) * s));
+    int py1 = static_cast<int>(std::lround(static_cast<float>(y + h) * s));
+    if (px1 <= px0) px1 = px0 + 1;
+    if (py1 <= py0) py1 = py0 + 1;
+    fillPhysicalRect(px0, py0, px1, py1, color);
+}
+
 void VectorCanvas::strokeRect1px(int x, int y, int w, int h, Color color) noexcept {
     if (w <= 0 || h <= 0) return;
-    fillRect(x, y, w, 1, color);
-    fillRect(x, y + h - 1, w, 1, color);
-    fillRect(x, y, 1, h, color);
-    fillRect(x + w - 1, y, 1, h, color);
+    const float s = m_scale;
+    int px0 = static_cast<int>(std::lround(static_cast<float>(x) * s));
+    int py0 = static_cast<int>(std::lround(static_cast<float>(y) * s));
+    int px1 = static_cast<int>(std::lround(static_cast<float>(x + w) * s));
+    int py1 = static_cast<int>(std::lround(static_cast<float>(y + h) * s));
+    int t   = std::max(1, static_cast<int>(std::lround(s)));
+    fillPhysicalRect(px0, py0, px1, py0 + t, color);
+    fillPhysicalRect(px0, py1 - t, px1, py1, color);
+    fillPhysicalRect(px0, py0, px0 + t, py1, color);
+    fillPhysicalRect(px1 - t, py0, px1, py1, color);
 }
 
 void VectorCanvas::drawFLFlatPanel(int x, int y, int w, int h, Color bgColor, bool innerTopBevel) noexcept {
     if (w <= 2 || h <= 2) return;
-    // Authentic Sytrus / Ogun / VFX VB_PlainRounded (radius = 4px) recessed module island
     Color topC = LerpColor(bgColor, 0xFF1A1D21, 0.20f);
     Color botC = LerpColor(bgColor, 0xFF16191D, 0.28f);
     fillRoundedRectGradient(static_cast<float>(x), static_cast<float>(y),
@@ -460,21 +498,27 @@ void VectorCanvas::drawFLFlatPanel(int x, int y, int w, int h, Color bgColor, bo
 
 void VectorCanvas::drawFLChamferTab(int x, int y, int w, int h, int chamferPx, Color fillColor, Color borderColor, bool openBottom) noexcept {
     if (w <= 2 || h <= 2) return;
-    int c = std::clamp(chamferPx, 0, std::min(w / 3, h - 1));
-    for (int row = 0; row < h; ++row) {
-        int inset = (row < c) ? (c - row) : 0;
-        int rx0 = x + inset;
-        int rx1 = x + w - inset;
+    const float s = m_scale;
+    int px0 = static_cast<int>(std::lround(static_cast<float>(x) * s));
+    int py0 = static_cast<int>(std::lround(static_cast<float>(y) * s));
+    int pw  = std::max(2, static_cast<int>(std::lround(static_cast<float>(x + w) * s)) - px0);
+    int ph  = std::max(2, static_cast<int>(std::lround(static_cast<float>(y + h) * s)) - py0);
+    int pc  = std::clamp(static_cast<int>(std::lround(static_cast<float>(chamferPx) * s)), 0, std::min(pw / 3, ph - 1));
+
+    for (int row = 0; row < ph; ++row) {
+        int inset = (row < pc) ? (pc - row) : 0;
+        int rx0 = px0 + inset;
+        int rx1 = px0 + pw - inset;
         if (rx1 > rx0) {
-            fillRect(rx0, y + row, rx1 - rx0, 1, fillColor);
+            fillPhysicalRect(rx0, py0 + row, rx1, py0 + row + 1, fillColor);
         }
     }
-    // Crisp anti-aliased chamfer outline matching VFX Envelope tabs ("Velocity | Pitch | Pan | Mod X | Mod Y")
+
     float fx0 = static_cast<float>(x) + 0.5f;
     float fy0 = static_cast<float>(y) + 0.5f;
-    float fx1 = static_cast<float>(x + w - 1) + 0.5f;
-    float fy1 = static_cast<float>(y + h - 1) + 0.5f;
-    float fc  = static_cast<float>(c);
+    float fx1 = static_cast<float>(x + w) - 0.5f;
+    float fy1 = static_cast<float>(y + h) - 0.5f;
+    float fc  = static_cast<float>(chamferPx);
 
     drawLineAA(fx0, fy1, fx0, fy0 + fc, 1.1f, borderColor);
     drawLineAA(fx0, fy0 + fc, fx0 + fc, fy0, 1.1f, borderColor);
@@ -488,11 +532,17 @@ void VectorCanvas::drawFLChamferTab(int x, int y, int w, int h, int chamferPx, C
 
 void VectorCanvas::fillVerticalGradient(int x, int y, int w, int h, Color topColor, Color bottomColor) noexcept {
     if (h <= 0 || w <= 0) return;
-    int y0 = std::max(y, m_clip.y);
-    int y1 = std::min(y + h, m_clip.bottom());
-    for (int py = y0; py < y1; ++py) {
-        float t = (h > 1) ? (static_cast<float>(py - y) / static_cast<float>(h - 1)) : 0.0f;
-        fillRect(x, py, w, 1, LerpColor(topColor, bottomColor, t));
+    const float s = m_scale;
+    int px0 = static_cast<int>(std::lround(static_cast<float>(x) * s));
+    int py0 = static_cast<int>(std::lround(static_cast<float>(y) * s));
+    int px1 = static_cast<int>(std::lround(static_cast<float>(x + w) * s));
+    int py1 = static_cast<int>(std::lround(static_cast<float>(y + h) * s));
+    int ph  = std::max(1, py1 - py0);
+    int yStart = std::max(py0, m_clip.y);
+    int yEnd   = std::min(py1, m_clip.bottom());
+    for (int py = yStart; py < yEnd; ++py) {
+        float t = (ph > 1) ? (static_cast<float>(py - py0) / static_cast<float>(ph - 1)) : 0.0f;
+        fillPhysicalRect(px0, py, px1, py + 1, LerpColor(topColor, bottomColor, t));
     }
 }
 
@@ -506,6 +556,11 @@ void VectorCanvas::fillRoundedRectGradient(
     Color borderColor, float borderThickness) noexcept
 {
     if (w <= 0.0f || h <= 0.0f) return;
+    const float s = m_scale;
+    x *= s; y *= s; w *= s; h *= s;
+    radius *= s;
+    borderThickness *= s;
+
     float r = std::clamp(radius, 0.0f, std::min(w, h) * 0.5f);
     float cx = x + w * 0.5f;
     float cy = y + h * 0.5f;
@@ -552,6 +607,9 @@ void VectorCanvas::fillCircle(float cx, float cy, float radius, Color color) noe
 }
 
 void VectorCanvas::fillCircleGradient(float cx, float cy, float radius, Color topColor, Color bottomColor) noexcept {
+    const float s = m_scale;
+    cx *= s; cy *= s; radius *= s;
+
     int x0 = std::max(m_clip.x, static_cast<int>(std::floor(cx - radius - 2.0f)));
     int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - radius - 2.0f)));
     int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + radius + 2.0f)));
@@ -577,6 +635,9 @@ void VectorCanvas::fillCircleGradient(float cx, float cy, float radius, Color to
 }
 
 void VectorCanvas::strokeCircle(float cx, float cy, float radius, float thickness, Color color) noexcept {
+    const float s = m_scale;
+    cx *= s; cy *= s; radius *= s; thickness *= s;
+
     float halfT = thickness * 0.5f;
     int x0 = std::max(m_clip.x, static_cast<int>(std::floor(cx - radius - halfT - 2.0f)));
     int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - radius - halfT - 2.0f)));
@@ -599,11 +660,77 @@ void VectorCanvas::strokeCircle(float cx, float cy, float radius, float thicknes
     }
 }
 
+void VectorCanvas::drawStraightBevelKnobCap(
+    float cx, float cy, float capRadius,
+    Color bevTop, Color bevBot,
+    Color faceTop, Color faceBot,
+    Color creaseCol, Color topRimCol) noexcept
+{
+    const float s = m_scale;
+    cx *= s;
+    cy *= s;
+    const float capR = capRadius * s;
+    if (capR <= 0.5f) return;
+
+    const int x0 = std::max(m_clip.x, static_cast<int>(std::floor(cx - capR - 2.0f)));
+    const int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - capR - 2.0f)));
+    const int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + capR + 2.0f)));
+    const int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + capR + 2.0f)));
+
+    // 100% STRAIGHT horizontal bevel plane across upper cap (exact match to native FL Studio & Maximus VWC_Bevelled!)
+    const float bevelY = cy - 0.30f * capR;
+    const float topY   = cy - capR;
+    const float botY   = cy + capR;
+    const float bevelSpan = std::max(1.0f, bevelY - topY);
+    const float lowerSpan = std::max(1.0f, botY - bevelY);
+    const float rimThick  = std::max(1.0f, 1.25f * s);
+    const float invTrans  = 1.15f / std::max(0.75f, s * 0.85f);
+
+    for (int py = y0; py < y1; ++py) {
+        const float fy = static_cast<float>(py) + 0.5f;
+        const float dy = fy - cy;
+
+        const float upperT = std::clamp((fy - topY) / bevelSpan, 0.0f, 1.0f);
+        const float lowerT = std::clamp((fy - bevelY) / lowerSpan, 0.0f, 1.0f);
+        const Color upperC = LerpColor(bevTop, bevBot, upperT);
+        const Color lowerC = LerpColor(faceTop, faceBot, lowerT);
+
+        // Straight horizontal facet mix (ZERO dx*dx curvature -> zero round dome shadow!)
+        const float dPlane   = bevelY - fy;
+        const float planeMix = std::clamp(0.5f + dPlane * invTrans, 0.0f, 1.0f);
+        Color baseRowCol     = LerpColor(lowerC, upperC, planeMix);
+
+        // Crisp subtle straight horizontal crease right at fy == bevelY
+        const float creaseW = std::max(0.0f, 1.0f - std::fabs(dPlane) * invTrans);
+        if (creaseW > 0.0f) {
+            baseRowCol = LerpColor(baseRowCol, creaseCol, creaseW * 0.38f);
+        }
+
+        for (int px = x0; px < x1; ++px) {
+            const float fx = static_cast<float>(px) + 0.5f;
+            const float dx = fx - cx;
+            const float dist = std::sqrt(dx * dx + dy * dy);
+            const float cov = smoothCoverage(dist - capR);
+            if (cov <= 0.0f) continue;
+
+            Color pixCol = baseRowCol;
+            if (dy < 0.0f && dist > capR - rimThick) {
+                float rim = std::clamp((dist - (capR - rimThick)) / rimThick, 0.0f, 1.0f) * (-dy / std::max(1.0f, capR));
+                pixCol = LerpColor(pixCol, topRimCol, rim * 0.38f);
+            }
+            blendPixel(px, py, WithAlpha(pixCol, static_cast<uint8_t>(std::lround(cov * 255.0f))));
+        }
+    }
+}
+
 void VectorCanvas::drawArc(
     float cx, float cy, float radius, float thickness,
     float startAngleRad, float endAngleRad, Color color, float glowRadius) noexcept
 {
     if (std::fabs(endAngleRad - startAngleRad) < 1e-4f) return;
+    const float s = m_scale;
+    cx *= s; cy *= s; radius *= s; thickness *= s; glowRadius *= s;
+
     float a0 = startAngleRad;
     float a1 = endAngleRad;
     if (a1 < a0) std::swap(a0, a1);
@@ -663,6 +790,9 @@ void VectorCanvas::drawFlatArc(
     float startAngleRad, float endAngleRad, Color color) noexcept
 {
     if (std::fabs(endAngleRad - startAngleRad) < 1e-4f) return;
+    const float s = m_scale;
+    cx *= s; cy *= s; radius *= s; thickness *= s;
+
     float a0 = startAngleRad;
     float a1 = endAngleRad;
     if (a1 < a0) std::swap(a0, a1);
@@ -697,7 +827,6 @@ void VectorCanvas::drawFlatArc(
             while (diff > kPi) diff -= kTwoPi;
             while (diff < -kPi) diff += kTwoPi;
 
-            // Linear tangential signed distance at radius r for crisp Blend2D flat radial cut
             float angSd = (std::fabs(diff) - halfSpan) * std::max(1.0f, r);
             float sd = std::max(radialSd, angSd);
             float cov = smoothCoverage(sd);
@@ -711,6 +840,9 @@ void VectorCanvas::drawFlatArc(
 void VectorCanvas::fillTriangleAA(
     float x0, float y0, float x1, float y1, float x2, float y2, Color color) noexcept
 {
+    const float s = m_scale;
+    x0 *= s; y0 *= s; x1 *= s; y1 *= s; x2 *= s; y2 *= s;
+
     int bx0 = std::max(m_clip.x, static_cast<int>(std::floor(std::min({x0, x1, x2}) - 1.0f)));
     int by0 = std::max(m_clip.y, static_cast<int>(std::floor(std::min({y0, y1, y2}) - 1.0f)));
     int bx1 = std::min(m_clip.right(), static_cast<int>(std::ceil(std::max({x0, x1, x2}) + 1.0f)));
@@ -718,7 +850,6 @@ void VectorCanvas::fillTriangleAA(
     uint32_t baseA = (color >> 24) & 0xFFu;
     if (baseA == 0) return;
 
-    // Ensure consistent winding
     float area2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     if (std::fabs(area2) < 1e-4f) return;
     if (area2 < 0.0f) {
@@ -726,16 +857,10 @@ void VectorCanvas::fillTriangleAA(
         std::swap(y1, y2);
     }
 
-    auto edgeDist = [](float px, float py, float ax, float ay, float bx, float by) noexcept -> float {
-        float ex = bx - ax;
-        float ey = by - ay;
-        float len = std::sqrt(ex * ex + ey * ey);
-        if (len < 1e-5f) return -1.0f;
-        // Positive inside left-hand half-plane
-        return ((px - ax) * ey - (py - ay) * ex) / len;
-    };
+    const float len0 = std::max(1e-4f, std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)));
+    const float len1 = std::max(1e-4f, std::sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)));
+    const float len2 = std::max(1e-4f, std::sqrt((x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
 
-    // Signed inward distance (negative inside for smoothCoverage)
     for (int py = by0; py < by1; ++py) {
         float fy = static_cast<float>(py) + 0.5f;
         for (int px = bx0; px < bx1; ++px) {
@@ -743,12 +868,7 @@ void VectorCanvas::fillTriangleAA(
             float e0 = (x1 - x0) * (fy - y0) - (y1 - y0) * (fx - x0);
             float e1 = (x2 - x1) * (fy - y1) - (y2 - y1) * (fx - x1);
             float e2 = (x0 - x2) * (fy - y2) - (y0 - y2) * (fx - x2);
-            // Normalized edge signed distances (negative = inside)
-            float d0 = -e0 / std::max(1e-4f, std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)));
-            float d1 = -e1 / std::max(1e-4f, std::sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)));
-            float d2 = -e2 / std::max(1e-4f, std::sqrt((x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
-            (void)edgeDist;
-            float sd = std::max({d0, d1, d2});
+            float sd = std::max({-e0 / len0, -e1 / len1, -e2 / len2});
             float cov = smoothCoverage(sd);
             if (cov > 0.0f) {
                 blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>(static_cast<float>(baseA) * cov)));
@@ -758,6 +878,10 @@ void VectorCanvas::fillTriangleAA(
 }
 
 void VectorCanvas::drawLineAA(float x0, float y0, float x1, float y1, float thickness, Color color) noexcept {
+    const float s = m_scale;
+    x0 *= s; y0 *= s; x1 *= s; y1 *= s;
+    thickness = std::max(0.8f, thickness * s);
+
     float halfT = thickness * 0.5f;
     int bx0 = std::max(m_clip.x, static_cast<int>(std::floor(std::min(x0, x1) - halfT - 2.0f)));
     int by0 = std::max(m_clip.y, static_cast<int>(std::floor(std::min(y0, y1) - halfT - 2.0f)));
@@ -787,20 +911,24 @@ void VectorCanvas::drawPolylineAA(const PointF* pts, int count, float thickness,
 
 void VectorCanvas::fillWaveformToZero(const PointF* pts, int count, float zeroY, Color nearCurveColor, Color nearZeroColor) noexcept {
     if (!pts || count < 2) return;
+    const float s = m_scale;
+    const float pZeroY = zeroY * s;
     for (int i = 0; i < count - 1; ++i) {
-        float xA = pts[i].x;
-        float xB = pts[i + 1].x;
+        float xA = pts[i].x * s;
+        float xB = pts[i + 1].x * s;
+        float yA = pts[i].y * s;
+        float yB = pts[i + 1].y * s;
         if (xB <= xA) continue;
         int ix0 = std::max(m_clip.x, static_cast<int>(std::ceil(xA)));
         int ix1 = std::min(m_clip.right(), static_cast<int>(std::ceil(xB)));
         for (int px = ix0; px < ix1; ++px) {
             float t = std::clamp((static_cast<float>(px) - xA) / (xB - xA), 0.0f, 1.0f);
-            float curveY = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
-            int iy0 = static_cast<int>(std::floor(std::min(curveY, zeroY)));
-            int iy1 = static_cast<int>(std::ceil(std::max(curveY, zeroY)));
+            float curveY = yA + (yB - yA) * t;
+            int iy0 = static_cast<int>(std::floor(std::min(curveY, pZeroY)));
+            int iy1 = static_cast<int>(std::ceil(std::max(curveY, pZeroY)));
             iy0 = std::max(iy0, m_clip.y);
             iy1 = std::min(iy1, m_clip.bottom());
-            float span = std::max(1.0f, std::fabs(curveY - zeroY));
+            float span = std::max(1.0f, std::fabs(curveY - pZeroY));
             for (int py = iy0; py < iy1; ++py) {
                 float distFromCurve = std::fabs(static_cast<float>(py) - curveY) / span;
                 blendPixel(px, py, LerpColor(nearCurveColor, nearZeroColor, distFromCurve));
@@ -811,17 +939,21 @@ void VectorCanvas::fillWaveformToZero(const PointF* pts, int count, float zeroY,
 
 void VectorCanvas::fillSliceOcclusionSkirt(const PointF* pts, int count, float fixedFloorY, Color fillColor) noexcept {
     if (!pts || count < 2) return;
+    const float s = m_scale;
+    const float pFloorY = fixedFloorY * s;
     for (int i = 0; i < count - 1; ++i) {
-        float xA = pts[i].x;
-        float xB = pts[i + 1].x;
+        float xA = pts[i].x * s;
+        float xB = pts[i + 1].x * s;
+        float yA = pts[i].y * s;
+        float yB = pts[i + 1].y * s;
         if (xB <= xA) continue;
         int ix0 = std::max(m_clip.x, static_cast<int>(std::ceil(xA)));
         int ix1 = std::min(m_clip.right(), static_cast<int>(std::ceil(xB)));
         for (int px = ix0; px < ix1; ++px) {
             float t = std::clamp((static_cast<float>(px) - xA) / (xB - xA), 0.0f, 1.0f);
-            float topY = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
+            float topY = yA + (yB - yA) * t;
             int iy0 = std::max(m_clip.y, static_cast<int>(std::ceil(topY)));
-            int iy1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(std::max(topY, fixedFloorY))));
+            int iy1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(std::max(topY, pFloorY))));
             for (int py = iy0; py < iy1; ++py) {
                 blendPixel(px, py, fillColor);
             }
@@ -837,7 +969,6 @@ void VectorCanvas::fill3DRibbonBetweenSlices(
     Color shadeColor) noexcept
 {
     if (!backPts || !frontPts || count < 2) return;
-    // Render 4 true isometric depth-interpolated sub-slices along the 3D Z-vector (zero vertical block artifacts!)
     constexpr int kSubSteps = 4;
     for (int step = 1; step <= kSubSteps; ++step) {
         float a = static_cast<float>(step) / static_cast<float>(kSubSteps + 1);
@@ -858,17 +989,18 @@ void VectorCanvas::fill3DRibbonBetweenSlices(
 
 float VectorCanvas::measureTextWidthRole(const std::string& text, float fontSizePx, FontRole role) noexcept {
     if (text.empty()) return 0.0f;
-    int pxH = std::max(8, static_cast<int>(std::round(fontSizePx)));
+    const float s = m_scale;
+    float physPxH = std::max(8.0f, fontSizePx * s);
     auto& fe = FontEngine::Instance();
-    float total = 0.0f;
+    float totalPhys = 0.0f;
     size_t i = 0;
     while (i < text.size()) {
         uint32_t cp = nextUtf8(text, i);
-        const CachedGlyph* g = fe.getGlyph(cp, pxH, role);
-        if (g) total += g->advance;
-        else total += fontSizePx * 0.5f;
+        const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
+        if (g) totalPhys += g->advance;
+        else totalPhys += physPxH * 0.5f;
     }
-    return total;
+    return totalPhys / s;
 }
 
 void VectorCanvas::drawTextRole(
@@ -876,47 +1008,46 @@ void VectorCanvas::drawTextRole(
     Color color, FontRole role, TextAlign align) noexcept
 {
     if (text.empty()) return;
-    int pxH = std::max(8, static_cast<int>(std::round(fontSizePx)));
+    const float s = m_scale;
+    float physPxH = std::max(8.0f, fontSizePx * s);
     auto& fe = FontEngine::Instance();
 
-    float width = measureTextWidthRole(text, fontSizePx, role);
-    float cursorX = x;
-    if (align == TextAlign::Center) cursorX -= width * 0.5f;
-    else if (align == TextAlign::Right) cursorX -= width;
+    float widthPhys = measureTextWidthRole(text, fontSizePx, role) * s;
+    float cursorX = x * s;
+    if (align == TextAlign::Center) cursorX -= widthPhys * 0.5f;
+    else if (align == TextAlign::Right) cursorX -= widthPhys;
 
-    float baselineY = y + fe.getBaselineOffset(pxH, role);
+    float baselineY = y * s + fe.getBaselineOffset(physPxH, role);
     uint32_t baseA = (color >> 24) & 0xFFu;
-    const float slantShear = (role == FontRole::FLSectionSlant) ? 0.17f : 0.0f;
+    // Gentle max 0.08 slant only if explicitly requested via FLSectionSlant (zero aggressive italic!)
+    const float slantShear = (role == FontRole::FLSectionSlant) ? 0.08f : 0.0f;
 
     size_t i = 0;
     while (i < text.size()) {
         uint32_t cp = nextUtf8(text, i);
-        const CachedGlyph* g = fe.getGlyph(cp, pxH, role);
+        const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
         if (!g) continue;
 
         float gxBase = cursorX + static_cast<float>(g->xoff);
-        int gy0 = static_cast<int>(std::round(baselineY)) + g->yoff;
+        int gy0 = static_cast<int>(std::lround(baselineY)) + g->yoff;
 
         for (int row = 0; row < g->height; ++row) {
-            // Slant top rows rightward relative to baseline (exact Ogun / VFX italic condensed slant!)
             float distAboveBase = static_cast<float>(-g->yoff - row);
-            float rowXShift = distAboveBase * slantShear;
-            float exactX = gxBase + rowXShift;
+            float exactX = gxBase + distAboveBase * slantShear;
             int ixBase = static_cast<int>(std::floor(exactX));
             float subFrac = exactX - static_cast<float>(ixBase);
 
             for (int col = 0; col < g->width; ++col) {
                 uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
                 if (ga == 0) continue;
-                if (slantShear > 0.01f) {
-                    // Sub-pixel bilinear horizontal shift so slanted strokes stay razor sharp!
+                if (slantShear > 0.01f || subFrac > 0.02f) {
                     uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
                     uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
                     if (a0 > 0) blendPixel(ixBase + col, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a0 + 127u) / 255u)));
                     if (a1 > 0) blendPixel(ixBase + col + 1, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a1 + 127u) / 255u)));
                 } else {
                     uint8_t finalA = static_cast<uint8_t>((baseA * ga + 127u) / 255u);
-                    blendPixel(static_cast<int>(std::round(gxBase)) + col, gy0 + row, WithAlpha(color, finalA));
+                    blendPixel(ixBase + col, gy0 + row, WithAlpha(color, finalA));
                 }
             }
         }
@@ -939,21 +1070,22 @@ bool VectorCanvas::hasQuickFontFace(QuickFontFace face) noexcept {
 
 float VectorCanvas::measureQuickText(const std::string& utf8Text, const QuickFontStyle& style) noexcept {
     if (utf8Text.empty()) return 0.0f;
+    const float s = m_scale;
     auto& fe = FontEngine::Instance();
-    float total = 0.0f;
+    float totalPhys = 0.0f;
     int count = 0;
     size_t i = 0;
     while (i < utf8Text.size()) {
         uint32_t cp = nextUtf8(utf8Text, i);
-        const CachedGlyph* g = fe.getQuickGlyph(cp, style);
-        if (g) total += g->advance;
-        else total += style.heightPx * 0.5f * style.aspect;
+        const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
+        if (g) totalPhys += g->advance;
+        else totalPhys += style.heightPx * s * 0.5f * style.aspect;
         ++count;
     }
     if (count > 1) {
-        total += static_cast<float>(count - 1) * style.xSpacing;
+        totalPhys += static_cast<float>(count - 1) * (style.xSpacing * s);
     }
-    return total;
+    return totalPhys / s;
 }
 
 void VectorCanvas::drawQuickText(
@@ -961,23 +1093,25 @@ void VectorCanvas::drawQuickText(
     Color color, const QuickFontStyle& style, TextAlign align) noexcept
 {
     if (utf8Text.empty()) return;
+    const float s = m_scale;
     auto& fe = FontEngine::Instance();
 
-    float width = measureQuickText(utf8Text, style);
-    float cursorX = x;
-    if (align == TextAlign::Center) cursorX -= width * 0.5f;
-    else if (align == TextAlign::Right) cursorX -= width;
+    float widthPhys = measureQuickText(utf8Text, style) * s;
+    float cursorX = x * s;
+    if (align == TextAlign::Center) cursorX -= widthPhys * 0.5f;
+    else if (align == TextAlign::Right) cursorX -= widthPhys;
 
-    float baselineY = y + fe.getQuickBaselineOffset(style);
+    float baselineY = y * s + fe.getQuickBaselineOffset(style, s);
     uint32_t baseA = (color >> 24) & 0xFFu;
     const float shear = style.italic;
+    const float spacingPhys = style.xSpacing * s;
 
     size_t i = 0;
     while (i < utf8Text.size()) {
         uint32_t cp = nextUtf8(utf8Text, i);
-        const CachedGlyph* g = fe.getQuickGlyph(cp, style);
+        const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
         if (!g) {
-            cursorX += style.heightPx * 0.5f + style.xSpacing;
+            cursorX += style.heightPx * s * 0.5f + spacingPhys;
             continue;
         }
 
@@ -1004,7 +1138,7 @@ void VectorCanvas::drawQuickText(
                 }
             }
         }
-        cursorX += g->advance + style.xSpacing;
+        cursorX += g->advance + spacingPhys;
     }
 }
 
@@ -1013,17 +1147,19 @@ void VectorCanvas::drawQuickTextVerticalUp(
     Color color, const QuickFontStyle& style) noexcept
 {
     if (utf8Text.empty()) return;
+    const float s = m_scale;
     auto& fe = FontEngine::Instance();
-    float baselineX = x + fe.getQuickBaselineOffset(style);
-    float cursorY = y;
+    float baselineX = x * s + fe.getQuickBaselineOffset(style, s);
+    float cursorY = y * s;
+    const float spacingPhys = style.xSpacing * s;
     uint32_t baseA = (color >> 24) & 0xFFu;
 
     size_t i = 0;
     while (i < utf8Text.size()) {
         uint32_t cp = nextUtf8(utf8Text, i);
-        const CachedGlyph* g = fe.getQuickGlyph(cp, style);
+        const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
         if (!g) {
-            cursorY -= style.heightPx * 0.5f + style.xSpacing;
+            cursorY -= style.heightPx * s * 0.5f + spacingPhys;
             continue;
         }
         int bx = static_cast<int>(std::lround(baselineX));
@@ -1037,7 +1173,7 @@ void VectorCanvas::drawQuickTextVerticalUp(
                 blendPixel(px, py, WithAlpha(color, static_cast<uint8_t>((baseA * ga + 127u) / 255u)));
             }
         }
-        cursorY -= (g->advance + style.xSpacing);
+        cursorY -= (g->advance + spacingPhys);
     }
 }
 
@@ -1045,19 +1181,24 @@ void VectorCanvas::applyFLVectorGradient(
     const RectI& rect, float xOffset, float yOffset,
     float lightness, float tension) noexcept
 {
-    // Reproduces Image-Line's TVectorGradient (Maximus: XOffset=-100, Radius=1, Lightness=0.7, Tension=0.4, Color=0xA0A0A0A0):
-    // Creates a subtle radial metallic spotlight centered near upper-left/center, gently lifting upper surfaces
-    // (e.g. #566065 -> #677278) and darkening lower/right corners (#566065 -> #4D565A).
-    int x0 = std::max(rect.x, m_clip.x);
-    int y0 = std::max(rect.y, m_clip.y);
-    int x1 = std::min(rect.right(), m_clip.right());
-    int y1 = std::min(rect.bottom(), m_clip.bottom());
+    const float s = m_scale;
+    int px0 = static_cast<int>(std::lround(static_cast<float>(rect.x) * s));
+    int py0 = static_cast<int>(std::lround(static_cast<float>(rect.y) * s));
+    int px1 = static_cast<int>(std::lround(static_cast<float>(rect.right()) * s));
+    int py1 = static_cast<int>(std::lround(static_cast<float>(rect.bottom()) * s));
+
+    int x0 = std::max(px0, m_clip.x);
+    int y0 = std::max(py0, m_clip.y);
+    int x1 = std::min(px1, m_clip.right());
+    int y1 = std::min(py1, m_clip.bottom());
     if (x0 >= x1 || y0 >= y1) return;
 
-    const float focusX = static_cast<float>(rect.x) + static_cast<float>(rect.w) * 0.5f + xOffset;
-    const float focusY = static_cast<float>(rect.y) + yOffset;
-    const float invRx  = 1.0f / std::max(1.0f, static_cast<float>(rect.w) * 0.78f);
-    const float invRy  = 1.0f / std::max(1.0f, static_cast<float>(rect.h) * 1.05f);
+    const float pw = static_cast<float>(std::max(1, px1 - px0));
+    const float ph = static_cast<float>(std::max(1, py1 - py0));
+    const float focusX = static_cast<float>(px0) + pw * 0.5f + xOffset * s;
+    const float focusY = static_cast<float>(py0) + yOffset * s;
+    const float invRx  = 1.0f / std::max(1.0f, pw * 0.78f);
+    const float invRy  = 1.0f / std::max(1.0f, ph * 1.05f);
     const float expP   = std::clamp(1.0f + tension, 0.5f, 2.5f);
 
     for (int py = y0; py < y1; ++py) {
@@ -1067,7 +1208,6 @@ void VectorCanvas::applyFLVectorGradient(
             float dx = (static_cast<float>(px) - focusX) * invRx;
             float dist = std::sqrt(dx * dx * 0.35f + dy * dy);
             float shaped = std::pow(std::clamp(dist, 0.0f, 1.35f), expP);
-            // At dist=0 (top spotlight): +16% lift; at dist=1 (bottom edge): -12% vignette
             float factor = 1.0f + (0.23f * lightness) * (0.68f - shaped);
             uint32_t c = row[px];
             int r = std::clamp(static_cast<int>(std::lround(static_cast<float>((c >> 16) & 0xFFu) * factor)), 0, 255);
@@ -1076,6 +1216,15 @@ void VectorCanvas::applyFLVectorGradient(
             row[px] = 0xFF000000u | (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
         }
     }
+}
+
+void VectorCanvas::drawResizeCornerGrip(bool hovered, Color accentColor) noexcept {
+    const float rx = static_cast<float>(m_logicalWidth) - 2.5f;
+    const float ry = static_cast<float>(m_logicalHeight) - 2.5f;
+    Color col = hovered ? accentColor : 0x887C8790;
+    drawLineAA(rx - 9.0f, ry, rx, ry - 9.0f, 1.15f, col);
+    drawLineAA(rx - 5.5f, ry, rx, ry - 5.5f, 1.15f, col);
+    drawLineAA(rx - 2.0f, ry, rx, ry - 2.0f, 1.15f, col);
 }
 
 bool VectorCanvas::saveToBmp(const std::string& filePath) const {

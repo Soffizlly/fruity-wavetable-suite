@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Fruity Wavetable & Dynamics Suite (v0.1.9 beta) - One-Command macOS Apple Silicon / Universal Installer
+# Usage:
+#   curl -fsSL https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install_mac.sh | bash
+
+set -euo pipefail
+
+TARGET_APP="${FL_STUDIO_APP:-}"
+if [[ -z "$TARGET_APP" ]]; then
+    for candidate in "/Applications/FL Studio 2026.app" "/Applications/FL Studio 2025.app" "/Applications/FL Studio 2024.app" "/Applications/FL Studio 21.app" "/Applications/FL Studio.app"; do
+        if [[ -d "$candidate/Contents/Resources/FL/Plugins/Fruity" ]]; then
+            TARGET_APP="$candidate"
+            break
+        fi
+    done
+fi
+
+if [[ -z "$TARGET_APP" || ! -d "$TARGET_APP/Contents/Resources/FL/Plugins/Fruity" ]]; then
+    echo "[ERROR] Could not locate FL Studio in /Applications. Set FL_STUDIO_APP='/Applications/FL Studio 2026.app' first." >&2
+    exit 1
+fi
+
+FL_FRUITY="$TARGET_APP/Contents/Resources/FL/Plugins/Fruity"
+echo ""
+echo "=== Fruity Wavetable & Dynamics Suite v0.1.9 beta - macOS Installer ==="
+echo "Detected FL Studio: $TARGET_APP"
+
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+
+ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableSuite-MacUniversal.zip"
+echo "Downloading v0.1.9 beta native macOS Universal2 (_x64.dylib) binaries..."
+curl -fsSL "$ZIP_URL" -o "$STAGING/mac.zip"
+unzip -q "$STAGING/mac.zip" -d "$STAGING/bin"
+
+# Clean legacy plugin folders
+rm -rf "$FL_FRUITY/Effects/Fruity Wrap" "$FL_FRUITY/Effects/Fruity Phat" "$FL_FRUITY/Effects/Phat" "$FL_FRUITY/Effects/VIMH" 2>/dev/null || true
+
+install_plug() {
+    local dylib_name="$1"
+    local sub_dir="$2"
+    local dst_dir="$FL_FRUITY/$sub_dir"
+    mkdir -p "$dst_dir"
+    cp -f "$STAGING/bin/$dylib_name" "$dst_dir/$dylib_name"
+    printf 'ps_Vendorname=Image-Line' > "$dst_dir/Plugin.nfo"
+    xattr -cr "$dst_dir" 2>/dev/null || true
+    codesign --force --sign - "$dst_dir/$dylib_name" >/dev/null 2>&1 || true
+}
+
+install_plug "Fruity Wavetable_x64.dylib"       "Generators/Fruity Wavetable"
+install_plug "Fruity Warp Distortion_x64.dylib" "Effects/Fruity Warp Distortion"
+install_plug "Fruity Unison_x64.dylib"          "Effects/Fruity Unison"
+install_plug "Multiband Dynamics_x64.dylib"     "Effects/Multiband Dynamics"
+
+echo ""
+echo "[OK] Installed v0.1.9 beta native macOS plugins into:"
+echo "     $FL_FRUITY"
+echo "Open FL Studio -> Options -> Manage plugins -> 'Find installed plugins' once to register all 4 plugins!"

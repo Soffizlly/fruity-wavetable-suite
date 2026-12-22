@@ -1,0 +1,689 @@
+#include "PlatformWindow.hpp"
+
+#ifdef __APPLE__
+
+#import <Cocoa/Cocoa.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace fwt::ui {
+
+namespace {
+
+struct MacRectI {
+    int32_t left, top, right, bottom;
+};
+struct MacPointI {
+    int32_t x, y;
+};
+
+KeyModifiers macModsFromEvent(NSEvent* ev) noexcept {
+    KeyModifiers m;
+    NSEventModifierFlags flags = ev ? [ev modifierFlags] : [NSEvent modifierFlags];
+    m.shift = (flags & NSEventModifierFlagShift) != 0;
+    m.ctrl  = (flags & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) != 0;
+    m.alt   = (flags & NSEventModifierFlagOption) != 0;
+    return m;
+}
+
+void applyMacCursor(CursorKind kind) {
+    switch (kind) {
+        case CursorKind::SizeNS:
+            [[NSCursor resizeUpDownCursor] set];
+            break;
+        case CursorKind::SizeWE:
+            [[NSCursor resizeLeftRightCursor] set];
+            break;
+        case CursorKind::SizeNWSE:
+            if (@available(macOS 15.0, *)) {
+                [[NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionBottomRight
+                                            inDirections:NSCursorFrameResizeDirectionsAll] set];
+            } else {
+                [[NSCursor crosshairCursor] set];
+            }
+            break;
+        case CursorKind::Hand:
+            [[NSCursor pointingHandCursor] set];
+            break;
+        case CursorKind::Arrow:
+        default:
+            [[NSCursor arrowCursor] set];
+            break;
+    }
+}
+
+} // namespace
+
+struct MacBridge {
+    static constexpr const char* kAssocKey = "fwt_platform_window_ptr";
+
+    static PlatformWindow* getOwner(id self) noexcept {
+        NSValue* val = objc_getAssociatedObject(self, kAssocKey);
+        return val ? static_cast<PlatformWindow*>([val pointerValue]) : nullptr;
+    }
+
+    static BOOL viewIsFlipped(id, SEL) {
+        return YES; // Top-down Y coordinates matching Win32 & FL Studio!
+    }
+
+    static BOOL viewAcceptsFirstResponder(id, SEL) {
+        return YES;
+    }
+
+    static BOOL viewAcceptsFirstMouse(id, SEL, NSEvent*) {
+        return YES;
+    }
+
+    static void viewUpdateTrackingAreas(id self, SEL _cmd) {
+        NSView* v = (NSView*)self;
+        struct objc_super sup{self, [NSView class]};
+        ((void (*)(struct objc_super*, SEL))objc_msgSendSuper)(&sup, _cmd);
+
+        for (NSTrackingArea* ta in [[v trackingAreas] copy]) {
+            [v removeTrackingArea:ta];
+        }
+        NSTrackingAreaOptions opts = NSTrackingMouseMoved |
+                                     NSTrackingMouseEnteredAndExited |
+                                     NSTrackingCursorUpdate |
+                                     NSTrackingActiveAlways |
+                                     NSTrackingInVisibleRect;
+        NSTrackingArea* area = [[NSTrackingArea alloc] initWithRect:[v bounds] options:opts owner:v userInfo:nil];
+        [v addTrackingArea:area];
+    }
+
+    static void viewDrawRect(id self, SEL, NSRect) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+
+        CGFloat backing = 1.0;
+        if ([v window]) {
+            backing = std::max<CGFloat>(1.0, [[v window] backingScaleFactor]);
+        } else if ([NSScreen mainScreen]) {
+            backing = std::max<CGFloat>(1.0, [[NSScreen mainScreen] backingScaleFactor]);
+        }
+        pw->m_dpiScale = static_cast<float>(backing);
+
+        const int baseW = std::max(1, pw->m_view->preferredWidth());
+        const int baseH = std::max(1, pw->m_view->preferredHeight());
+        NSRect b = [v bounds];
+        const float ptScaleX = static_cast<float>(b.size.width) / static_cast<float>(baseW);
+        const float ptScaleY = static_cast<float>(b.size.height) / static_cast<float>(baseH);
+        const float effUser  = std::clamp(std::min(ptScaleX, ptScaleY), 0.5f, 3.0f);
+        const float totalSc  = std::clamp(effUser * pw->m_dpiScale, 0.5f, 4.0f);
+
+        if (pw->m_canvas.width() != baseW ||
+            pw->m_canvas.height() != baseH ||
+            std::fabs(pw->m_canvas.scale() - totalSc) > 0.002f) {
+            pw->m_canvas.resizeLogical(baseW, baseH, totalSc);
+        }
+
+        pw->m_view->onRender(pw->m_canvas);
+        pw->m_canvas.drawResizeCornerGrip(pw->m_hoveringGrip || pw->m_resizingGrip);
+
+        const int physW = pw->m_canvas.physWidth();
+        const int physH = pw->m_canvas.physHeight();
+
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGContextRef bmpCtx = CGBitmapContextCreate(
+            pw->m_canvas.pixels(),
+            static_cast<size_t>(physW),
+            static_cast<size_t>(physH),
+            8,
+            static_cast<size_t>(physW) * 4,
+            cs,
+            static_cast<uint32_t>(kCGImageAlphaNoneSkipFirst) | static_cast<uint32_t>(kCGBitmapByteOrder32Little));
+
+        if (bmpCtx) {
+            CGImageRef img = CGBitmapContextCreateImage(bmpCtx);
+            if (img) {
+                CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
+                CGContextSaveGState(ctx);
+                // Flip CoreGraphics image draw Inside flipped NSView so top-down image renders upright!
+                CGContextTranslateCTM(ctx, 0.0, b.size.height);
+                CGContextScaleCTM(ctx, 1.0, -1.0);
+                CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+                CGContextDrawImage(ctx, CGRectMake(0, 0, b.size.width, b.size.height), img);
+                CGContextRestoreGState(ctx);
+                CGImageRelease(img);
+            }
+            CGContextRelease(bmpCtx);
+        }
+        CGColorSpaceRelease(cs);
+    }
+
+    static NSPoint localPoint(NSView* v, NSEvent* ev) {
+        return [v convertPoint:[ev locationInWindow] fromView:nil];
+    }
+
+    static void viewMouseDown(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        const int lx = pw->toLogicalX(static_cast<float>(pt.x));
+        const int ly = pw->toLogicalY(static_cast<float>(pt.y));
+        const bool dbl = ([ev clickCount] >= 2);
+
+        if (pw->isInResizeGrip(lx, ly)) {
+            if (dbl) {
+                pw->setUserScale(1.0f, true);
+                return;
+            }
+            NSPoint screenPt = [NSEvent mouseLocation];
+            pw->m_resizingGrip = true;
+            pw->m_resizeStartScreenX = static_cast<int>(std::lround(screenPt.x));
+            pw->m_resizeStartScreenY = static_cast<int>(std::lround(screenPt.y));
+            pw->m_resizeStartScale   = pw->m_userScale;
+            pw->m_activeCursor       = CursorKind::SizeNWSE;
+            applyMacCursor(CursorKind::SizeNWSE);
+            [v setNeedsDisplay:YES];
+            return;
+        }
+
+        pw->m_mouseDragging = true;
+        pw->m_activeCursor  = pw->m_view->onQueryCursor(lx, ly);
+        applyMacCursor(pw->m_activeCursor);
+        pw->m_view->onMouseDown(lx, ly, MouseButton::Left, macModsFromEvent(ev), dbl);
+    }
+
+    static void viewRightMouseDown(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        const int lx = pw->toLogicalX(static_cast<float>(pt.x));
+        const int ly = pw->toLogicalY(static_cast<float>(pt.y));
+        if (pw->isInResizeGrip(lx, ly)) {
+            pw->showZoomPopup(lx - 60, ly - 120);
+            return;
+        }
+        pw->m_view->onMouseDown(lx, ly, MouseButton::Right, macModsFromEvent(ev), false);
+    }
+
+    static void viewOtherMouseDown(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        pw->m_view->onMouseDown(pw->toLogicalX(static_cast<float>(pt.x)),
+                                pw->toLogicalY(static_cast<float>(pt.y)),
+                                MouseButton::Middle, macModsFromEvent(ev), false);
+    }
+
+    static void viewMouseDragged(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+
+        if (pw->m_resizingGrip) {
+            NSPoint screenPt = [NSEvent mouseLocation];
+            float dx = static_cast<float>(screenPt.x - pw->m_resizeStartScreenX);
+            // macOS screen Y grows upward, so dragging corner down gives negative dy
+            float dy = static_cast<float>(pw->m_resizeStartScreenY - screenPt.y);
+            float baseW = static_cast<float>(std::max(1, pw->m_view->preferredWidth()));
+            float baseH = static_cast<float>(std::max(1, pw->m_view->preferredHeight()));
+            float deltaScale = 0.5f * ((dx / baseW) + (dy / baseH));
+            pw->setUserScale(pw->m_resizeStartScale + deltaScale, true);
+            applyMacCursor(CursorKind::SizeNWSE);
+            return;
+        }
+
+        NSPoint pt = localPoint(v, ev);
+        pw->m_view->onMouseMove(pw->toLogicalX(static_cast<float>(pt.x)),
+                                pw->toLogicalY(static_cast<float>(pt.y)),
+                                macModsFromEvent(ev));
+        applyMacCursor(pw->m_activeCursor);
+    }
+
+    static void viewMouseMoved(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        const int lx = pw->toLogicalX(static_cast<float>(pt.x));
+        const int ly = pw->toLogicalY(static_cast<float>(pt.y));
+
+        const bool hovGrip = pw->isInResizeGrip(lx, ly);
+        if (hovGrip != pw->m_hoveringGrip) {
+            pw->m_hoveringGrip = hovGrip;
+            [v setNeedsDisplay:YES];
+        }
+        pw->m_view->onMouseMove(lx, ly, macModsFromEvent(ev));
+        pw->m_activeCursor = hovGrip ? CursorKind::SizeNWSE : pw->m_view->onQueryCursor(lx, ly);
+        applyMacCursor(pw->m_activeCursor);
+    }
+
+    static void viewCursorUpdate(id self, SEL, NSEvent*) {
+        PlatformWindow* pw = getOwner(self);
+        if (pw) applyMacCursor(pw->m_activeCursor);
+    }
+
+    static void viewMouseUp(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        const int lx = pw->toLogicalX(static_cast<float>(pt.x));
+        const int ly = pw->toLogicalY(static_cast<float>(pt.y));
+
+        if (pw->m_resizingGrip) {
+            pw->m_resizingGrip = false;
+            pw->m_hoveringGrip = pw->isInResizeGrip(lx, ly);
+            pw->m_activeCursor = pw->m_hoveringGrip ? CursorKind::SizeNWSE : pw->m_view->onQueryCursor(lx, ly);
+            applyMacCursor(pw->m_activeCursor);
+            [v setNeedsDisplay:YES];
+            return;
+        }
+        pw->m_mouseDragging = false;
+        pw->m_view->onMouseUp(lx, ly, MouseButton::Left, macModsFromEvent(ev));
+        pw->m_activeCursor = pw->isInResizeGrip(lx, ly) ? CursorKind::SizeNWSE : pw->m_view->onQueryCursor(lx, ly);
+        applyMacCursor(pw->m_activeCursor);
+    }
+
+    static void viewRightMouseUp(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        pw->m_view->onMouseUp(pw->toLogicalX(static_cast<float>(pt.x)),
+                              pw->toLogicalY(static_cast<float>(pt.y)),
+                              MouseButton::Right, macModsFromEvent(ev));
+    }
+
+    static void viewOtherMouseUp(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        pw->m_view->onMouseUp(pw->toLogicalX(static_cast<float>(pt.x)),
+                              pw->toLogicalY(static_cast<float>(pt.y)),
+                              MouseButton::Middle, macModsFromEvent(ev));
+    }
+
+    static void viewMouseExited(id self, SEL, NSEvent*) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        pw->m_hoveringGrip = false;
+        if (!pw->m_mouseDragging && !pw->m_resizingGrip) {
+            pw->m_activeCursor = CursorKind::Arrow;
+            applyMacCursor(CursorKind::Arrow);
+        }
+        pw->m_view->onMouseLeave();
+        [(NSView*)self setNeedsDisplay:YES];
+    }
+
+    static void viewScrollWheel(id self, SEL, NSEvent* ev) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return;
+        NSView* v = (NSView*)self;
+        NSPoint pt = localPoint(v, ev);
+        float dy = static_cast<float>([ev scrollingDeltaY]);
+        if ([ev hasPreciseScrollingDeltas]) dy *= 0.12f;
+        if (std::fabs(dy) > 0.001f) {
+            pw->m_view->onMouseWheel(pw->toLogicalX(static_cast<float>(pt.x)),
+                                     pw->toLogicalY(static_cast<float>(pt.y)),
+                                     dy, macModsFromEvent(ev));
+        }
+    }
+
+    static NSDragOperation viewDraggingEntered(id self, SEL, id<NSDraggingInfo> sender) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view || !pw->m_view->canAcceptDrop()) return NSDragOperationNone;
+        NSPasteboard* pb = [sender draggingPasteboard];
+        NSArray<NSURL*>* urls = [pb readObjectsForClasses:@[[NSURL class]]
+                                                  options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+        if (urls && [urls count] > 0) {
+            pw->m_view->onDragHover(true);
+            pw->requestRepaint();
+            return NSDragOperationCopy;
+        }
+        return NSDragOperationNone;
+    }
+
+    static void viewDraggingExited(id self, SEL, id<NSDraggingInfo>) {
+        PlatformWindow* pw = getOwner(self);
+        if (pw && pw->m_view) {
+            pw->m_view->onDragHover(false);
+            pw->requestRepaint();
+        }
+    }
+
+    static BOOL viewPerformDragOperation(id self, SEL, id<NSDraggingInfo> sender) {
+        PlatformWindow* pw = getOwner(self);
+        if (!pw || !pw->m_view) return NO;
+        pw->m_view->onDragHover(false);
+        NSPasteboard* pb = [sender draggingPasteboard];
+        NSArray<NSURL*>* urls = [pb readObjectsForClasses:@[[NSURL class]]
+                                                  options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+        if (urls && [urls count] > 0) {
+            NSString* path = [[urls firstObject] path];
+            if (path) {
+                pw->m_view->onFileDropped([path UTF8String]);
+                pw->requestRepaint();
+                return YES;
+            }
+        }
+        pw->requestRepaint();
+        return NO;
+    }
+
+    static void viewOnTimer(id self, SEL, NSTimer*) {
+        PlatformWindow* pw = getOwner(self);
+        if (pw && pw->m_view) {
+            pw->m_view->onTimerTick();
+        }
+    }
+
+    static void viewMenuPick(id self, SEL, NSMenuItem* sender) {
+        objc_setAssociatedObject(self, "fwt_picked_menu_tag", @([sender tag]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    static Class ensureUniqueViewClass() {
+        static Class s_cls = nullptr;
+        if (s_cls) return s_cls;
+
+        char clsName[96]{};
+        std::snprintf(clsName, sizeof(clsName), "FWTVectorNSView_%p", reinterpret_cast<void*>(&ensureUniqueViewClass));
+        Class existing = objc_getClass(clsName);
+        if (existing) {
+            s_cls = existing;
+            return s_cls;
+        }
+
+        Class cls = objc_allocateClassPair([NSView class], clsName, 0);
+        class_addMethod(cls, @selector(isFlipped), (IMP)&viewIsFlipped, "c@:");
+        class_addMethod(cls, @selector(acceptsFirstResponder), (IMP)&viewAcceptsFirstResponder, "c@:");
+        class_addMethod(cls, @selector(acceptsFirstMouse:), (IMP)&viewAcceptsFirstMouse, "c@:@");
+        class_addMethod(cls, @selector(updateTrackingAreas), (IMP)&viewUpdateTrackingAreas, "v@:");
+        class_addMethod(cls, @selector(drawRect:), (IMP)&viewDrawRect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
+        class_addMethod(cls, @selector(mouseDown:), (IMP)&viewMouseDown, "v@:@");
+        class_addMethod(cls, @selector(rightMouseDown:), (IMP)&viewRightMouseDown, "v@:@");
+        class_addMethod(cls, @selector(otherMouseDown:), (IMP)&viewOtherMouseDown, "v@:@");
+        class_addMethod(cls, @selector(mouseDragged:), (IMP)&viewMouseDragged, "v@:@");
+        class_addMethod(cls, @selector(mouseMoved:), (IMP)&viewMouseMoved, "v@:@");
+        class_addMethod(cls, @selector(cursorUpdate:), (IMP)&viewCursorUpdate, "v@:@");
+        class_addMethod(cls, @selector(mouseUp:), (IMP)&viewMouseUp, "v@:@");
+        class_addMethod(cls, @selector(rightMouseUp:), (IMP)&viewRightMouseUp, "v@:@");
+        class_addMethod(cls, @selector(otherMouseUp:), (IMP)&viewOtherMouseUp, "v@:@");
+        class_addMethod(cls, @selector(mouseExited:), (IMP)&viewMouseExited, "v@:@");
+        class_addMethod(cls, @selector(scrollWheel:), (IMP)&viewScrollWheel, "v@:@");
+        class_addMethod(cls, @selector(draggingEntered:), (IMP)&viewDraggingEntered, "Q@:@");
+        class_addMethod(cls, @selector(draggingExited:), (IMP)&viewDraggingExited, "v@:@");
+        class_addMethod(cls, @selector(performDragOperation:), (IMP)&viewPerformDragOperation, "c@:@");
+        class_addMethod(cls, sel_registerName("fwtOnTimer:"), (IMP)&viewOnTimer, "v@:@");
+        class_addMethod(cls, sel_registerName("fwtMenuPick:"), (IMP)&viewMenuPick, "v@:@");
+        objc_registerClassPair(cls);
+        s_cls = cls;
+        return s_cls;
+    }
+};
+
+PlatformWindow::PlatformWindow() = default;
+
+PlatformWindow::~PlatformWindow() {
+    detach();
+}
+
+int PlatformWindow::windowClientWidth() const noexcept {
+    if (!m_view) return 1;
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredWidth()) * uiLayoutScale())));
+}
+
+int PlatformWindow::windowClientHeight() const noexcept {
+    if (!m_view) return 1;
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredHeight()) * uiLayoutScale())));
+}
+
+int PlatformWindow::toLogicalX(float clientX) const noexcept {
+    const float sc = std::max(0.25f, uiLayoutScale());
+    return static_cast<int>(std::lround(clientX / sc));
+}
+
+int PlatformWindow::toLogicalY(float clientY) const noexcept {
+    const float sc = std::max(0.25f, uiLayoutScale());
+    return static_cast<int>(std::lround(clientY / sc));
+}
+
+bool PlatformWindow::isInResizeGrip(int logicalX, int logicalY) const noexcept {
+    if (!m_view) return false;
+    const int bw = m_view->preferredWidth();
+    const int bh = m_view->preferredHeight();
+    return (logicalX >= bw - kResizeGripLogicalPx && logicalX <= bw + 4 &&
+            logicalY >= bh - kResizeGripLogicalPx && logicalY <= bh + 4);
+}
+
+void PlatformWindow::fillWindowMinMax(
+    intptr_t buildBaseW,
+    intptr_t buildBaseH,
+    intptr_t minMaxRectPtr,
+    intptr_t snapPointPtr) const noexcept
+{
+    if (minMaxRectPtr != 0) {
+        auto* rc = reinterpret_cast<MacRectI*>(minMaxRectPtr);
+        rc->left   = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseW) * kMinUserScale));
+        rc->top    = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseH) * kMinUserScale));
+        rc->right  = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseW) * kMaxUserScale));
+        rc->bottom = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseH) * kMaxUserScale));
+    }
+    if (snapPointPtr != 0) {
+        auto* pt = reinterpret_cast<MacPointI*>(snapPointPtr);
+        pt->x = 1;
+        pt->y = 1;
+    }
+}
+
+void PlatformWindow::applyNativeWindowSize() noexcept {
+    if (!m_nativeHandle || !m_view) return;
+    NSView* v = (__bridge NSView*)reinterpret_cast<void*>(m_nativeHandle);
+    [v setFrameSize:NSMakeSize(windowClientWidth(), windowClientHeight())];
+    [v setNeedsDisplay:YES];
+}
+
+void PlatformWindow::setUserScale(float userScale, bool notifyView) noexcept {
+    float clamped = std::clamp(userScale, kMinUserScale, kMaxUserScale);
+    if (std::fabs(clamped - m_userScale) < 0.002f && !notifyView) return;
+    m_userScale = clamped;
+    applyNativeWindowSize();
+    if (notifyView && m_view) {
+        m_view->onUserScaleChanged(m_userScale);
+    }
+}
+
+bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
+    detach();
+    if (!parentHandle || !view) return false;
+
+    @autoreleasepool {
+        NSView* parentView = (__bridge NSView*)reinterpret_cast<void*>(parentHandle);
+        m_parentHandle = parentHandle;
+        m_view = view;
+
+        CGFloat backing = 2.0;
+        if ([parentView window]) {
+            backing = std::max<CGFloat>(1.0, [[parentView window] backingScaleFactor]);
+        } else if ([NSScreen mainScreen]) {
+            backing = std::max<CGFloat>(1.0, [[NSScreen mainScreen] backingScaleFactor]);
+        }
+        m_dpiScale = static_cast<float>(backing);
+
+        Class cls = MacBridge::ensureUniqueViewClass();
+        NSRect frame = NSMakeRect(0, 0, windowClientWidth(), windowClientHeight());
+        NSView* child = [[cls alloc] initWithFrame:frame];
+        if (!child) {
+            m_view = nullptr;
+            return false;
+        }
+
+        objc_setAssociatedObject(child, MacBridge::kAssocKey, [NSValue valueWithPointer:this], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [child setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+        if (view->canAcceptDrop()) {
+            [child registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+        }
+
+        [parentView addSubview:child];
+        m_nativeHandle = reinterpret_cast<intptr_t>((__bridge_retained void*)child);
+
+        NSTimer* timer = [NSTimer timerWithTimeInterval:(1.0 / 60.0)
+                                                 target:child
+                                               selector:sel_registerName("fwtOnTimer:")
+                                               userInfo:nil
+                                                repeats:YES];
+        [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+        m_dropTarget = (__bridge_retained void*)timer;
+
+        [child updateTrackingAreas];
+        [child setNeedsDisplay:YES];
+    }
+    return true;
+}
+
+void PlatformWindow::detach() {
+    @autoreleasepool {
+        if (m_dropTarget) {
+            NSTimer* timer = (__bridge_transfer NSTimer*)m_dropTarget;
+            [timer invalidate];
+            m_dropTarget = nullptr;
+        }
+        if (m_nativeHandle) {
+            NSView* child = (__bridge_transfer NSView*)reinterpret_cast<void*>(m_nativeHandle);
+            objc_setAssociatedObject(child, MacBridge::kAssocKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [child removeFromSuperview];
+            m_nativeHandle = 0;
+        }
+    }
+    m_parentHandle = 0;
+    m_resizingGrip = false;
+    m_mouseDragging = false;
+    m_hoveringGrip = false;
+    m_view = nullptr;
+}
+
+void PlatformWindow::requestRepaint() noexcept {
+    if (m_nativeHandle) {
+        @autoreleasepool {
+            NSView* child = (__bridge NSView*)reinterpret_cast<void*>(m_nativeHandle);
+            [child setNeedsDisplay:YES];
+        }
+    }
+}
+
+int PlatformWindow::showPopupMenu(int x, int y, const std::vector<PopupMenuNode>& nodes) {
+    if (!m_nativeHandle || nodes.empty()) return -1;
+    int resultCmd = -1;
+    @autoreleasepool {
+        NSView* child = (__bridge NSView*)reinterpret_cast<void*>(m_nativeHandle);
+        objc_setAssociatedObject(child, "fwt_picked_menu_tag", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+        auto buildNsMenu = [&](auto& selfRef, const std::vector<PopupMenuNode>& list) -> NSMenu* {
+            NSMenu* menu = [[NSMenu alloc] initWithTitle:@""];
+            [menu setAutoenablesItems:NO];
+            for (const auto& n : list) {
+                if (n.isSeparator) {
+                    [menu addItem:[NSMenuItem separatorItem]];
+                    continue;
+                }
+                NSString* title = [NSString stringWithUTF8String:n.label.c_str()];
+                if (!title) title = @"";
+                NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title
+                                                              action:nil
+                                                       keyEquivalent:@""];
+                [item setEnabled:(n.enabled ? YES : NO)];
+                if (n.checked) [item setState:NSControlStateValueOn];
+                if (!n.children.empty()) {
+                    [item setSubmenu:selfRef(selfRef, n.children)];
+                } else if (n.commandId >= 0 && n.enabled) {
+                    [item setTarget:child];
+                    [item setAction:sel_registerName("fwtMenuPick:")];
+                    [item setTag:n.commandId];
+                }
+                [menu addItem:item];
+            }
+            return menu;
+        };
+
+        NSMenu* root = buildNsMenu(buildNsMenu, nodes);
+        const float sc = uiLayoutScale();
+        NSPoint loc = NSMakePoint(static_cast<CGFloat>(x * sc), static_cast<CGFloat>(y * sc));
+        [root popUpMenuPositioningItem:nil atLocation:loc inView:child];
+
+        NSNumber* picked = objc_getAssociatedObject(child, "fwt_picked_menu_tag");
+        if (picked) {
+            resultCmd = [picked intValue];
+        }
+        objc_setAssociatedObject(child, "fwt_picked_menu_tag", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return resultCmd;
+}
+
+int PlatformWindow::showPopupList(int x, int y, const std::vector<std::string>& items, int currentIndex) {
+    if (items.empty()) return -1;
+    std::vector<PopupMenuNode> nodes;
+    nodes.reserve(items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
+        PopupMenuNode n;
+        if (items[i] == "-") {
+            n.isSeparator = true;
+        } else {
+            n.label = items[i];
+            n.commandId = static_cast<int>(i);
+            n.checked = (static_cast<int>(i) == currentIndex);
+            n.bold = (static_cast<int>(i) == currentIndex);
+        }
+        nodes.push_back(std::move(n));
+    }
+    return showPopupMenu(x, y, nodes);
+}
+
+bool PlatformWindow::showZoomPopup(int x, int y) {
+    static constexpr float kScales[6] = {0.75f, 1.00f, 1.25f, 1.50f, 1.75f, 2.00f};
+    static const char* kLabels[6] = {
+        "UI Size: 75%", "UI Size: 100% (Default)", "UI Size: 125%",
+        "UI Size: 150%", "UI Size: 175%", "UI Size: 200%"
+    };
+    int curIdx = -1;
+    for (int i = 0; i < 6; ++i) {
+        if (std::fabs(m_userScale - kScales[i]) < 0.04f) curIdx = i;
+    }
+    std::vector<std::string> items(kLabels, kLabels + 6);
+    int sel = showPopupList(x, y, items, curIdx);
+    if (sel >= 0 && sel < 6) {
+        setUserScale(kScales[sel], true);
+        return true;
+    }
+    return false;
+}
+
+std::string PlatformWindow::openWavFileDialog(const std::string& initialDir) {
+    std::string chosen;
+    @autoreleasepool {
+        NSOpenPanel* panel = [NSOpenPanel openPanel];
+        [panel setCanChooseFiles:YES];
+        [panel setCanChooseDirectories:NO];
+        [panel setAllowsMultipleSelection:NO];
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [panel setAllowedFileTypes:@[@"wav", @"WAV"]];
+        #pragma clang diagnostic pop
+        if (!initialDir.empty()) {
+            NSString* dirStr = [NSString stringWithUTF8String:initialDir.c_str()];
+            if (dirStr) [panel setDirectoryURL:[NSURL fileURLWithPath:dirStr]];
+        }
+        if ([panel runModal] == NSModalResponseOK) {
+            NSURL* url = [[panel URLs] firstObject];
+            if (url && [url path]) {
+                chosen = [[url path] UTF8String];
+            }
+        }
+    }
+    return chosen;
+}
+
+} // namespace fwt::ui
+
+#endif // __APPLE__

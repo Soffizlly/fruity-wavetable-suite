@@ -74,6 +74,8 @@ public:
     void onMouseUp(int x, int y, ui::MouseButton button, ui::KeyModifiers mods) override;
     void onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) override;
     void onMouseLeave() override;
+    ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
+    void onUserScaleChanged(float newUserScale) override;
 
     bool canAcceptDrop() const noexcept override { return true; }
     void onDragHover(bool hovering) override { m_dragHovering = hovering; }
@@ -112,6 +114,7 @@ private:
 
     ui::PlatformWindow m_window;
     ui::RectI m_enableHitRect{};
+    ui::RectI m_zoomHitRect{};
     bool m_view3D = false;
     bool m_treeDisplay = true;
     int m_factoryPresetIdx = 0; // 0 = Basic Shapes, 1 = Default Saw, -1 = Library WAV

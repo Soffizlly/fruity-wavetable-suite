@@ -13,6 +13,8 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#else
+#include <dlfcn.h>
 #endif
 
 namespace fwt::core {
@@ -84,6 +86,17 @@ inline bool DetectIsHostedInPatcher(TFruityPlugHost* host, TPluginTag tag) noexc
         return true;
     }
 #else
+    const void* vtablePtr = *reinterpret_cast<void* const*>(host);
+    Dl_info dlInfo{};
+    if (vtablePtr && dladdr(vtablePtr, &dlInfo) != 0 && dlInfo.dli_fname) {
+        std::string lower(dlInfo.dli_fname);
+        for (char& ch : lower) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        if (lower.find("patcher") != std::string::npos) {
+            return true;
+        }
+    }
     (void)tag;
 #endif
     return false;

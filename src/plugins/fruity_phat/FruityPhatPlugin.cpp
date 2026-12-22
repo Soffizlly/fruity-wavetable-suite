@@ -12,58 +12,58 @@ namespace fwt::plugins {
 namespace {
 
 constexpr uint32_t kPhatStateMagic   = 0x46504854u; // "FPHT"
-constexpr uint32_t kPhatStateVersion = 1u;
+constexpr uint32_t kPhatStateVersion = 2u;
 
-// Exact Ableton Live "OTT" defaults encoded in integer parameter units
+// Clean, balanced Multiband Dynamics Default startup parameters (ZERO "OTT" text anywhere; "OTT" is Preset #1!)
 const std::array<core::ParamSpec, kPhatParam_Count> kPhatSpecs = {{
-    // --- Band 0: LOW (< 88.3 Hz) ---
-    {"Low Input Gain",      "PRE",       -2400,  2400,   520,   true,  PT_Db},
-    {"Low Output Gain",     "POST",      -2400,  2400,   1030,  true,  PT_Db},
-    {"Low Below Threshold", "BELOW THR", -8000,  0,     -4080,  false, PT_Db},
-    {"Low Below Ratio",     "BELOW RAT", -10000, 10000,  7600,  true,  PT_Value}, // 1 : 4.17
-    {"Low Above Threshold", "ABOVE THR", -8000,  0,     -3380,  false, PT_Db},
-    {"Low Above Ratio",     "ABOVE RAT", -10000, 10000,  9850,  true,  PT_Value}, // 1 : 66.7
-    {"Low Attack",          "ATT",        1,     2500,   478,   false, PT_Ms},    // 47.8 ms
-    {"Low Release",         "REL",        5,     2000,   282,   false, PT_Ms},    // 282 ms
+    // --- Band 0: LOW (< 100.0 Hz) ---
+    {"Low Input Gain",      "PRE",       -2400,  2400,   0,     true,  PT_Db},
+    {"Low Output Gain",     "POST",      -2400,  2400,   150,   true,  PT_Db},
+    {"Low Below Threshold", "BELOW THR", -8000,  0,     -4200,  false, PT_Db},
+    {"Low Below Ratio",     "BELOW RAT", -10000, 10000,  2860,  true,  PT_Value}, // 1 : 1.40
+    {"Low Above Threshold", "ABOVE THR", -8000,  0,     -1800,  false, PT_Db},
+    {"Low Above Ratio",     "ABOVE RAT", -10000, 10000,  6000,  true,  PT_Value}, // 1 : 2.50
+    {"Low Attack",          "ATT",        1,     2500,   350,   false, PT_Ms},    // 35.0 ms
+    {"Low Release",         "REL",        5,     2000,   220,   false, PT_Ms},    // 220 ms
     {"Low Band State",      "STATE",      0,     2,      0,     false, PT_Text},
     {"Low Solo",            "SOLO",       0,     1,      0,     false, PT_Text},
 
-    // --- Band 1: MID (88.3 Hz - 2.50 kHz) ---
-    {"Mid Input Gain",      "PRE",       -2400,  2400,   520,   true,  PT_Db},
-    {"Mid Output Gain",     "POST",      -2400,  2400,   570,   true,  PT_Db},
-    {"Mid Below Threshold", "BELOW THR", -8000,  0,     -4180,  false, PT_Db},
-    {"Mid Below Ratio",     "BELOW RAT", -10000, 10000,  7600,  true,  PT_Value}, // 1 : 4.17
-    {"Mid Above Threshold", "ABOVE THR", -8000,  0,     -3020,  false, PT_Db},
-    {"Mid Above Ratio",     "ABOVE RAT", -10000, 10000,  9850,  true,  PT_Value}, // 1 : 66.7
-    {"Mid Attack",          "ATT",        1,     2500,   224,   false, PT_Ms},    // 22.4 ms
-    {"Mid Release",         "REL",        5,     2000,   282,   false, PT_Ms},    // 282 ms
+    // --- Band 1: MID (100.0 Hz - 2.80 kHz) ---
+    {"Mid Input Gain",      "PRE",       -2400,  2400,   0,     true,  PT_Db},
+    {"Mid Output Gain",     "POST",      -2400,  2400,   120,   true,  PT_Db},
+    {"Mid Below Threshold", "BELOW THR", -8000,  0,     -4200,  false, PT_Db},
+    {"Mid Below Ratio",     "BELOW RAT", -10000, 10000,  2860,  true,  PT_Value}, // 1 : 1.40
+    {"Mid Above Threshold", "ABOVE THR", -8000,  0,     -1800,  false, PT_Db},
+    {"Mid Above Ratio",     "ABOVE RAT", -10000, 10000,  6000,  true,  PT_Value}, // 1 : 2.50
+    {"Mid Attack",          "ATT",        1,     2500,   180,   false, PT_Ms},    // 18.0 ms
+    {"Mid Release",         "REL",        5,     2000,   180,   false, PT_Ms},    // 180 ms
     {"Mid Band State",      "STATE",      0,     2,      0,     false, PT_Text},
     {"Mid Solo",            "SOLO",       0,     1,      0,     false, PT_Text},
 
-    // --- Band 2: HIGH (> 2.50 kHz) ---
-    {"High Input Gain",      "PRE",       -2400,  2400,   520,   true,  PT_Db},
-    {"High Output Gain",     "POST",      -2400,  2400,   1030,  true,  PT_Db},
-    {"High Below Threshold", "BELOW THR", -8000,  0,     -4080,  false, PT_Db},
-    {"High Below Ratio",     "BELOW RAT", -10000, 10000,  7600,  true,  PT_Value}, // 1 : 4.17
-    {"High Above Threshold", "ABOVE THR", -8000,  0,     -3550,  false, PT_Db},
-    {"High Above Ratio",     "ABOVE RAT", -10000, 10000,  10000, true,  PT_Value}, // 1 : Inf
-    {"High Attack",          "ATT",        1,     2500,   135,   false, PT_Ms},    // 13.5 ms
-    {"High Release",         "REL",        5,     2000,   132,   false, PT_Ms},    // 132 ms
+    // --- Band 2: HIGH (> 2.80 kHz) ---
+    {"High Input Gain",      "PRE",       -2400,  2400,   0,     true,  PT_Db},
+    {"High Output Gain",     "POST",      -2400,  2400,   150,   true,  PT_Db},
+    {"High Below Threshold", "BELOW THR", -8000,  0,     -4200,  false, PT_Db},
+    {"High Below Ratio",     "BELOW RAT", -10000, 10000,  2860,  true,  PT_Value}, // 1 : 1.40
+    {"High Above Threshold", "ABOVE THR", -8000,  0,     -1800,  false, PT_Db},
+    {"High Above Ratio",     "ABOVE RAT", -10000, 10000,  6000,  true,  PT_Value}, // 1 : 2.50
+    {"High Attack",          "ATT",        1,     2500,   100,   false, PT_Ms},    // 10.0 ms
+    {"High Release",         "REL",        5,     2000,   110,   false, PT_Ms},    // 110 ms
     {"High Band State",      "STATE",      0,     2,      0,     false, PT_Text},
     {"High Solo",            "SOLO",       0,     1,      0,     false, PT_Text},
 
-    // --- Global Crossover, Sidechain & OTT Master Macros ---
-    {"Low Crossover Freq",   "LOW Hz",     200,   10000,  883,   false, PT_Hz},      // 88.3 Hz
-    {"High Crossover Freq",  "HIGH Hz",    400,   16000,  2500,  false, PT_Hz},      // 2.50 kHz
+    // --- Global Crossover, Sidechain & Dynamics Master Macros ---
+    {"Low Crossover Freq",   "LOW Hz",     200,   10000,  1000,  false, PT_Hz},      // 100.0 Hz
+    {"High Crossover Freq",  "HIGH Hz",    400,   16000,  2800,  false, PT_Hz},      // 2.80 kHz
     {"Crossover Slope",      "SLOPE",      0,     2,      1,     false, PT_Text},    // 24 dB/oct LR4
     {"Linear Phase",         "LIN",        0,     1,      0,     false, PT_Text},
     {"Soft Knee",            "KNEE",       0,     1,      1,     false, PT_Text},    // ON
     {"Detector Mode",        "RMS",        0,     1,      1,     false, PT_Text},    // RMS
     {"Global Time",          "TIME",       10,    1000,   100,   false, PT_Percent}, // 100%
-    {"OTT Amount",           "AMOUNT",     0,     20000,  10000, false, PT_Percent}, // 100%
+    {"Dynamics Amount",      "AMOUNT",     0,     20000,  10000, false, PT_Percent}, // 100%
     {"Upward Macro",         "UPWARD",     0,     20000,  10000, false, PT_Percent}, // 100%
     {"Downward Macro",       "DOWNWARD",   0,     20000,  10000, false, PT_Percent}, // 100%
-    {"Noise Floor Gate",     "FLOOR",     -1200, -400,   -1200,  false, PT_Db},      // Off (-120 dB)
+    {"Noise Floor Gate",     "FLOOR",     -1200, -400,   -900,   false, PT_Db},      // -90.0 dB
     {"Parallel LMH Mix",     "LMH MIX",    0,     10000,  10000, false, PT_Percent}, // 100%
     {"Master Output",        "OUTPUT",    -2400,  2400,   0,     true,  PT_Db},      // 0.00 dB
     {"0dB Soft Ceiling",     "CEIL",       0,     1,      0,     false, PT_Text},
@@ -77,12 +77,18 @@ const std::array<core::ParamSpec, kPhatParam_Count> kPhatSpecs = {{
 char gPhatLongName[]  = "Multiband Dynamics";
 char gPhatShortName[] = "Multiband Dynamics";
 
+#ifdef __APPLE__
+constexpr int kPhatPlatformFlags = FPF_Type_Effect | FPF_MacNeedsNSView;
+#else
+constexpr int kPhatPlatformFlags = FPF_Type_Effect;
+#endif
+
 // Pure native FL Studio Effect (works identically in FL Mixer Inserts/Master AND inside Patcher!)
 TFruityPlugInfo gPhatPlugInfo = {
     CurrentSDKVersion,
     gPhatLongName,
     gPhatShortName,
-    FPF_Type_Effect,
+    kPhatPlatformFlags,
     kPhatParam_Count,
     0,
     0,
@@ -297,7 +303,8 @@ void FruityPhatPlugin::showOptionsPopup(int popupX, int popupY) {
     items.push_back(std::string(linOn ? "[x] " : "[ ] ") + "Linear-phase crossover (128 smp)");
     items.push_back(std::string(m_lockSpareState ? "[x] " : "[ ] ") + "Lock spare state");
     items.push_back(std::string(enOn ? "[x] " : "[ ] ") + "Enable processing");
-    items.push_back(std::string("Multiband Dynamics ") + core::kVersionDisplay + " (Ableton OTT 1:1)");
+    items.push_back("UI Size / High-DPI Zoom...");
+    items.push_back(std::string("Multiband Dynamics ") + core::kVersionDisplay);
 
     int sel = m_window.showPopupList(popupX, popupY, items, m_currentPresetIdx);
     if (sel >= 0 && sel < dsp::kNumPhatPresets) {
@@ -311,6 +318,8 @@ void FruityPhatPlugin::showOptionsPopup(int popupX, int popupY) {
         m_window.requestRepaint();
     } else if (sel == dsp::kNumPhatPresets + 3) {
         setParamFromUI(kPhatParam_Enabled, enOn ? 0 : 1);
+    } else if (sel == dsp::kNumPhatPresets + 4) {
+        m_window.showZoomPopup(popupX, popupY);
     }
 }
 
@@ -451,9 +460,16 @@ intptr_t _stdcall FruityPhatPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
                 EditorHandle = 0;
             } else {
                 m_window.attach(Value, this);
-                EditorHandle = reinterpret_cast<HWND>(m_window.nativeHandle());
+                EditorHandle = (HWND)(m_window.nativeHandle());
+                if (m_host) {
+                    m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+                }
             }
             return 0;
+
+        case FPD_WindowMinMax:
+            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            return 1;
 
         case FPD_SetSampleRate:
             if (Value > 0) {
@@ -602,6 +618,8 @@ void _stdcall FruityPhatPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
             rawVals[i] = m_params[i].load(std::memory_order_relaxed);
         }
         Stream->Write(rawVals, sizeof(rawVals), &written);
+        float uiScale = m_window.userScale();
+        Stream->Write(&uiScale, sizeof(uiScale), &written);
     } else {
         ULONG readBytes = 0;
         uint32_t magic = 0, ver = 0;
@@ -627,6 +645,12 @@ void _stdcall FruityPhatPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
         for (int i = 0; i < kPhatParam_Count; ++i) {
             m_params[i].store(std::clamp(rawVals[i], kPhatSpecs[i].minVal, kPhatSpecs[i].maxVal),
                               std::memory_order_relaxed);
+        }
+        if (ver >= 2u) {
+            float savedScale = 1.0f;
+            if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
+                m_window.setUserScale(savedScale, m_window.isOpen());
+            }
         }
         updateHostLatencyAndSidechainRegistration();
         m_window.requestRepaint();
@@ -941,7 +965,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     };
     drawSectionHdr(0,                      PhatLayout::kCol1Right, "SIDECHAIN",     true);
     drawSectionHdr(PhatLayout::kCol1Right, PhatLayout::kCol2Right, "SPLIT & INPUT", true);
-    drawSectionHdr(PhatLayout::kCol2Right, PhatLayout::kCol3Right, "OTT MULTIBAND", true);
+    drawSectionHdr(PhatLayout::kCol2Right, PhatLayout::kCol3Right, "DYNAMICS",      true);
     drawSectionHdr(PhatLayout::kCol3Right, PhatLayout::kCol4Right, "OUTPUT",        true);
     drawSectionHdr(PhatLayout::kCol4Right, kEditorWidth,           "MASTER",        false);
 
@@ -1027,7 +1051,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
         const char* disp = isOn ? bName : (isByp ? "BYP" : "OFF");
         Color txtC = isOn ? 0xFFFFFFFF : (isByp ? 0xFFD0DCDE : 0xFF283033);
-        QuickFontStyle bf{QuickFontFace::Arial, 11.0f, 0.96f, isOn ? 0.30f : 0.15f, 0.22f, 0.20f};
+        QuickFontStyle bf{QuickFontFace::Arial, 11.0f, 0.96f, isOn ? 0.30f : 0.15f, 0.0f, 0.25f};
         c.drawQuickText(static_cast<float>(stRect.x + 6 + (stRect.w - 6) / 2),
                         static_cast<float>(stRect.y) + 3.5f, disp, txtC, bf, TextAlign::Center);
 
@@ -1148,6 +1172,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
     FLWidgets::DrawFLCircleBtn(c, PhatLayout::kStoreCircleBtn, "\xEF\x81\x9F", true, false, false);
     FLWidgets::DrawFLCircleBtn(c, PhatLayout::kFlipCircleBtn,  "\xEF\x82\x92", true, m_spareFlipped, false);
+    c.drawResizeCornerGrip(false, MaximusTheme::kArcSageHover);
 }
 
 void FruityPhatPlugin::onTimerTick() {
@@ -1550,10 +1575,63 @@ void FruityPhatPlugin::onMouseLeave() {
     }
 }
 
+ui::CursorKind FruityPhatPlugin::onQueryCursor(int x, int y) const noexcept {
+    if (m_graphDrag == GraphDragKind::OttBelowEdge || m_graphDrag == GraphDragKind::OttAboveEdge) {
+        return ui::CursorKind::SizeWE;
+    }
+    if (m_draggingParam >= 0 || m_graphDrag == GraphDragKind::SpeedSlider || m_graphDrag == GraphDragKind::ScDigiWheel) {
+        return ui::CursorKind::SizeNS;
+    }
+    // Vertical-drag controls: all knobs, DigiWheels, vertical SpeedSlider, and numeric cells in Dynamics matrix
+    if (hitTestKnobOrControl(x, y) >= 0 ||
+        PhatLayout::kScDigiWheel.contains(x, y) ||
+        PhatLayout::kSpeedTrack.contains(x, y)) {
+        return ui::CursorKind::SizeNS;
+    }
+    // Horizontal-drag threshold bars inside Dynamics matrix
+    if (PhatLayout::kOttMatrix.contains(x, y)) {
+        const auto gm = ui::FLWidgets::ComputeOttMatrixGeometry(PhatLayout::kOttMatrix);
+        for (int row = 0; row < 3; ++row) {
+            if (y >= gm.laneY[row] && y < gm.laneY[row] + gm.laneH[row] &&
+                x >= gm.barX - 4 && x <= gm.barX + gm.barW + 4) {
+                return ui::CursorKind::SizeWE;
+            }
+        }
+    }
+    // Clickable buttons, tabs, switches, checkboxes, preset selector
+    if (PhatLayout::kOptMenuBtn.contains(x, y) || PhatLayout::kFreezeBtn.contains(x, y) ||
+        PhatLayout::kVisInBtn.contains(x, y)   || PhatLayout::kVisOutBtn.contains(x, y) ||
+        PhatLayout::kVisAnaBtn.contains(x, y)  || PhatLayout::kVisAllBtn.contains(x, y) ||
+        PhatLayout::kExtScCheck.contains(x, y) || PhatLayout::kScListenBtn.contains(x, y) ||
+        PhatLayout::kEnableCheck.contains(x, y)|| PhatLayout::kActiveBevel.contains(x, y) ||
+        PhatLayout::kHighStateTile.contains(x, y) || PhatLayout::kHighSoloTile.contains(x, y) ||
+        PhatLayout::kMidStateTile.contains(x, y)  || PhatLayout::kMidSoloTile.contains(x, y) ||
+        PhatLayout::kLowStateTile.contains(x, y)  || PhatLayout::kLowSoloTile.contains(x, y) ||
+        PhatLayout::kKneeSwitch.contains(x, y) || PhatLayout::kRmsSwitch.contains(x, y) ||
+        PhatLayout::kSlopeTabs.contains(x, y)  || PhatLayout::kLinCircleBtn.contains(x, y) ||
+        PhatLayout::kCeilCheck.contains(x, y)  || PhatLayout::kPresetBadge.contains(x, y) ||
+        PhatLayout::kLinkCheck.contains(x, y)  || PhatLayout::kStoreCircleBtn.contains(x, y) ||
+        PhatLayout::kFlipCircleBtn.contains(x, y)) {
+        return ui::CursorKind::Hand;
+    }
+    return ui::CursorKind::Arrow;
+}
+
+void FruityPhatPlugin::onUserScaleChanged(float /*newUserScale*/) {
+    if (m_host) {
+        m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        m_host->Dispatcher(HostTag, FHD_SetDirty, 0, 0);
+    }
+}
+
 } // namespace fwt::plugins
 
 #ifndef FWT_STATIC_TEST_BUILD
+#ifdef __APPLE__
+extern "C" __attribute__((visibility("default"))) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#else
 extern "C" __declspec(dllexport) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#endif
     if (!Host) return nullptr;
     return new fwt::plugins::FruityPhatPlugin(Tag, Host);
 }

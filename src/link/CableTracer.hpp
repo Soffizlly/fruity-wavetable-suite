@@ -1,0 +1,128 @@
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+namespace fwt::link {
+
+// ============================================================================
+// Sub-Floor (-220 dBFS = 1e-11f) Balanced Manchester Cable Tracer & Audio Block Hash
+// - Travels physically inside FL Studio Patcher yellow audio cables & Mixer insert chains.
+// - 1.0e-11f is 80 dB below 24-bit PCM LSB (1.19e-7f): 100% inaudible, invisible on FL meters,
+//   and truncates to exact 0 in 16-bit/24-bit exports.
+// - Anti-phase stereo Manchester encoding (R == -L) yields exact 0.0 mono sum & 0.0 DC offset.
+// ============================================================================
+namespace CableTracer {
+
+inline constexpr float kBeaconAmplitude = 1.0e-11f;
+inline constexpr float kMinBeaconAmp    = 0.35e-11f;
+inline constexpr float kMaxBeaconAmp    = 3.00e-11f;
+inline constexpr int   kPacketFrames    = 8;
+
+inline uint8_t makeBeaconWord(int slotIndex) noexcept {
+    const uint8_t slot6 = static_cast<uint8_t>(slotIndex & 0x3F);
+    uint8_t x = slot6;
+    x ^= (x >> 4);
+    x ^= (x >> 2);
+    x ^= (x >> 1);
+    const uint8_t parity = static_cast<uint8_t>((x & 1u) ^ 1u);
+    return static_cast<uint8_t>(0x80u | (parity << 6) | slot6);
+}
+
+// Writes the silent -220 dBFS cable beacon into an otherwise silent stereo buffer
+inline void WriteIdleBeacon(float (*stereoBuf)[2], int numFrames, int slotIndex) noexcept {
+    if (!stereoBuf || numFrames <= 0 || slotIndex < 0 || slotIndex >= 64) return;
+    std::memset(stereoBuf, 0, static_cast<size_t>(numFrames) * sizeof(float) * 2);
+    if (numFrames < kPacketFrames) return;
+
+    const uint8_t word = makeBeaconWord(slotIndex);
+    const int limit = (numFrames < 32) ? numFrames : 32;
+    for (int i = 0; i < limit; ++i) {
+        const int bitIdx = 7 - (i & 7);
+        const bool one = ((word >> bitIdx) & 1u) != 0u;
+        const float v = one ? kBeaconAmplitude : -kBeaconAmplitude;
+        stereoBuf[i][0] =  v;
+        stereoBuf[i][1] = -v;
+    }
+}
+
+// Returns true if the entire stereo buffer is pure digital zero / sub-beacon silence (no audible signal)
+inline bool IsBufferSilentOrBeacon(const float (*stereoBuf)[2], int numFrames, bool* outAllExactZero = nullptr) noexcept {
+    if (!stereoBuf || numFrames <= 0) {
+        if (outAllExactZero) *outAllExactZero = true;
+        return true;
+    }
+    bool allZero = true;
+    const int checkCount = (numFrames < 64) ? numFrames : 64;
+    for (int i = 0; i < checkCount; ++i) {
+        const float aL = std::fabs(stereoBuf[i][0]);
+        const float aR = std::fabs(stereoBuf[i][1]);
+        if (aL > 0.0f || aR > 0.0f) allZero = false;
+        if (aL > kMaxBeaconAmp || aR > kMaxBeaconAmp) {
+            if (outAllExactZero) *outAllExactZero = false;
+            return false;
+        }
+    }
+    if (outAllExactZero) *outAllExactZero = allZero;
+    return true;
+}
+
+// Decodes upstream Wavetable slot index [0..63] from an idle -220 dBFS cable buffer, or -1 if none
+inline int DecodeIdleBeacon(const float (*stereoBuf)[2], int numFrames) noexcept {
+    if (!stereoBuf || numFrames < kPacketFrames) return -1;
+
+    auto decodeChunk = [&](int offset) noexcept -> int {
+        uint8_t word = 0;
+        for (int k = 0; k < kPacketFrames; ++k) {
+            const float vL = stereoBuf[offset + k][0];
+            const float vR = stereoBuf[offset + k][1];
+            const float aL = std::fabs(vL);
+            const float aR = std::fabs(vR);
+            if (aL < kMinBeaconAmp || aL > kMaxBeaconAmp) return -1;
+            if (aR < kMinBeaconAmp || aR > kMaxBeaconAmp) return -1;
+            // Must be strictly anti-phase (R == -L)
+            if ((vL * vR) >= 0.0f) return -1;
+            word = static_cast<uint8_t>((word << 1) | ((vL > 0.0f) ? 1u : 0u));
+        }
+        if ((word & 0x80u) == 0u) return -1;
+        const int slot = static_cast<int>(word & 0x3Fu);
+        if (makeBeaconWord(slot) != word) return -1;
+        return slot;
+    };
+
+    const int slot0 = decodeChunk(0);
+    if (slot0 < 0) return -1;
+    if (numFrames >= 2 * kPacketFrames) {
+        const int slot1 = decodeChunk(kPacketFrames);
+        if (slot1 != slot0) return -1;
+    }
+    return slot0;
+}
+
+// Fast 64-bit FNV-1a fingerprint of up to 32 distributed stereo samples in an active audio block.
+// Identifies bit-exact direct Patcher/Mixer cable buffers in O(1) (~32 ns) with zero allocations!
+inline uint64_t ComputeAudioBlockHash(const float (*stereoBuf)[2], int numFrames) noexcept {
+    if (!stereoBuf || numFrames <= 0) return 0;
+    uint64_t h = 14695981039346656037ULL;
+    h ^= static_cast<uint64_t>(static_cast<uint32_t>(numFrames));
+    h *= 1099511628211ULL;
+
+    const int step = (numFrames > 32) ? (numFrames / 32) : 1;
+    int count = 0;
+    for (int i = 0; i < numFrames && count < 32; i += step, ++count) {
+        uint32_t uL = 0, uR = 0;
+        std::memcpy(&uL, &stereoBuf[i][0], sizeof(uint32_t));
+        std::memcpy(&uR, &stereoBuf[i][1], sizeof(uint32_t));
+        // Normalize -0.0f to +0.0f
+        if (uL == 0x80000000u) uL = 0u;
+        if (uR == 0x80000000u) uR = 0u;
+        h ^= (static_cast<uint64_t>(uR) << 32) | static_cast<uint64_t>(uL);
+        h *= 1099511628211ULL;
+    }
+    return (h == 0) ? 1ULL : h;
+}
+
+} // namespace CableTracer
+
+} // namespace fwt::link

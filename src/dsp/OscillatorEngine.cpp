@@ -171,9 +171,19 @@ void PolyWavetableEngine::renderBlock(
     const UnisonParams& unison,
     const ExternalOscillatorSource* extModSource,
     intptr_t* outFinishedHostTags,
-    int& outFinishedCount) noexcept
+    int& outFinishedCount,
+    VoiceCouplingSnapshot* outCouplingSnap) noexcept
 {
     outFinishedCount = 0;
+    if (outCouplingSnap) {
+        outCouplingSnap->activeCount = 0;
+        outCouplingSnap->blockFrames = numFrames;
+        outCouplingSnap->sampleRate  = m_sampleRate;
+        outCouplingSnap->declickStartL = m_declickTailL;
+        outCouplingSnap->declickStartR = m_declickTailR;
+        outCouplingSnap->declickDecay  = std::exp(-1.0f / std::max(24.0f, 0.0022f * m_sampleRate));
+        outCouplingSnap->core = core;
+    }
     if (numFrames <= 0 || !m_wavetable) return;
 
     // 1. Drain smooth 2.5ms anti-click tail from any abruptly killed/stolen voice
@@ -297,6 +307,36 @@ void PolyWavetableEngine::renderBlock(
         const float stepGainR = (targetGainR - v.smoothedGainR) * invFrames;
         const bool needQuadSelf = (baseWarp.enabled && (baseWarp.rmSelf > 1e-4f || std::fabs(voiceUnison.warpSpread) > 1e-4f));
 
+        // Capture exact start-of-block voice state for downstream direct-cable Warp Distortion / Unison coupling
+        if (outCouplingSnap && outCouplingSnap->activeCount < kMaxPolyNotes) {
+            auto& cs = outCouplingSnap->voices[outCouplingSnap->activeCount++];
+            double centerCents = static_cast<double>(noteBaseCents + basePitchOffsetCents);
+            double centerHz = std::clamp(kReferenceC5Hz * std::exp2(centerCents * kCentsToOctave),
+                                         1.0, static_cast<double>(m_sampleRate) * 0.48);
+            cs.basePhase       = v.subPhases[0];
+            cs.phaseInc        = static_cast<float>(centerHz) * m_invSampleRate;
+            cs.startGainL      = v.smoothedGainL;
+            cs.startGainR      = v.smoothedGainR;
+            cs.stepGainL       = stepGainL;
+            cs.stepGainR       = stepGainR;
+            cs.attackProgress  = v.attackProgress;
+            cs.attackStep      = attackStep;
+            cs.releaseProgress = v.releaseProgress;
+            cs.releaseStep     = releaseStep;
+            cs.releasing       = v.releasing;
+            cs.wtPos           = targetBaseWtPos;
+            cs.voiceDetuneMod  = voiceDetuneMod;
+            cs.voiceWarpMod    = voiceWarpMod;
+            cs.randomSeed      = v.randomSeed;
+            cs.subBasePhases   = v.subPhases;
+            cs.subDriftPhases  = v.subDriftPhases;
+        }
+
+        // Advance reserve sub-phases (u >= numSub) at fundamental rate so voices stay decorrelated when downstream Unison engages
+        for (int u = numSub; u < kMaxUnisonVoices; ++u) {
+            v.subPhases[u] = wrapPhase01(v.subPhases[u] + subPhaseInc[0] * static_cast<float>(numFrames));
+        }
+
         for (int n = 0; n < numFrames; ++n) {
             v.smoothedGainL += stepGainL;
             v.smoothedGainR += stepGainR;
@@ -364,6 +404,9 @@ void PolyWavetableEngine::renderBlock(
                     : 0.0f;
 
                 float y = ApplyAmplitudeWarps(rawY, rawP, wp, extSample, quadY);
+                if (wp.hasActiveDistortionStage()) {
+                    y = ApplyPreviewPostShaper(y, rawY, wp);
+                }
 
                 v.subPrevOut2[u] = v.subPrevOut1[u];
                 v.subPrevOut1[u] = y;

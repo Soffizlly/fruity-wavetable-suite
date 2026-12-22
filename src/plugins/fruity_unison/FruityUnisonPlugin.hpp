@@ -8,6 +8,7 @@
 #include "fp_plugclass.h"
 
 #include "../../core/FLParamDescriptor.hpp"
+#include "../../dsp/AudioUnisonEngine.hpp"
 #include "../../dsp/UnisonDistributor.hpp"
 #include "../../link/FruityLinkHub.hpp"
 #include "../../ui/FLWidgets.hpp"
@@ -29,12 +30,13 @@ enum FruityUnisonParamId : int {
     kUnisonParam_PanFan,         // 0 .. 10000 (0% = V-Fan, 100% = Serum Hard L/R Alternating)
     kUnisonParam_PhaseRand,      // 0 .. 10000 (0..100% Dedicated Unison Phase Scatter)
     kUnisonParam_Drift,          // 0 .. 10000 (0..100% Free-Running Analog Pitch Micro-Drift)
+    kUnisonParam_Mix,            // 0 .. 10000 (0..100% Dry/Wet Mix for Mixer & Patcher audio chains!)
     kUnisonParam_Count
 };
 
 class FruityUnisonPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth = 520;
+    static constexpr int kEditorWidth  = 520;
     static constexpr int kEditorHeight = 356;
 
     FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
@@ -70,25 +72,35 @@ public:
     void onMouseUp(int x, int y, ui::MouseButton button, ui::KeyModifiers mods) override;
     void onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) override;
     void onMouseLeave() override;
+    ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
+    void onUserScaleChanged(float newUserScale) override;
 
-    void setLinkedTargetUid(uint64_t targetUid) noexcept;
-    uint64_t linkedTargetUid() const noexcept { return m_targetWtUid; }
+    void setLinkedTargetUid(uint64_t targetUid, bool manualOverride = true) noexcept;
+    uint64_t linkedTargetUid() const noexcept { return m_targetWtUid.load(std::memory_order_relaxed); }
+    bool isCableAutoLinked() const noexcept { return m_cableAutoLinked.load(std::memory_order_relaxed); }
     void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_patcherWindowId = wndId; ensureAutoLink(); }
 
 private:
     TFruityPlugHost* m_host = nullptr;
     bool m_inPatcher = false;
-    uint64_t m_patcherWindowId = 0; // 0 in normal FL runtime; non-zero only for explicit scope tests
+    uint64_t m_patcherWindowId = 0;
     int m_mixerTrackIdx = -1;
 
     uint64_t m_instanceUid = 0;
     int m_hubSlot = -1;
-    uint64_t m_targetWtUid = 0;
+
+    std::atomic<uint64_t> m_targetWtUid{0};
+    std::atomic<bool>     m_manualTargetOverride{false};
+    std::atomic<bool>     m_cableAutoLinked{false};
+    std::atomic<bool>     m_effRenderActive{false};
+    int m_silentUnplugBlocks = 0;
 
     std::array<std::atomic<int>, kUnisonParam_Count> m_params{};
+    dsp::AudioUnisonEngine m_audioEngine;
 
     ui::PlatformWindow m_window;
     ui::RectI m_enableHitRect{};
+    ui::RectI m_zoomHitRect{};
     int m_hoveredParam = -1;
     int m_draggingParam = -1;
     int m_dragStartY = 0;

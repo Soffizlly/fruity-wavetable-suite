@@ -20,20 +20,47 @@ plugin & host classes
 #include "fp_def.h"
 
 #ifdef __APPLE__
+#if defined(__LP64__) || defined(__aarch64__) || defined(__arm64__)
+#define _stdcall
+#else
 #define _stdcall __stdcall
+#endif
 #define BOOL int
+#ifndef TRUE
+#define TRUE 1
+#endif
+#ifndef FALSE
+#define FALSE 0
+#endif
 #define HINSTANCE intptr_t
 #define HMENU intptr_t
 #define DWORD unsigned int
 #define HWND intptr_t
 #define HANDLE intptr_t
+#ifndef NULL
 #define NULL 0
+#endif
 #define MAX_PATH 256
 #define RTL_CRITICAL_SECTION intptr_t
 typedef unsigned long ULONG;
 typedef long HRESULT;
 typedef unsigned long long ULARGE_INTEGER;
 typedef long long LARGE_INTEGER;
+#ifndef S_OK
+#define S_OK ((HRESULT)0L)
+#endif
+#ifndef E_FAIL
+#define E_FAIL ((HRESULT)0x80004005L)
+#endif
+#ifndef E_NOTIMPL
+#define E_NOTIMPL ((HRESULT)0x80004001L)
+#endif
+#ifndef SUCCEEDED
+#define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
+#endif
+#ifndef FAILED
+#define FAILED(hr) (((HRESULT)(hr)) < 0)
+#endif
 #endif
 
 #pragma pack(push)
@@ -41,7 +68,11 @@ typedef long long LARGE_INTEGER;
 
 
 #ifdef __APPLE__
+#if defined(__LP64__) || defined(__aarch64__) || defined(__arm64__)
+#define STDMETHODCALLTYPE
+#else
 #define STDMETHODCALLTYPE __stdcall
+#endif
 class IStream
 {
 public:

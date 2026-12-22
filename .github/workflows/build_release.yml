@@ -1,0 +1,44 @@
+name: Build Windows x64 & macOS Universal2 Native FL Plugins
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure & Build Windows x64
+        run: |
+          cmake -B build -A x64
+          cmake --build build --config Release --parallel
+      - name: Run CTest on Windows x64
+        run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FruityWavetableSuite-Win64
+          path: |
+            build/Release/*_x64.dll
+            build/*_x64.dll
+
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure & Build macOS Universal2 (arm64 + x86_64)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build build --parallel
+      - name: Ad-hoc Sign & Run CTest on Apple Silicon M1/M2
+        run: |
+          for f in build/*_x64.dylib; do
+            codesign --force --sign - "$f"
+          done
+          ctest --test-dir build --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FruityWavetableSuite-MacUniversal
+          path: build/*_x64.dylib

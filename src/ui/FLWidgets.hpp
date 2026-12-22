@@ -14,14 +14,16 @@ namespace fwt::ui::FLWidgets {
     // Official FL Studio Section Title (slanted condensed Cuprum uppercase like Ogun "TIMBRE", "UNISON )(", "FILTER")
     void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& title);
 
-    // Official FL Studio Bottom Footer Bar (like VFX Envelope: giant subtle slanted "Fruity" + clean module name + round green Enable LED)
+    // Official FL Studio Bottom Footer Bar with bespoke vector logo + optional Zoom pill + Enable LED
     void DrawFLFooterBar(
         VectorCanvas& c,
         int y, int height,
         const std::string& prefixWatermark,
         const std::string& moduleName,
         bool enabled,
-        RectI* outEnableHitBox = nullptr);
+        RectI* outEnableHitBox = nullptr,
+        float currentUserScale = 1.0f,
+        RectI* outZoomHitBox = nullptr);
 
     // Official FL Studio Chamfered Tab (exact match to VFX Envelope "Velocity | Pitch | Pan | Mod X | Mod Y")
     void DrawFLTab(
@@ -31,8 +33,7 @@ namespace fwt::ui::FLWidgets {
         bool active,
         Color activeTextColor = FLTheme::kFLAmber);
 
-    // Official FL Studio Matte Vector Ring Knob (exact match to VFX Envelope / Fruity Envelope Controller BASE / ENV / LFO)
-    // - Label is painted cleanly on the flat panel (either to the left if labelOnLeft=true, or centered directly below with NO pill box!)
+    // Official FL Studio Matte Straight-Bevel Vector Ring Knob (with optional +/-/+ polarity micro-badge)
     void DrawFLKnob(
         VectorCanvas& c,
         float cx, float cy, float radius,
@@ -43,7 +44,10 @@ namespace fwt::ui::FLWidgets {
         const std::string& label,
         const std::string& hoverValueText = "",
         bool labelOnLeft = false,
-        Color arcColor = FLTheme::kFLAmber);
+        Color arcColor = FLTheme::kFLAmber,
+        const char* polarityBadge = nullptr,
+        RectI* outPolarityHitBox = nullptr,
+        bool polarityHovered = false);
 
     // Official FL Studio Micro Outline Knob (exact match to VFX Envelope / Slicex ATT / DEC / SUS / REL white-outline knobs)
     void DrawFLMicroKnob(
@@ -94,6 +98,8 @@ namespace fwt::ui::FLWidgets {
         const std::string& symbol,
         bool hovered);
 
+    using WavetablePreviewShaperFn = float (*)(float sample, const void* ctx) noexcept;
+
     // Authentic FL Studio #212830 Gridded Graph Screen for Wavetable 2D & 3D (styled like VFX Envelope / Ogun / Slicex)
     void DrawFLWavetableGraph(
         VectorCanvas& c,
@@ -105,7 +111,9 @@ namespace fwt::ui::FLWidgets {
         const dsp::UnisonParams* liveUnison,
         bool view3D,
         bool dragFileHover,
-        const dsp::ExternalOscillatorSource* liveExtMod = nullptr);
+        const dsp::ExternalOscillatorSource* liveExtMod = nullptr,
+        WavetablePreviewShaperFn postShaperFn = nullptr,
+        const void* postShaperCtx = nullptr);
 
     // Authentic FL Studio #212830 Gridded Unison Voice Graph (styled like Ogun UNISON )( & Fruity Envelope Controller)
     void DrawFLUnisonGraph(

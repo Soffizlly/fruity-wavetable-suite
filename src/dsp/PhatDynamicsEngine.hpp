@@ -11,9 +11,9 @@
 
 namespace fwt::dsp {
 
-// Exact Ableton Multiband Dynamics Below Upward Boost Ceiling:
-// 20 * log10(64.0) = +36.1235995 dB (displayed in Ableton's OTT UI as "+36.1"!)
-inline constexpr float kAbletonMaxUpwardBoostDb = 36.1236f;
+// Maximum Upward Compression Boost Ceiling: 20 * log10(64.0) = +36.1235995 dB
+inline constexpr float kMaxUpwardBoostDb = 36.1236f;
+inline constexpr float kAbletonMaxUpwardBoostDb = kMaxUpwardBoostDb;
 
 enum class PhatBandState : int {
     On = 0,
@@ -85,7 +85,50 @@ struct PhatEngineParams {
     float scMix = 1.0f;           // 0.0 .. 1.0 (blends External SC with Internal signal in detector)
     bool enabled = true;
 
-    static PhatEngineParams MakeAbletonOttDefault() noexcept {
+    // Clean, balanced, musical Default state for Multiband Dynamics
+    static PhatEngineParams MakeMultibandDefault() noexcept {
+        PhatEngineParams p;
+        p.lowSplitHz  = 100.0f;
+        p.highSplitHz = 2800.0f;
+        p.slope       = CrossoverSlope::LR4_24dB;
+        p.softKnee    = true;
+        p.rmsMode     = true;
+        p.floorGateDb = -90.0f; // Prevents idle noise floor pumping in Default state
+
+        // Band 0: LOW (< 100 Hz)
+        p.bands[0].inGainDb     = 0.00f;
+        p.bands[0].belowThresDb = -42.0f;
+        p.bands[0].belowSlope   = 0.286f;  // 1 : 1.40 gentle upward lift
+        p.bands[0].aboveThresDb = -18.0f;
+        p.bands[0].aboveSlope   = 0.600f;  // 1 : 2.50 smooth downward control
+        p.bands[0].attackMs     = 35.0f;
+        p.bands[0].releaseMs    = 220.0f;
+        p.bands[0].outGainDb    = 1.50f;
+
+        // Band 1: MID (100 Hz - 2.80 kHz)
+        p.bands[1].inGainDb     = 0.00f;
+        p.bands[1].belowThresDb = -42.0f;
+        p.bands[1].belowSlope   = 0.286f;  // 1 : 1.40
+        p.bands[1].aboveThresDb = -18.0f;
+        p.bands[1].aboveSlope   = 0.600f;  // 1 : 2.50
+        p.bands[1].attackMs     = 18.0f;
+        p.bands[1].releaseMs    = 180.0f;
+        p.bands[1].outGainDb    = 1.20f;
+
+        // Band 2: HIGH (> 2.80 kHz)
+        p.bands[2].inGainDb     = 0.00f;
+        p.bands[2].belowThresDb = -42.0f;
+        p.bands[2].belowSlope   = 0.286f;  // 1 : 1.40
+        p.bands[2].aboveThresDb = -18.0f;
+        p.bands[2].aboveSlope   = 0.600f;  // 1 : 2.50
+        p.bands[2].attackMs     = 10.0f;
+        p.bands[2].releaseMs    = 110.0f;
+        p.bands[2].outGainDb    = 1.50f;
+        return p;
+    }
+
+    // Classic Over-The-Top ("OTT") Preset Curve
+    static PhatEngineParams MakeOttPreset() noexcept {
         PhatEngineParams p;
         // Band 0: LOW (< 88.3 Hz)
         p.bands[0].inGainDb     = 5.20f;
@@ -117,6 +160,10 @@ struct PhatEngineParams {
         p.bands[2].releaseMs    = 132.0f;
         p.bands[2].outGainDb    = 10.30f;
         return p;
+    }
+
+    static PhatEngineParams MakeAbletonOttDefault() noexcept {
+        return MakeOttPreset();
     }
 };
 
@@ -153,8 +200,9 @@ inline float SoftKneeOver(float deltaDb, float kneeWidthDb) noexcept {
     return (0.5f * t * t) / kneeWidthDb;
 }
 
-inline BandGainBreakdown EvaluateBandStaticCurve(
-    float postInLevelDb,
+inline BandGainBreakdown EvaluateBandDynamicCurve(
+    float aboveDetLevelDb,
+    float belowDetLevelDb,
     const PhatBandParams& bp,
     const PhatEngineParams& ep) noexcept
 {
@@ -166,32 +214,41 @@ inline BandGainBreakdown EvaluateBandStaticCurve(
     const float kneeW = ep.softKnee ? 6.0f : 0.0f;
 
     // 1. Above Threshold processor (Downward compression when aboveSlope > 0, Upward expansion when < 0)
-    const float overAbove = SoftKneeOver(postInLevelDb - bp.aboveThresDb, kneeW);
+    const float overAbove = SoftKneeOver(aboveDetLevelDb - bp.aboveThresDb, kneeW);
     const float effAboveSlope = bp.aboveSlope * ((bp.aboveSlope >= 0.0f) ? ep.downwardMacro : 1.0f);
     res.aboveDb = -effAboveSlope * overAbove;
 
     // 2. Below Threshold processor (Upward compression when belowSlope > 0, Downward gate when < 0)
-    const float underBelow = SoftKneeOver(bp.belowThresDb - postInLevelDb, kneeW);
+    const float effBelowInputDb = (bp.belowSlope >= 0.0f) ? belowDetLevelDb : aboveDetLevelDb;
+    const float underBelow = SoftKneeOver(bp.belowThresDb - effBelowInputDb, kneeW);
     const float effBelowSlope = bp.belowSlope * ((bp.belowSlope >= 0.0f) ? ep.upwardMacro : 1.0f);
     float rawBelowDb = effBelowSlope * underBelow;
 
-    // Exact Ableton +36.12 dB (64x) boost ceiling
-    const float maxBoostCap = kAbletonMaxUpwardBoostDb * std::clamp(ep.upwardMacro, 0.0f, 1.5f);
-    rawBelowDb = std::clamp(rawBelowDb, -kAbletonMaxUpwardBoostDb, maxBoostCap);
+    // +36.12 dB (64x) upward boost ceiling
+    const float maxBoostCap = kMaxUpwardBoostDb * std::clamp(ep.upwardMacro, 0.0f, 1.5f);
+    rawBelowDb = std::clamp(rawBelowDb, -kMaxUpwardBoostDb, maxBoostCap);
 
-    // Optional Fruity Limiter-style smooth Noise Floor Tamer (off at default -120 dB for 1:1 Ableton match)
+    // Smooth Noise Floor Tamer (off at -120 dB)
     if (ep.floorGateDb > -115.0f && rawBelowDb > 0.0f) {
         const float fadeSpan = 12.0f;
-        float floorT = std::clamp((postInLevelDb - ep.floorGateDb) / fadeSpan, 0.0f, 1.0f);
+        float floorT = std::clamp((aboveDetLevelDb - ep.floorGateDb) / fadeSpan, 0.0f, 1.0f);
         floorT = floorT * floorT * (3.0f - 2.0f * floorT); // Smoothstep
         rawBelowDb *= floorT;
     }
     res.belowDb = rawBelowDb;
 
-    // 3. Ableton Amount scales the complete band dB action smoothly without phase comb-filtering
+    // 3. Amount scales the complete band dB action smoothly without phase comb-filtering
     res.totalAppliedDb = ep.amount * (bp.inGainDb + res.aboveDb + res.belowDb + bp.outGainDb);
     res.totalAppliedDb = std::clamp(res.totalAppliedDb, -80.0f, 48.0f);
     return res;
+}
+
+inline BandGainBreakdown EvaluateBandStaticCurve(
+    float postInLevelDb,
+    const PhatBandParams& bp,
+    const PhatEngineParams& ep) noexcept
+{
+    return EvaluateBandDynamicCurve(postInLevelDb, postInLevelDb, bp, ep);
 }
 
 struct PhatMeterSnapshot {
@@ -246,12 +303,12 @@ private:
     PhatThreeBandCrossover m_scCrossover;
 
     struct BandRuntimeState {
-        float fastRmsSqL = 0.0f;
-        float fastRmsSqR = 0.0f;
-        float envPowerSq = 1e-10f; // Unified power envelope (instant sample-0 transient exit from -90 dB floor!)
+        float envPowerSq = 1e-12f; // True 1st-order power envelope (zero 2nd-order cascade lag!)
         float smoothedTotalGainLin = 1.0f;
     };
     std::array<BandRuntimeState, 3> m_bandState{};
+    bool m_waitingFirstAudio = true;
+    float m_wakeFade = 0.0f;
 
     // Lock-free UI telemetry atomics
     std::atomic<float> m_meterDetDb[3];

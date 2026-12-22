@@ -11,7 +11,10 @@
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 
@@ -20,14 +23,54 @@ namespace fwt::ui {
 namespace {
 
 constexpr UINT_PTR kRepaintTimerId = 0x46575401;
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
+#ifndef WM_DPICHANGED_AFTERPARENT
+#define WM_DPICHANGED_AFTERPARENT 0x02E3
+#endif
 
 // Authentic FL Studio / Sytrus Popup Menu Palette (#ABB4BC slate surface + #525E67 hover bar)
-constexpr COLORREF kFLMenuBgCol       = RGB(171, 180, 188);
-constexpr COLORREF kFLMenuHoverCol    = RGB(82, 94, 103);
-constexpr COLORREF kFLMenuTextCol     = RGB(18, 22, 26);
-constexpr COLORREF kFLMenuTextHovCol  = RGB(230, 235, 240);
-constexpr COLORREF kFLMenuTextDisCol  = RGB(112, 120, 128);
-constexpr COLORREF kFLMenuSepCol      = RGB(142, 151, 160);
+constexpr COLORREF kFLMenuBgCol      = RGB(171, 180, 188);
+constexpr COLORREF kFLMenuHoverCol   = RGB(82, 94, 103);
+constexpr COLORREF kFLMenuTextCol    = RGB(18, 22, 26);
+constexpr COLORREF kFLMenuTextHovCol = RGB(230, 235, 240);
+constexpr COLORREF kFLMenuTextDisCol = RGB(112, 120, 128);
+constexpr COLORREF kFLMenuSepCol     = RGB(142, 151, 160);
+
+float queryWindowDpiScale(HWND hwnd) noexcept {
+    using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+    static GetDpiForWindowFn s_fn = []() -> GetDpiForWindowFn {
+        HMODULE hUser = GetModuleHandleW(L"user32.dll");
+        if (!hUser) return nullptr;
+        return reinterpret_cast<GetDpiForWindowFn>(GetProcAddress(hUser, "GetDpiForWindow"));
+    }();
+    if (s_fn && hwnd) {
+        UINT dpi = s_fn(hwnd);
+        if (dpi >= 72 && dpi <= 480) {
+            return static_cast<float>(dpi) / 96.0f;
+        }
+    }
+    HDC screenDc = GetDC(nullptr);
+    float scale = 1.0f;
+    if (screenDc) {
+        int dpiX = GetDeviceCaps(screenDc, LOGPIXELSX);
+        if (dpiX >= 72 && dpiX <= 480) scale = static_cast<float>(dpiX) / 96.0f;
+        ReleaseDC(nullptr, screenDc);
+    }
+    return scale;
+}
+
+HCURSOR resolveWin32Cursor(CursorKind kind) noexcept {
+    switch (kind) {
+        case CursorKind::SizeNS:   return LoadCursorA(nullptr, IDC_SIZENS);
+        case CursorKind::SizeWE:   return LoadCursorA(nullptr, IDC_SIZEWE);
+        case CursorKind::SizeNWSE: return LoadCursorA(nullptr, IDC_SIZENWSE);
+        case CursorKind::Hand:     return LoadCursorA(nullptr, IDC_HAND);
+        case CursorKind::Arrow:
+        default:                   return LoadCursorA(nullptr, IDC_ARROW);
+    }
+}
 
 struct Win32OwnerDrawMenuItem {
     std::wstring wLabel;
@@ -53,12 +96,10 @@ struct FLMenuGdiResources {
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
         fontBold = CreateFontW(
-            -12, 0, 0, 0, FW_semibold_or_bold(), FALSE, FALSE, FALSE,
+            -12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     }
-
-    static int FW_semibold_or_bold() noexcept { return FW_BOLD; }
 
     ~FLMenuGdiResources() {
         if (bgBrush) DeleteObject(bgBrush);
@@ -99,7 +140,7 @@ KeyModifiers currentMods() noexcept {
     return m;
 }
 
-// OLE IDropTarget supporting CF_HDROP + Unicode/ANSI text file paths (for FL Browser & Explorer)
+// OLE IDropTarget supporting CF_HDROP + Unicode text file paths (for FL Browser & Explorer)
 class Win32FileDropTarget final : public IDropTarget {
 public:
     explicit Win32FileDropTarget(PlatformWindow* owner, IEditorView* view)
@@ -174,7 +215,6 @@ private:
     static std::string extractPath(IDataObject* dataObj) {
         if (!dataObj) return {};
 
-        // 1. Standard CF_HDROP
         FORMATETC fmtDrop{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
         STGMEDIUM stg{};
         if (SUCCEEDED(dataObj->GetData(&fmtDrop, &stg))) {
@@ -191,7 +231,6 @@ private:
             if (!result.empty()) return result;
         }
 
-        // 2. CF_UNICODETEXT path fallback
         FORMATETC fmtText{CF_UNICODETEXT, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
         if (SUCCEEDED(dataObj->GetData(&fmtText, &stg))) {
             const wchar_t* txt = static_cast<const wchar_t*>(GlobalLock(stg.hGlobal));
@@ -228,30 +267,80 @@ struct Win32Bridge {
             case WM_ERASEBKGND:
                 return 1;
 
+            case WM_SETCURSOR: {
+                if (LOWORD(lParam) == HTCLIENT) {
+                    SetCursor(resolveWin32Cursor(self->m_activeCursor));
+                    return TRUE;
+                }
+                break;
+            }
+
+            case WM_DPICHANGED:
+            case WM_DPICHANGED_AFTERPARENT: {
+                float newDpi = queryWindowDpiScale(hwnd);
+                if (std::fabs(newDpi - self->m_dpiScale) > 0.01f) {
+                    self->m_dpiScale = newDpi;
+                    self->applyNativeWindowSize();
+                    view->onUserScaleChanged(self->m_userScale);
+                }
+                return 0;
+            }
+
+            case WM_SIZE: {
+                if (!self->m_inInternalResize && !self->m_resizingGrip) {
+                    int cw = std::max(1, static_cast<int>(LOWORD(lParam)));
+                    int ch = std::max(1, static_cast<int>(HIWORD(lParam)));
+                    const int baseW = std::max(1, view->preferredWidth());
+                    const int baseH = std::max(1, view->preferredHeight());
+                    float scaleX = static_cast<float>(cw) / (static_cast<float>(baseW) * self->m_dpiScale);
+                    float scaleY = static_cast<float>(ch) / (static_cast<float>(baseH) * self->m_dpiScale);
+                    float newUser = std::clamp(std::min(scaleX, scaleY), PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
+                    if (std::fabs(newUser - self->m_userScale) > 0.01f) {
+                        self->m_userScale = newUser;
+                    }
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return 0;
+            }
+
             case WM_PAINT: {
                 PAINTSTRUCT ps{};
                 HDC hdc = BeginPaint(hwnd, &ps);
+                const int baseW = std::max(1, view->preferredWidth());
+                const int baseH = std::max(1, view->preferredHeight());
                 RECT rc{};
                 GetClientRect(hwnd, &rc);
-                int w = std::max(1, static_cast<int>(rc.right - rc.left));
-                int h = std::max(1, static_cast<int>(rc.bottom - rc.top));
-                if (self->m_canvas.width() != w || self->m_canvas.height() != h) {
-                    self->m_canvas.resize(w, h);
+                const int clientW = std::max(1, static_cast<int>(rc.right - rc.left));
+                const int clientH = std::max(1, static_cast<int>(rc.bottom - rc.top));
+
+                const float effScale = std::clamp(
+                    std::min(static_cast<float>(clientW) / static_cast<float>(baseW),
+                             static_cast<float>(clientH) / static_cast<float>(baseH)),
+                    0.5f, 4.0f);
+
+                if (self->m_canvas.width() != baseW ||
+                    self->m_canvas.height() != baseH ||
+                    std::fabs(self->m_canvas.scale() - effScale) > 0.002f) {
+                    self->m_canvas.resizeLogical(baseW, baseH, effScale);
                 }
 
                 view->onRender(self->m_canvas);
+                self->m_canvas.drawResizeCornerGrip(self->m_hoveringGrip || self->m_resizingGrip);
+
+                const int bmpW = self->m_canvas.physWidth();
+                const int bmpH = self->m_canvas.physHeight();
 
                 BITMAPINFO bmi{};
                 bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bmi.bmiHeader.biWidth = w;
-                bmi.bmiHeader.biHeight = -h; // Top-down 32-bit DIB
+                bmi.bmiHeader.biWidth = bmpW;
+                bmi.bmiHeader.biHeight = -bmpH; // Top-down 32-bit DIB
                 bmi.bmiHeader.biPlanes = 1;
                 bmi.bmiHeader.biBitCount = 32;
                 bmi.bmiHeader.biCompression = BI_RGB;
 
                 SetDIBitsToDevice(
-                    hdc, 0, 0, static_cast<DWORD>(w), static_cast<DWORD>(h),
-                    0, 0, 0, static_cast<UINT>(h),
+                    hdc, 0, 0, static_cast<DWORD>(bmpW), static_cast<DWORD>(bmpH),
+                    0, 0, 0, static_cast<UINT>(bmpH),
                     self->m_canvas.pixels(), &bmi, DIB_RGB_COLORS);
 
                 EndPaint(hwnd, &ps);
@@ -260,56 +349,167 @@ struct Win32Bridge {
 
             case WM_TIMER:
                 if (wParam == kRepaintTimerId) {
+                    // Also check if FL host resized our parent window directly via FPD_WindowMinMax!
+                    if (!self->m_resizingGrip && self->m_parentHandle) {
+                        HWND hParent = reinterpret_cast<HWND>(self->m_parentHandle);
+                        if (IsWindow(hParent)) {
+                            RECT prc{}, crc{};
+                            GetClientRect(hParent, &prc);
+                            GetClientRect(hwnd, &crc);
+                            int pw = prc.right - prc.left;
+                            int ph = prc.bottom - prc.top;
+                            int cw = crc.right - crc.left;
+                            int ch = crc.bottom - crc.top;
+                            if (pw > 100 && ph > 100 && (std::abs(pw - cw) > 2 || std::abs(ph - ch) > 2)) {
+                                float sx = static_cast<float>(pw) / (static_cast<float>(view->preferredWidth()) * self->m_dpiScale);
+                                float sy = static_cast<float>(ph) / (static_cast<float>(view->preferredHeight()) * self->m_dpiScale);
+                                float targetUser = std::clamp(std::min(sx, sy), PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
+                                if (std::fabs(targetUser - self->m_userScale) > 0.008f) {
+                                    self->setUserScale(targetUser, false);
+                                }
+                            }
+                        }
+                    }
                     view->onTimerTick();
                 }
                 return 0;
 
             case WM_LBUTTONDOWN:
-            case WM_LBUTTONDBLCLK:
+            case WM_LBUTTONDBLCLK: {
                 SetCapture(hwnd);
-                view->onMouseDown(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam),
-                                  MouseButton::Left, currentMods(), msg == WM_LBUTTONDBLCLK);
-                return 0;
+                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
 
-            case WM_RBUTTONDOWN:
-                view->onMouseDown(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam),
-                                  MouseButton::Right, currentMods(), false);
-                return 0;
+                if (self->isInResizeGrip(lx, ly)) {
+                    if (msg == WM_LBUTTONDBLCLK) {
+                        if (GetCapture() == hwnd) ReleaseCapture();
+                        self->setUserScale(1.0f, true);
+                        return 0;
+                    }
+                    POINT spt{};
+                    GetCursorPos(&spt);
+                    self->m_resizingGrip = true;
+                    self->m_resizeStartScreenX = spt.x;
+                    self->m_resizeStartScreenY = spt.y;
+                    self->m_resizeStartScale   = self->m_userScale;
+                    self->m_activeCursor       = CursorKind::SizeNWSE;
+                    SetCursor(resolveWin32Cursor(CursorKind::SizeNWSE));
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
 
-            case WM_MBUTTONDOWN:
-                view->onMouseDown(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam),
-                                  MouseButton::Middle, currentMods(), false);
+                self->m_mouseDragging = true;
+                self->m_activeCursor  = view->onQueryCursor(lx, ly);
+                SetCursor(resolveWin32Cursor(self->m_activeCursor));
+                view->onMouseDown(lx, ly, MouseButton::Left, currentMods(), msg == WM_LBUTTONDBLCLK);
                 return 0;
+            }
+
+            case WM_RBUTTONDOWN: {
+                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+                if (self->isInResizeGrip(lx, ly)) {
+                    self->showZoomPopup(lx - 60, ly - 120);
+                    return 0;
+                }
+                view->onMouseDown(lx, ly, MouseButton::Right, currentMods(), false);
+                return 0;
+            }
+
+            case WM_MBUTTONDOWN: {
+                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+                view->onMouseDown(lx, ly, MouseButton::Middle, currentMods(), false);
+                return 0;
+            }
 
             case WM_MOUSEMOVE: {
                 TRACKMOUSEEVENT tme{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
                 TrackMouseEvent(&tme);
-                view->onMouseMove(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), currentMods());
+
+                if (self->m_resizingGrip) {
+                    POINT spt{};
+                    GetCursorPos(&spt);
+                    float dx = static_cast<float>(spt.x - self->m_resizeStartScreenX);
+                    float dy = static_cast<float>(spt.y - self->m_resizeStartScreenY);
+                    float basePhysW = static_cast<float>(std::max(1, view->preferredWidth())) * self->m_dpiScale;
+                    float basePhysH = static_cast<float>(std::max(1, view->preferredHeight())) * self->m_dpiScale;
+                    float deltaScale = 0.5f * ((dx / basePhysW) + (dy / basePhysH));
+                    self->setUserScale(self->m_resizeStartScale + deltaScale, true);
+                    self->m_activeCursor = CursorKind::SizeNWSE;
+                    SetCursor(resolveWin32Cursor(CursorKind::SizeNWSE));
+                    return 0;
+                }
+
+                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+                const bool hovGrip = !self->m_mouseDragging && self->isInResizeGrip(lx, ly);
+                if (hovGrip != self->m_hoveringGrip) {
+                    self->m_hoveringGrip = hovGrip;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+
+                view->onMouseMove(lx, ly, currentMods());
+
+                if (!self->m_mouseDragging) {
+                    CursorKind nextCur = hovGrip ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
+                    self->m_activeCursor = nextCur;
+                }
+                SetCursor(resolveWin32Cursor(self->m_activeCursor));
                 return 0;
             }
 
             case WM_MOUSELEAVE:
+                if (self->m_hoveringGrip) {
+                    self->m_hoveringGrip = false;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                if (!self->m_mouseDragging && !self->m_resizingGrip) {
+                    self->m_activeCursor = CursorKind::Arrow;
+                }
                 view->onMouseLeave();
                 return 0;
 
-            case WM_LBUTTONUP:
+            case WM_LBUTTONUP: {
                 if (GetCapture() == hwnd) ReleaseCapture();
-                view->onMouseUp(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), MouseButton::Left, currentMods());
+                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+                if (self->m_resizingGrip) {
+                    self->m_resizingGrip = false;
+                    self->m_hoveringGrip = self->isInResizeGrip(lx, ly);
+                    self->m_activeCursor = self->m_hoveringGrip ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
+                    SetCursor(resolveWin32Cursor(self->m_activeCursor));
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+                self->m_mouseDragging = false;
+                view->onMouseUp(lx, ly, MouseButton::Left, currentMods());
+                self->m_activeCursor = self->isInResizeGrip(lx, ly) ? CursorKind::SizeNWSE : view->onQueryCursor(lx, ly);
+                SetCursor(resolveWin32Cursor(self->m_activeCursor));
                 return 0;
+            }
 
-            case WM_RBUTTONUP:
-                view->onMouseUp(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), MouseButton::Right, currentMods());
+            case WM_RBUTTONUP: {
+                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+                view->onMouseUp(lx, ly, MouseButton::Right, currentMods());
                 return 0;
+            }
 
-            case WM_MBUTTONUP:
-                view->onMouseUp(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), MouseButton::Middle, currentMods());
+            case WM_MBUTTONUP: {
+                const int lx = self->toLogicalX(static_cast<float>(GET_X_LPARAM(lParam)));
+                const int ly = self->toLogicalY(static_cast<float>(GET_Y_LPARAM(lParam)));
+                view->onMouseUp(lx, ly, MouseButton::Middle, currentMods());
                 return 0;
+            }
 
             case WM_MOUSEWHEEL: {
                 POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 ScreenToClient(hwnd, &pt);
+                const int lx = self->toLogicalX(static_cast<float>(pt.x));
+                const int ly = self->toLogicalY(static_cast<float>(pt.y));
                 float steps = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / static_cast<float>(WHEEL_DELTA);
-                view->onMouseWheel(pt.x, pt.y, steps, currentMods());
+                view->onMouseWheel(lx, ly, steps, currentMods());
                 return 0;
             }
 
@@ -388,7 +588,6 @@ struct Win32Bridge {
                         ? kFLMenuTextDisCol
                         : (hovered ? kFLMenuTextHovCol : kFLMenuTextCol);
 
-                    // Draw thin FL / Sytrus checkmark in left gutter if checked
                     if (item->checked) {
                         int cx = rc.left + 6;
                         int cy = (rc.top + rc.bottom) / 2;
@@ -414,7 +613,6 @@ struct Win32Bridge {
 
                     SelectObject(hdc, oldFont);
 
-                    // Draw Sytrus-style crisp '>' chevron for folder submenus & block Windows default arrow
                     if (item->hasSubmenu) {
                         int ax = rc.right - 11;
                         int ay = (rc.top + rc.bottom) / 2;
@@ -446,14 +644,87 @@ PlatformWindow::~PlatformWindow() {
     detach();
 }
 
+int PlatformWindow::windowClientWidth() const noexcept {
+    if (!m_view) return 1;
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredWidth()) * uiLayoutScale())));
+}
+
+int PlatformWindow::windowClientHeight() const noexcept {
+    if (!m_view) return 1;
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredHeight()) * uiLayoutScale())));
+}
+
+int PlatformWindow::toLogicalX(float clientX) const noexcept {
+    const float sc = std::max(0.25f, uiLayoutScale());
+    return static_cast<int>(std::lround(clientX / sc));
+}
+
+int PlatformWindow::toLogicalY(float clientY) const noexcept {
+    const float sc = std::max(0.25f, uiLayoutScale());
+    return static_cast<int>(std::lround(clientY / sc));
+}
+
+bool PlatformWindow::isInResizeGrip(int logicalX, int logicalY) const noexcept {
+    if (!m_view) return false;
+    const int bw = m_view->preferredWidth();
+    const int bh = m_view->preferredHeight();
+    return (logicalX >= bw - kResizeGripLogicalPx && logicalX <= bw + 4 &&
+            logicalY >= bh - kResizeGripLogicalPx && logicalY <= bh + 4);
+}
+
+void PlatformWindow::fillWindowMinMax(
+    intptr_t buildBaseW,
+    intptr_t buildBaseH,
+    intptr_t minMaxRectPtr,
+    intptr_t snapPointPtr) const noexcept
+{
+    if (minMaxRectPtr != 0) {
+        auto* rc = reinterpret_cast<RECT*>(minMaxRectPtr);
+        const float d = std::max(1.0f, m_dpiScale);
+        rc->left   = static_cast<LONG>(std::lround(static_cast<float>(buildBaseW) * kMinUserScale * d));
+        rc->top    = static_cast<LONG>(std::lround(static_cast<float>(buildBaseH) * kMinUserScale * d));
+        rc->right  = static_cast<LONG>(std::lround(static_cast<float>(buildBaseW) * kMaxUserScale * d));
+        rc->bottom = static_cast<LONG>(std::lround(static_cast<float>(buildBaseH) * kMaxUserScale * d));
+    }
+    if (snapPointPtr != 0) {
+        auto* pt = reinterpret_cast<POINT*>(snapPointPtr);
+        pt->x = 1;
+        pt->y = 1;
+    }
+}
+
+void PlatformWindow::applyNativeWindowSize() noexcept {
+    if (!m_nativeHandle || !m_view) return;
+    HWND hwnd = reinterpret_cast<HWND>(m_nativeHandle);
+    const int w = windowClientWidth();
+    const int h = windowClientHeight();
+    m_inInternalResize = true;
+    SetWindowPos(hwnd, nullptr, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
+    m_inInternalResize = false;
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void PlatformWindow::setUserScale(float userScale, bool notifyView) noexcept {
+    float clamped = std::clamp(userScale, kMinUserScale, kMaxUserScale);
+    if (std::fabs(clamped - m_userScale) < 0.002f && !notifyView) return;
+    m_userScale = clamped;
+    applyNativeWindowSize();
+    if (notifyView && m_view) {
+        m_view->onUserScaleChanged(m_userScale);
+    }
+}
+
 bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
     detach();
     if (!parentHandle || !view) return false;
 
+    m_parentHandle = parentHandle;
     m_view = view;
-    const int w = view->preferredWidth();
-    const int h = view->preferredHeight();
-    m_canvas.resize(w, h);
+    m_dpiScale = queryWindowDpiScale(reinterpret_cast<HWND>(parentHandle));
+
+    const int clientW = windowClientWidth();
+    const int clientH = windowClientHeight();
+    m_canvas.resizeLogical(view->preferredWidth(), view->preferredHeight(), renderScale());
 
     HINSTANCE hInst = nullptr;
     GetModuleHandleExW(
@@ -461,7 +732,6 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
         reinterpret_cast<LPCWSTR>(&Win32Bridge::WndProc),
         &hInst);
     if (!hInst) hInst = GetModuleHandleW(nullptr);
-    // Unique class name per module address so 3 different plugin DLLs never collide in FL64.exe
     wchar_t className[96]{};
     std::swprintf(className, 96, L"FruityWTVectorWnd_%p", reinterpret_cast<void*>(&Win32Bridge::WndProc));
 
@@ -472,7 +742,7 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
         wc.style = CS_DBLCLKS | CS_OWNDC;
         wc.lpfnWndProc = &Win32Bridge::WndProc;
         wc.hInstance = hInst;
-        wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+        wc.hCursor = nullptr; // Managed dynamically via WM_SETCURSOR for native FL SizeNS/SizeWE/Hand cursors!
         wc.lpszClassName = className;
         RegisterClassExW(&wc);
     }
@@ -480,7 +750,7 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
     HWND hwnd = CreateWindowExW(
         0, className, L"FruityEditor",
         WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
-        0, 0, w, h,
+        0, 0, clientW, clientH,
         reinterpret_cast<HWND>(parentHandle),
         nullptr, hInst, nullptr);
 
@@ -503,7 +773,7 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
         }
     }
 
-    SetTimer(hwnd, kRepaintTimerId, 16, nullptr); // ~60 FPS live sync + immediate 0ms push on interaction
+    SetTimer(hwnd, kRepaintTimerId, 16, nullptr);
     InvalidateRect(hwnd, nullptr, FALSE);
     return true;
 }
@@ -521,6 +791,10 @@ void PlatformWindow::detach() {
         DestroyWindow(hwnd);
         m_nativeHandle = 0;
     }
+    m_parentHandle = 0;
+    m_resizingGrip = false;
+    m_mouseDragging = false;
+    m_hoveringGrip = false;
     m_view = nullptr;
 }
 
@@ -535,8 +809,8 @@ int PlatformWindow::showPopupMenu(int x, int y, const std::vector<PopupMenuNode>
     HWND hwnd = reinterpret_cast<HWND>(m_nativeHandle);
 
     std::vector<std::unique_ptr<Win32OwnerDrawMenuItem>> drawPool;
-    std::vector<int> idToCommand; // 1-based win32 menu ID -> node.commandId
-    idToCommand.push_back(-1);    // index 0 unused
+    std::vector<int> idToCommand;
+    idToCommand.push_back(-1);
 
     const auto& gdiRes = FLMenuGdiResources::Instance();
 
@@ -603,7 +877,11 @@ int PlatformWindow::showPopupMenu(int x, int y, const std::vector<PopupMenuNode>
     HMENU hRoot = buildWin32Menu(buildWin32Menu, nodes, nodes.size() > 40);
     if (!hRoot) return -1;
 
-    POINT pt{x, y};
+    const float sc = uiLayoutScale();
+    POINT pt{
+        static_cast<LONG>(std::lround(static_cast<float>(x) * sc)),
+        static_cast<LONG>(std::lround(static_cast<float>(y) * sc))
+    };
     ClientToScreen(hwnd, &pt);
     int winCmd = static_cast<int>(TrackPopupMenu(
         hRoot, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
@@ -633,6 +911,25 @@ int PlatformWindow::showPopupList(int x, int y, const std::vector<std::string>& 
         nodes.push_back(std::move(n));
     }
     return showPopupMenu(x, y, nodes);
+}
+
+bool PlatformWindow::showZoomPopup(int x, int y) {
+    static constexpr float kScales[6] = {0.75f, 1.00f, 1.25f, 1.50f, 1.75f, 2.00f};
+    static const char* kLabels[6] = {
+        "UI Size: 75%", "UI Size: 100% (Default)", "UI Size: 125%",
+        "UI Size: 150%", "UI Size: 175%", "UI Size: 200%"
+    };
+    int curIdx = -1;
+    for (int i = 0; i < 6; ++i) {
+        if (std::fabs(m_userScale - kScales[i]) < 0.04f) curIdx = i;
+    }
+    std::vector<std::string> items(kLabels, kLabels + 6);
+    int sel = showPopupList(x, y, items, curIdx);
+    if (sel >= 0 && sel < 6) {
+        setUserScale(kScales[sel], true);
+        return true;
+    }
+    return false;
 }
 
 std::string PlatformWindow::openWavFileDialog(const std::string& initialDir) {

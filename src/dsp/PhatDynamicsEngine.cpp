@@ -5,10 +5,15 @@ namespace fwt::dsp {
 namespace {
 
 constexpr float kLn10Over20 = 0.11512925464970228f; // ln(10) / 20
+constexpr float kLn10Over10 = 0.23025850929940457f; // ln(10) / 10
 constexpr float kPowerFloor = 1e-12f;               // -120 dBFS power floor
 
 inline float dbToLinear(float db) noexcept {
     return std::exp(db * kLn10Over20);
+}
+
+inline float dbToPower(float db) noexcept {
+    return std::max(kPowerFloor, std::exp(db * kLn10Over10));
 }
 
 inline float powerToDb(float powerSq) noexcept {
@@ -48,11 +53,11 @@ void PhatDynamicsEngine::reset() noexcept {
     m_audioCrossover.reset();
     m_scCrossover.reset();
     for (auto& bs : m_bandState) {
-        bs.fastRmsSqL = 0.0f;
-        bs.fastRmsSqR = 0.0f;
         bs.envPowerSq = kPowerFloor;
         bs.smoothedTotalGainLin = 1.0f;
     }
+    m_waitingFirstAudio = true;
+    m_wakeFade = 0.0f;
     m_monWriteIdx.store(0, std::memory_order_relaxed);
     m_monFilled.store(0, std::memory_order_relaxed);
     m_monSampleCounter = 0;
@@ -88,12 +93,10 @@ void PhatDynamicsEngine::processBlock(
     }
 
     const float fs = static_cast<float>(m_sampleRate);
-    // 5.0 ms pre-integration window for Ableton's RMS mode; instantaneous in Peak mode
-    const float alphaFastRms = params.rmsMode
-        ? std::exp(-1.0f / std::max(1.0f, 0.005f * fs))
-        : 0.0f;
     // Ultra-short 0.6 ms anti-zipper gain smoother so extreme limiting never produces sample steps
     const float alphaVcaSmooth = std::exp(-1.0f / std::max(1.0f, 0.0006f * fs));
+    // 4.0 ms raised-cosine/linear wake-up crossfade after reset() so hot-inserting on playing audio never clicks!
+    const float wakeFadeStep = 1.0f / std::max(32.0f, 0.0040f * fs);
 
     const float timeMul = std::clamp(params.timeScale, 0.05f, 10.0f);
     float alphaAtt[3]{}, alphaRel[3]{}, inGainLin[3]{};
@@ -101,7 +104,9 @@ void PhatDynamicsEngine::processBlock(
     for (int b = 0; b < 3; ++b) {
         const auto& bp = params.bands[b];
         if (bp.solo) anySolo = true;
-        const float attSec = std::max(0.00008f, bp.attackMs * 0.001f * timeMul);
+        // True 1st-order ballistics: in Peak mode attack captures 3x faster than RMS power integration
+        const float modeAttScale = params.rmsMode ? 1.0f : 0.35f;
+        const float attSec = std::max(0.00008f, bp.attackMs * 0.001f * timeMul * modeAttScale);
         const float relSec = std::max(0.002f, bp.releaseMs * 0.001f * timeMul);
         alphaAtt[b]  = std::exp(-1.0f / (attSec * fs));
         alphaRel[b]  = std::exp(-1.0f / (relSec * fs));
@@ -156,34 +161,65 @@ void PhatDynamicsEngine::processBlock(
         float wetSumR = 0.0f;
         float netDynAvg = 0.0f;
 
+        const float rawInputPowerSq = std::max({
+            dryInL * dryInL, dryInR * dryInR,
+            alignedDryL * alignedDryL, alignedDryR * alignedDryR
+        });
+
+        // Dormant Cold-Start Protection:
+        // Never wind up +48 dB (251x) upward VCA gain on post-reset digital silence (0.00000)!
+        if (m_waitingFirstAudio) {
+            if (rawInputPowerSq < 1e-11f) {
+                float outL = alignedDryL * masterOutLin;
+                float outR = alignedDryR * masterOutLin;
+                if (!std::isfinite(outL) || std::fabs(outL) < 1e-20f) outL = 0.0f;
+                if (!std::isfinite(outR) || std::fabs(outR) < 1e-20f) outR = 0.0f;
+                mainOut[n][0] = outL;
+                mainOut[n][1] = outR;
+                continue;
+            }
+            // First active audio frame arrived! Pre-seed all 3 band envelopes so there is ZERO cold-start upward pop!
+            m_waitingFirstAudio = false;
+            m_wakeFade = 0.0f;
+            for (int b = 0; b < 3; ++b) {
+                const auto& bp = params.bands[b];
+                auto& bs = m_bandState[b];
+                const float dL = detBandsL[b] * inGainLin[b];
+                const float dR = detBandsR[b] * inGainLin[b];
+                const float initBandSq = std::max({dL * dL, dR * dR, rawInputPowerSq * inGainLin[b] * inGainLin[b] * 0.35f});
+                // Seed at least at belowThresDb so upward compressor starts from neutral 0 dB lift instead of +36.1 dB!
+                bs.envPowerSq = std::max(initBandSq, dbToPower(bp.belowThresDb));
+                const float seedDb = powerToDb(bs.envPowerSq);
+                const BandGainBreakdown gb = EvaluateBandDynamicCurve(seedDb, seedDb, bp, params);
+                bs.smoothedTotalGainLin = (bp.state == PhatBandState::Mute || (anySolo && !bp.solo))
+                    ? 0.0f
+                    : dbToLinear(gb.totalAppliedDb);
+            }
+        }
+
         for (int b = 0; b < 3; ++b) {
             const auto& bp = params.bands[b];
             auto& bs = m_bandState[b];
 
-            // 1. Pre-detector input gain (+5.20 dB in Ableton OTT)
+            // 1. Pre-detector input gain
             const float dL = detBandsL[b] * inGainLin[b];
             const float dR = detBandsR[b] * inGainLin[b];
             const float sqL = dL * dL;
             const float sqR = dR * dR;
+            const float peakPowerSq = std::max(sqL, sqR);
+            const float linkedPowerSq = params.rmsMode ? (0.5f * (sqL + sqR)) : peakPowerSq;
 
-            float linkedPowerSq = 0.0f;
-            if (params.rmsMode) {
-                bs.fastRmsSqL = alphaFastRms * bs.fastRmsSqL + (1.0f - alphaFastRms) * sqL;
-                bs.fastRmsSqR = alphaFastRms * bs.fastRmsSqR + (1.0f - alphaFastRms) * sqR;
-                linkedPowerSq = std::max(bs.fastRmsSqL, bs.fastRmsSqR);
-            } else {
-                linkedPowerSq = std::max(sqL, sqR);
-            }
-
-            // 2. Unified Power Envelope Ballistics:
-            //    - Rising energy -> Attack (13.5 / 22.4 / 47.8 ms; exits -90 dB floor on sample 0!)
-            //    - Falling energy -> Release (132 / 282 ms; smooth constant dB/s glide into Below boost!)
+            // 2. Single-Stage 1st-Order Power Envelope Ballistics (zero 2nd-order lag on transients!)
             const float coeff = (linkedPowerSq > bs.envPowerSq) ? alphaAtt[b] : alphaRel[b];
             bs.envPowerSq = coeff * bs.envPowerSq + (1.0f - coeff) * linkedPowerSq;
             if (bs.envPowerSq < kPowerFloor) bs.envPowerSq = kPowerFloor;
 
             const float detLevelDb = powerToDb(bs.envPowerSq);
-            const BandGainBreakdown gb = EvaluateBandStaticCurve(detLevelDb, bp, params);
+            // Upward Transient Crest Guard:
+            // For any steady-state sine A*sin(wt), 0.5 * peakPowerSq <= 0.5 * A^2 == RMS power (0.000 dB steady-state impact!),
+            // while on a sudden transient after 10s of quiet noise, 0.5 * peakPowerSq instantly prevents stale +36 dB upward boost!
+            const float belowGuardDb = powerToDb(std::max(bs.envPowerSq, 0.5f * peakPowerSq));
+            const BandGainBreakdown gb = EvaluateBandDynamicCurve(detLevelDb, belowGuardDb, bp, params);
 
             const float targetGainLin = (bp.state == PhatBandState::Mute || (anySolo && !bp.solo))
                 ? 0.0f
@@ -211,9 +247,15 @@ void PhatDynamicsEngine::processBlock(
         }
         netDynAvg *= (1.0f / 3.0f);
 
-        // 3. Phase-Coherent Maximus LMH Mix + Master Output + Optional Soft Ceiling
-        float outL = (alignedDryL * (1.0f - lmhMix) + wetSumL * lmhMix) * masterOutLin;
-        float outR = (alignedDryR * (1.0f - lmhMix) + wetSumR * lmhMix) * masterOutLin;
+        // 3. Phase-Coherent LMH Mix + Clickless 4ms Post-Reset Wake Ramp + Master Output + Optional Soft Ceiling
+        float effWetMix = lmhMix;
+        if (m_wakeFade < 1.0f) {
+            m_wakeFade = std::min(1.0f, m_wakeFade + wakeFadeStep);
+            const float smoothWake = m_wakeFade * m_wakeFade * (3.0f - 2.0f * m_wakeFade);
+            effWetMix *= smoothWake;
+        }
+        float outL = (alignedDryL * (1.0f - effWetMix) + wetSumL * effWetMix) * masterOutLin;
+        float outR = (alignedDryR * (1.0f - effWetMix) + wetSumR * effWetMix) * masterOutLin;
 
         if (params.softCeiling) {
             outL = softClip0dB(outL);

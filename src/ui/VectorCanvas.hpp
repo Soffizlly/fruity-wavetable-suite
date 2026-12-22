@@ -17,9 +17,21 @@ class VectorCanvas {
 public:
     VectorCanvas(int width = 1, int height = 1);
 
+    // Resizes logical canvas at 1.0x scale (backward-compatible)
     void resize(int width, int height);
-    int width() const noexcept { return m_width; }
-    int height() const noexcept { return m_height; }
+
+    // Resizes logical design canvas with native vector & font rasterization scale (userZoom * systemDpiScale)
+    void resizeLogical(int logicalWidth, int logicalHeight, float scale);
+
+    // Logical dimensions (used by all plugin/widget layouts)
+    int width() const noexcept { return m_logicalWidth; }
+    int height() const noexcept { return m_logicalHeight; }
+
+    // Physical backing framebuffer dimensions & active vector scale
+    int physWidth() const noexcept { return m_width; }
+    int physHeight() const noexcept { return m_height; }
+    float scale() const noexcept { return m_scale; }
+
     uint32_t* pixels() noexcept { return m_pixels.data(); }
     const uint32_t* pixels() const noexcept { return m_pixels.data(); }
 
@@ -31,7 +43,7 @@ public:
     void strokeRect1px(int x, int y, int w, int h, Color color) noexcept;
     void fillVerticalGradient(int x, int y, int w, int h, Color topColor, Color bottomColor) noexcept;
 
-    // Flat panel with 1px dark outer groove & optional 1px inner top bevel (classic Ogun/Slicex/VFX section)
+    // Flat panel with 1px dark outer groove (classic Ogun/Slicex/VFX VB_PlainRounded section)
     void drawFLFlatPanel(int x, int y, int w, int h, Color bgColor, bool innerTopBevel = true) noexcept;
 
     // Chamfered (45-deg cut top corners) tab exactly like VFX Envelope's "Velocity | Pitch | Pan | Mod X | Mod Y"
@@ -46,7 +58,13 @@ public:
     void fillCircleGradient(float cx, float cy, float radius, Color topColor, Color bottomColor) noexcept;
     void strokeCircle(float cx, float cy, float radius, float thickness, Color color) noexcept;
 
-    // Matte crisp vector arc (glowRadius defaults to 0.0f for authentic matte FL Studio vector look)
+    // Authentic FL Studio / Maximus straight-horizontal-bevel machined TVectorWheel cap (rasterized at native physical DPI!)
+    void drawStraightBevelKnobCap(float cx, float cy, float capRadius,
+                                  Color bevTop, Color bevBot,
+                                  Color faceTop, Color faceBot,
+                                  Color creaseCol, Color topRimCol) noexcept;
+
+    // Matte crisp vector arc
     void drawArc(float cx, float cy, float radius, float thickness,
                  float startAngleRad, float endAngleRad, Color color, float glowRadius = 0.0f) noexcept;
 
@@ -54,7 +72,7 @@ public:
     void drawFlatArc(float cx, float cy, float radius, float thickness,
                      float startAngleRad, float endAngleRad, Color color) noexcept;
 
-    // Anti-aliased solid filled triangle (for TVectorDigiWheel stacked arrows & Maximus flow connectors)
+    // Anti-aliased solid filled triangle
     void fillTriangleAA(float x0, float y0, float x1, float y1, float x2, float y2, Color color) noexcept;
 
     void drawLineAA(float x0, float y0, float x1, float y1, float thickness, Color color) noexcept;
@@ -64,7 +82,7 @@ public:
     void fillSliceOcclusionSkirt(const PointF* pts, int count, float fixedFloorY, Color fillColor) noexcept;
     void fill3DRibbonBetweenSlices(const PointF* backPts, const PointF* frontPts, int count, Color litColor, Color shadeColor) noexcept;
 
-    // Typography supporting official FL Studio Cuprum.ttf + slanted Ogun/VFX headers + Segoe UI
+    // Typography supporting official FL Studio fonts at native physical High-DPI resolution
     void drawText(float x, float y, const std::string& text, float fontSizePx,
                   Color color, TextAlign align = TextAlign::Left, bool bold = false) noexcept;
     void drawTextRole(float x, float y, const std::string& text, float fontSizePx,
@@ -80,18 +98,26 @@ public:
     void drawQuickTextVerticalUp(float x, float y, const std::string& utf8Text,
                                  Color color, const QuickFontStyle& style) noexcept;
 
-    // Image-Line TVectorGradient radial spotlight / vignette lighting overlay (Color = 0xA0A0A0A0, Tension = 0.4)
+    // Image-Line TVectorGradient radial spotlight / vignette lighting overlay
     void applyFLVectorGradient(const RectI& rect, float xOffset, float yOffset,
                                float lightness, float tension) noexcept;
+
+    // Bottom-right FL Studio resizable window corner grip
+    void drawResizeCornerGrip(bool hovered = false, Color accentColor = FLTheme::kFLAmber) noexcept;
 
     bool saveToBmp(const std::string& filePath) const;
     void blendPixel(int px, int py, Color src) noexcept;
 
 private:
+    int m_logicalWidth = 1;
+    int m_logicalHeight = 1;
+    float m_scale = 1.0f;
     int m_width = 1;
     int m_height = 1;
     RectI m_clip{0, 0, 1, 1};
     std::vector<uint32_t> m_pixels;
+
+    void fillPhysicalRect(int px0, int py0, int px1, int py1, Color color) noexcept;
 };
 
 } // namespace fwt::ui

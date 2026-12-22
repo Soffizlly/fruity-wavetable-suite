@@ -12,7 +12,12 @@ namespace fwt::plugins {
 namespace {
 
 constexpr uint32_t kStateMagic = 0x46575432u; // "FWT2"
-constexpr uint32_t kStateVersion = 2u;
+constexpr uint32_t kStateVersion = 3u;
+
+void repaintFromHubCallback(void* ctx) noexcept {
+    if (!ctx) return;
+    static_cast<ui::PlatformWindow*>(ctx)->requestRepaint();
+}
 
 std::string defaultWavetableLibraryDir() {
     const char* home = std::getenv("USERPROFILE");
@@ -41,11 +46,17 @@ const std::array<core::ParamSpec, kWTParam_Count> kParamSpecs = {{
 char gLongName[]  = "Fruity Wavetable";
 char gShortName[] = "Wavetable";
 
+#ifdef __APPLE__
+constexpr int kPlatformPlugFlags = FPF_Type_FullGen | FPF_CantSmartDisable | FPF_MacNeedsNSView;
+#else
+constexpr int kPlatformPlugFlags = FPF_Type_FullGen | FPF_CantSmartDisable;
+#endif
+
 TFruityPlugInfo gPlugInfo = {
     CurrentSDKVersion,
     gLongName,
     gShortName,
-    FPF_Type_FullGen | FPF_CantSmartDisable,
+    kPlatformPlugFlags,
     kWTParam_Count,
     0,
     0,
@@ -155,7 +166,7 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
     switch (ID) {
         case FPD_ShowEditor:
             if (Value == 0) {
-                link::FruityLinkHub::Instance().setWavetableEditorHwnd(m_hubSlot, 0);
+                link::FruityLinkHub::Instance().setWavetableEditorHwnd(m_hubSlot, 0, nullptr, nullptr);
                 m_window.detach();
                 EditorHandle = 0;
             } else {
@@ -164,10 +175,18 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
                     link::FruityLinkHub::Instance().updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
                 }
                 m_window.attach(Value, this);
-                EditorHandle = reinterpret_cast<HWND>(m_window.nativeHandle());
-                link::FruityLinkHub::Instance().setWavetableEditorHwnd(m_hubSlot, m_window.nativeHandle());
+                EditorHandle = (HWND)(m_window.nativeHandle());
+                link::FruityLinkHub::Instance().setWavetableEditorHwnd(
+                    m_hubSlot, m_window.nativeHandle(), &m_window, &repaintFromHubCallback);
+                if (m_host) {
+                    m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+                }
             }
             return 0;
+
+        case FPD_WindowMinMax:
+            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            return 1;
 
         case FPD_SetSampleRate:
             if (Value > 0) {
@@ -327,6 +346,9 @@ void _stdcall FruityWavetablePlugin::SaveRestoreState(IStream* Stream, BOOL Save
         if (pathLen > 0) {
             Stream->Write(pathStr.data(), pathLen, &written);
         }
+
+        float uiScale = m_window.userScale();
+        Stream->Write(&uiScale, sizeof(uiScale), &written);
     } else {
         ULONG readBytes = 0;
         uint32_t magic = 0, ver = 0;
@@ -371,6 +393,13 @@ void _stdcall FruityWavetablePlugin::SaveRestoreState(IStream* Stream, BOOL Save
             Stream->Read(savedPath.data(), pathLen, &readBytes);
             if (std::filesystem::exists(std::filesystem::u8path(savedPath))) {
                 loadWavetableFromFile(savedPath);
+            }
+        }
+
+        if (ver >= 3u) {
+            float savedScale = 1.0f;
+            if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
+                m_window.setUserScale(savedScale, m_window.isOpen());
             }
         }
 
@@ -434,7 +463,11 @@ void _stdcall FruityWavetablePlugin::Eff_Render(PWAV32FS, PWAV32FS, int) {}
 void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length) {
     if (!DestBuffer || Length <= 0) return;
 
-    if (!m_inPatcher || m_params[kWTParam_Enabled].load(std::memory_order_relaxed) == 0) {
+    auto& hub = link::FruityLinkHub::Instance();
+    if (m_params[kWTParam_Enabled].load(std::memory_order_relaxed) == 0) {
+        if (m_hubSlot >= 0) {
+            hub.publishWavetableRenderBlock(m_hubSlot, 0ULL, nullptr);
+        }
         Length = 0;
         return;
     }
@@ -452,43 +485,63 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
         }
     }
 
+    // Update UI status badges from any cable-connected or claimed Warp Distortion / Unison modules
+    link::LinkedSynthesisState visLinked;
+    hub.queryLinkedState(m_instanceUid, visLinked, false);
+    m_uiHasWrap.store(visLinked.hasLinkedWrap, std::memory_order_relaxed);
+    m_uiHasUnison.store(visLinked.hasLinkedUnison, std::memory_order_relaxed);
+
     if (!m_engine.hasPendingAudio()) {
-        Length = 0;
+        // When idle in Patcher/Mixer, emit the silent -220 dBFS (1e-11f) balanced anti-phase cable beacon
+        // so downstream Fruity Warp Distortion & Fruity Unison auto-detect the yellow audio cable immediately!
+        if (m_hubSlot >= 0) {
+            link::CableTracer::WriteIdleBeacon(reinterpret_cast<float (*)[2]>(DestBuffer), Length, m_hubSlot);
+            hub.publishWavetableRenderBlock(m_hubSlot, 0ULL, nullptr);
+        } else {
+            Length = 0;
+        }
         return;
     }
 
-    link::LinkedSynthesisState linked;
-    link::FruityLinkHub::Instance().queryLinkedState(m_instanceUid, linked);
-    m_uiHasWrap.store(linked.hasLinkedWrap, std::memory_order_relaxed);
-    m_uiHasUnison.store(linked.hasLinkedUnison, std::memory_order_relaxed);
+    // In Cable-First Architecture (v0.1.9), Fruity Warp Distortion & Fruity Unison process audio downstream
+    // on the Patcher yellow cable / Mixer insert slot, so Gen_Render outputs clean generator voices without double-processing!
+    link::LinkedSynthesisState synthLinked;
+    hub.queryLinkedState(m_instanceUid, synthLinked, true);
 
     dsp::ExternalOscillatorSource extSrc{};
     const dsp::ExternalOscillatorSource* extSrcPtr = nullptr;
-    if (linked.hasValidExternalFrom && linked.extMod.blob) {
-        extSrc.samplerCtx = linked.extMod.blob;
+    if (synthLinked.hasValidExternalFrom && synthLinked.extMod.blob) {
+        extSrc.samplerCtx = synthLinked.extMod.blob;
         extSrc.sampleFn = [](const void* ctx, float wtPos, float ph, float nf) noexcept -> float {
             return static_cast<const link::SharedWavetableBlob*>(ctx)->sampleBandlimited(wtPos, ph, nf);
         };
-        extSrc.core = linked.extMod.core;
-        extSrc.selfWarp = linked.extMod.selfWarp;
+        extSrc.core = synthLinked.extMod.core;
+        extSrc.selfWarp = synthLinked.extMod.selfWarp;
         extSrcPtr = &extSrc;
     }
 
-    // Gen_Render writes into FL's fresh generator buffer cleanly
     std::memset(DestBuffer, 0, static_cast<size_t>(Length) * sizeof(TWAV32FS));
 
     intptr_t finishedTags[dsp::kMaxPolyNotes]{};
     int finishedCount = 0;
+    dsp::VoiceCouplingSnapshot voiceSnap{};
 
     m_engine.renderBlock(
         DestBuffer,
         Length,
         buildCoreParams(),
-        linked.warp,
-        linked.unison,
+        synthLinked.warp,
+        synthLinked.unison,
         extSrcPtr,
         finishedTags,
-        finishedCount);
+        finishedCount,
+        &voiceSnap);
+
+    if (m_hubSlot >= 0) {
+        const uint64_t blockHash = link::CableTracer::ComputeAudioBlockHash(
+            reinterpret_cast<const float (*)[2]>(DestBuffer), Length);
+        hub.publishWavetableRenderBlock(m_hubSlot, blockHash, &voiceSnap);
+    }
 
     if (m_host) {
         for (int i = 0; i < finishedCount; ++i) {
@@ -708,7 +761,7 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         c.drawQuickText(r.centerX(), static_cast<float>(r.y) + 2.5f, txt,
                         linked ? 0xFF1A1D21 : 0xFF7D838A, st, ui::TextAlign::Center);
     };
-    drawLinkPill(Layout::kWrapPill, "Wrap", m_uiHasWrap.load());
+    drawLinkPill(Layout::kWrapPill, "Warp", m_uiHasWrap.load());
     drawLinkPill(Layout::kUnisonPill, "Unison", m_uiHasUnison.load());
 
     // Draw inactive tab FIRST and active tab ON TOP so the overlapping diagonal wing merges seamlessly like VFX Envelope!
@@ -764,11 +817,22 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         extPreviewPtr = &extPreview;
     }
 
+    ui::FLWidgets::WavetablePreviewShaperFn shaperFn = nullptr;
+    const void* shaperCtx = nullptr;
+    if (ls.hasLinkedWrap && ls.warp.enabled && ls.warp.hasActiveDistortionStage()) {
+        shaperFn = [](float sample, const void* ctx) noexcept -> float {
+            const auto* wp = static_cast<const dsp::WarpParams*>(ctx);
+            return dsp::ApplyPreviewPostShaper(sample, sample, *wp);
+        };
+        shaperCtx = &ls.warp;
+    }
+
     ui::FLWidgets::DrawFLWavetableGraph(
         c, Layout::kGraph, wtSnap.get(),
         core.wtPos, core.phaseOffset,
         ls.warp, ls.hasLinkedUnison ? &ls.unison : nullptr,
-        m_view3D, m_dragHovering, extPreviewPtr);
+        m_view3D, m_dragHovering, extPreviewPtr,
+        shaperFn, shaperCtx);
 
     // 4. Lower Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
     c.drawFLFlatPanel(Layout::kPanelPhase.x, Layout::kPanelPhase.y, Layout::kPanelPhase.w, Layout::kPanelPhase.h, ui::FLTheme::kPanelMain);
@@ -801,12 +865,12 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     c.drawTextRole(static_cast<float>(Layout::kPanelVfx.x) + 9.0f, 327.0f, "Mod Y", 11.5f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
     ui::FLWidgets::DrawFLDropdown(c, Layout::kModYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget);
 
-    // 5. Official FL Studio Bottom Watermark + Enable LED Footer
-    ui::FLWidgets::DrawFLFooterBar(c, Layout::kFooterY, Layout::kFooterH, "FRUITY", "Wavetable", enabled, &m_enableHitRect);
-
-    if (!m_inPatcher) {
-        ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
-    }
+    // 5. Bespoke Vector Logo + High-DPI Zoom Pill + Enable LED Footer + Resize Corner Grip
+    ui::FLWidgets::DrawFLFooterBar(
+        c, Layout::kFooterY, Layout::kFooterH,
+        "FRUITY", "Wavetable", enabled,
+        &m_enableHitRect, m_window.userScale(), &m_zoomHitRect);
+    c.drawResizeCornerGrip(false);
 }
 
 void FruityWavetablePlugin::onTimerTick() {
@@ -814,7 +878,6 @@ void FruityWavetablePlugin::onTimerTick() {
 }
 
 void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
-    if (!m_inPatcher) return;
     if (m_hubSlot >= 0) {
         link::FruityLinkHub::Instance().touchWavetable(m_hubSlot);
     }
@@ -844,6 +907,10 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         setParamFromUI(kWTParam_Enabled, m_params[kWTParam_Enabled].load() ? 0 : 1);
         return;
     }
+    if (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y)) {
+        m_window.showZoomPopup(m_zoomHitRect.x, m_zoomHitRect.y - 120);
+        return;
+    }
 
     if (Layout::kTab2D.contains(x, y)) {
         m_view3D = false;
@@ -861,7 +928,8 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         if (m_host) {
             char msg[128]{};
             std::snprintf(msg, sizeof(msg), "%s",
-                          claimed ? "Linked Fruity Wrap to this Wavetable" : "Add Fruity Wrap inside Patcher to link");
+                          claimed ? "Linked Fruity Warp Distortion to this Wavetable"
+                                  : "Connect Fruity Warp Distortion via yellow audio cable in Patcher");
             m_host->OnHint(HostTag, msg);
         }
         Idle_Public();
@@ -1102,8 +1170,6 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
 }
 
 void FruityWavetablePlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
-
     if (m_scrubbingViewer) {
         float sensitivity = mods.ctrl ? 500.0f : 150.0f;
         float delta = static_cast<float>(m_dragStartY - y) / sensitivity;
@@ -1143,7 +1209,6 @@ void FruityWavetablePlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyM
 }
 
 void FruityWavetablePlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
     int pid = hitTestParam(x, y);
     if (pid < 0 && Layout::kGraph.contains(x, y)) pid = kWTParam_WtPos;
     if (pid >= 0) {
@@ -1172,10 +1237,43 @@ void FruityWavetablePlugin::onFileDropped(const std::string& utf8FilePath) {
     }
 }
 
+ui::CursorKind FruityWavetablePlugin::onQueryCursor(int x, int y) const noexcept {
+    if (m_draggingParam >= 0 || m_scrubbingViewer) {
+        return ui::CursorKind::SizeNS;
+    }
+    const int pid = hitTestParam(x, y);
+    if (pid == kWTParam_ModXTarget || pid == kWTParam_ModYTarget) {
+        return ui::CursorKind::Hand;
+    }
+    if (pid >= 0 || Layout::kGraph.contains(x, y)) {
+        return ui::CursorKind::SizeNS;
+    }
+    if (Layout::kTab2D.contains(x, y) || Layout::kTab3D.contains(x, y) ||
+        Layout::kSlotBadge.contains(x, y) || Layout::kWrapPill.contains(x, y) ||
+        Layout::kUnisonPill.contains(x, y) || Layout::kOpenBtn.contains(x, y) ||
+        Layout::kWtDropdown.contains(x, y) || Layout::kPrevBtn.contains(x, y) ||
+        Layout::kNextBtn.contains(x, y) || m_enableHitRect.contains(x, y) ||
+        (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y))) {
+        return ui::CursorKind::Hand;
+    }
+    return ui::CursorKind::Arrow;
+}
+
+void FruityWavetablePlugin::onUserScaleChanged(float /*newUserScale*/) {
+    if (m_host) {
+        m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        m_host->Dispatcher(HostTag, FHD_SetDirty, 0, 0);
+    }
+}
+
 } // namespace fwt::plugins
 
 #ifndef FWT_STATIC_TEST_BUILD
+#ifdef __APPLE__
+extern "C" __attribute__((visibility("default"))) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#else
 extern "C" __declspec(dllexport) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#endif
     if (!Host) return nullptr;
     return new fwt::plugins::FruityWavetablePlugin(Tag, Host);
 }

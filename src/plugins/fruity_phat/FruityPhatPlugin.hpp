@@ -99,6 +99,8 @@ public:
     void onMouseUp(int x, int y, ui::MouseButton button, ui::KeyModifiers mods) override;
     void onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) override;
     void onMouseLeave() override;
+    ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
+    void onUserScaleChanged(float newUserScale) override;
 
     // Test & inspection helpers
     void setDisplayMode(ui::FLWidgets::PhatDisplayMode mode) noexcept { m_displayMode = mode; }

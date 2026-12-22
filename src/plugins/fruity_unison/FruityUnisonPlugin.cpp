@@ -9,9 +9,10 @@ namespace fwt::plugins {
 
 namespace {
 
-constexpr uint32_t kUnisonStateMagic = 0x46554E49u; // "FUNI"
-constexpr uint32_t kUnisonStateVersion = 3u;
-constexpr int kLegacyV2ParamCount = 10;
+constexpr uint32_t kUnisonStateMagic   = 0x46554E49u; // "FUNI"
+constexpr uint32_t kUnisonStateVersion = 4u;
+constexpr int kLegacyV2ParamCount      = 10;
+constexpr int kLegacyV3ParamCount      = 13;
 
 const std::array<core::ParamSpec, kUnisonParam_Count> kUnisonSpecs = {{
     {"Unison Voices", "ORD",       1,      16,    1,     false, PT_Number},
@@ -27,16 +28,23 @@ const std::array<core::ParamSpec, kUnisonParam_Count> kUnisonSpecs = {{
     {"Stereo Pan Fan","PAN FAN",   0,      10000, 10000, false, PT_Percent}, // 100% = Serum Hard L/R Alternating
     {"Phase Scatter", "RAND",      0,      10000, 10000, false, PT_Percent}, // 100% = Shuffled Uniform Phase Scatter
     {"Analog Drift",  "DRIFT",     0,      10000, 1000,  false, PT_Percent}, // 10% = Subtle Organic Analog Micro-Drift
+    {"Dry / Wet Mix", "MIX",       0,      10000, 10000, false, PT_Percent}, // 100% Wet default
 }};
 
 char gUnisonLongName[]  = "Fruity Unison";
 char gUnisonShortName[] = "Unison";
 
+#ifdef __APPLE__
+constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
+#else
+constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable;
+#endif
+
 TFruityPlugInfo gUnisonPlugInfo = {
     CurrentSDKVersion,
     gUnisonLongName,
     gUnisonShortName,
-    FPF_Type_Effect | FPF_CantSmartDisable,
+    kPlatformPlugFlags,
     kUnisonParam_Count,
     0,
     0,
@@ -46,11 +54,12 @@ TFruityPlugInfo gUnisonPlugInfo = {
 
 namespace UnisonLayout {
     // Top Toolbar (520 px wide — exact width match with Fruity Wavetable!)
-    constexpr ui::RectI kTargetDrop{54, 7, 158, 22};
-    constexpr ui::RectI kStackDrop{254, 7, 108, 22};
-    constexpr ui::RectI kModeDrop{404, 7, 108, 22};
+    constexpr ui::RectI kTargetDrop{42,  7, 142, 22};
+    constexpr ui::RectI kStackDrop {224, 7,  92, 22};
+    constexpr ui::RectI kModeDrop  {354, 7,  80, 22};
+    constexpr ui::RectI kMixBox    {464, 7,  48, 22};
 
-    // Middle Row: Core Unison Panel (pure Ogun TVectorDigiWheels — ZERO external +/- boxes!) + FL Orange Voice Analyzer
+    // Middle Row: Core Unison Panel (pure Ogun TVectorDigiWheels) + FL Orange Voice Analyzer
     constexpr ui::RectI kCorePanel{8, 42, 206, 156};
     constexpr ui::RectI kVoicesBox{30, 74, 62, 23};
     constexpr ui::RectI kRangeBox {124, 74, 62, 23};
@@ -82,6 +91,11 @@ namespace UnisonLayout {
     constexpr int kFooterH = 36;
 }
 
+void repaintFromHubCallback(void* ctx) noexcept {
+    if (!ctx) return;
+    static_cast<ui::PlatformWindow*>(ctx)->requestRepaint();
+}
+
 } // namespace
 
 FruityUnisonPlugin::FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
@@ -111,7 +125,7 @@ FruityUnisonPlugin::FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plug
 
 FruityUnisonPlugin::~FruityUnisonPlugin() {
     if (m_hubSlot >= 0) {
-        link::FruityLinkHub::Instance().setUnisonEditorHwnd(m_hubSlot, 0);
+        link::FruityLinkHub::Instance().setUnisonEditorHwnd(m_hubSlot, 0, nullptr, nullptr);
     }
     m_window.detach();
     if (m_hubSlot >= 0) {
@@ -124,33 +138,37 @@ void _stdcall FruityUnisonPlugin::DestroyObject() {
     delete this;
 }
 
-void FruityUnisonPlugin::setLinkedTargetUid(uint64_t targetUid) noexcept {
-    m_targetWtUid = targetUid;
+void FruityUnisonPlugin::setLinkedTargetUid(uint64_t targetUid, bool manualOverride) noexcept {
+    m_targetWtUid.store(targetUid, std::memory_order_relaxed);
+    m_manualTargetOverride.store(manualOverride && targetUid != 0, std::memory_order_relaxed);
+    if (!manualOverride) {
+        m_cableAutoLinked.store(targetUid != 0, std::memory_order_relaxed);
+    } else if (targetUid == 0) {
+        m_cableAutoLinked.store(false, std::memory_order_relaxed);
+    }
     syncToLinkHub();
 }
 
 void FruityUnisonPlugin::ensureAutoLink() noexcept {
-    auto& hub = link::FruityLinkHub::Instance();
-    // Adopt external one-click claim if user clicked "Unison" badge on Fruity Wavetable!
-    if (m_hubSlot >= 0) {
-        uint64_t hubTarget = hub.getUnisonTargetUid(m_hubSlot);
-        if (hubTarget != 0 && hubTarget != m_targetWtUid && hub.isWavetableActive(hubTarget)) {
-            m_targetWtUid = hubTarget;
-        }
+    if (m_effRenderActive.load(std::memory_order_relaxed) ||
+        m_manualTargetOverride.load(std::memory_order_relaxed)) {
+        return;
     }
-    if (m_targetWtUid == 0 || !hub.isWavetableActive(m_targetWtUid)) {
+    auto& hub = link::FruityLinkHub::Instance();
+    uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+    if (curTgt == 0 || !hub.isWavetableActive(curTgt)) {
         uint64_t def = hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Unison);
         if (def != 0) {
-            m_targetWtUid = def;
+            m_targetWtUid.store(def, std::memory_order_relaxed);
             syncToLinkHub();
         }
     }
 }
 
 std::string FruityUnisonPlugin::resolveScopedLabel(uint64_t uid) const {
-    if (uid == 0) return "None";
+    if (uid == 0) return "Audio In (Mixer)";
     auto& hub = link::FruityLinkHub::Instance();
-    if (!hub.isWavetableActive(uid)) return "None";
+    if (!hub.isWavetableActive(uid)) return "Audio In (Mixer)";
     auto scoped = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, uid);
     for (const auto& w : scoped) {
         if (w.uid == uid) return w.displayName;
@@ -178,7 +196,11 @@ dsp::UnisonParams FruityUnisonPlugin::buildUnisonParams() const noexcept {
 
 void FruityUnisonPlugin::syncToLinkHub() noexcept {
     if (m_hubSlot >= 0) {
-        link::FruityLinkHub::Instance().updateUnison(m_hubSlot, m_targetWtUid, buildUnisonParams());
+        link::FruityLinkHub::Instance().updateUnison(
+            m_hubSlot,
+            m_targetWtUid.load(std::memory_order_relaxed),
+            buildUnisonParams(),
+            false);
     }
 }
 
@@ -186,7 +208,7 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
     switch (ID) {
         case FPD_ShowEditor:
             if (Value == 0) {
-                link::FruityLinkHub::Instance().setUnisonEditorHwnd(m_hubSlot, 0);
+                link::FruityLinkHub::Instance().setUnisonEditorHwnd(m_hubSlot, 0, nullptr, nullptr);
                 m_window.detach();
                 EditorHandle = 0;
             } else {
@@ -195,15 +217,34 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
                 }
                 ensureAutoLink();
                 m_window.attach(Value, this);
-                EditorHandle = reinterpret_cast<HWND>(m_window.nativeHandle());
-                link::FruityLinkHub::Instance().setUnisonEditorHwnd(m_hubSlot, m_window.nativeHandle());
+                EditorHandle = (HWND)(m_window.nativeHandle());
+                link::FruityLinkHub::Instance().setUnisonEditorHwnd(
+                    m_hubSlot, m_window.nativeHandle(), &m_window, &repaintFromHubCallback);
+                if (m_host) {
+                    m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+                }
             }
+            return 0;
+
+        case FPD_WindowMinMax:
+            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            return 1;
+
+        case FPD_SetSampleRate:
+            if (Value > 0) {
+                m_audioEngine.setSampleRate(static_cast<float>(Value));
+            }
+            return 0;
+
+        case FPD_Flush:
+            m_audioEngine.reset();
             return 0;
 
         case FPD_PreferredNumIO:
             m_inPatcher = true;
-            if (Index == 0) return -1;
-            if (Index == 1) return -1;
+            // Real stereo audio effect in Patcher: 1 Stereo Audio Input (Yellow) -> 1 Stereo Audio Output (Yellow)
+            if (Index == 0) return 1;
+            if (Index == 1) return 1;
             if (Index == 2) return -1;
             return 0;
 
@@ -249,11 +290,30 @@ void _stdcall FruityUnisonPlugin::Idle_Public() {
     if (m_mixerTrackIdx < 0) {
         m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
     }
-    uint64_t prev = m_targetWtUid;
-    std::string prevLbl = resolveScopedLabel(prev);
+    auto& hub = link::FruityLinkHub::Instance();
+    const uint64_t prev = m_targetWtUid.load(std::memory_order_relaxed);
+    const std::string prevLbl = resolveScopedLabel(prev);
+
+    if (m_hubSlot >= 0) {
+        uint64_t hubTarget = hub.getUnisonTargetUid(m_hubSlot);
+        if (hubTarget != prev && hubTarget != 0 && hub.isWavetableActive(hubTarget)) {
+            m_targetWtUid.store(hubTarget, std::memory_order_relaxed);
+            m_manualTargetOverride.store(true, std::memory_order_relaxed);
+        }
+    }
+
     ensureAutoLink();
+
+    uint64_t cur = m_targetWtUid.load(std::memory_order_relaxed);
+    if (cur != 0 && !hub.isWavetableActive(cur)) {
+        m_targetWtUid.store(0, std::memory_order_relaxed);
+        m_cableAutoLinked.store(false, std::memory_order_relaxed);
+        m_manualTargetOverride.store(false, std::memory_order_relaxed);
+        cur = 0;
+    }
+
     syncToLinkHub();
-    if ((m_targetWtUid != prev || resolveScopedLabel(m_targetWtUid) != prevLbl) && m_window.isOpen()) {
+    if ((cur != prev || resolveScopedLabel(cur) != prevLbl) && m_window.isOpen()) {
         m_window.requestRepaint();
     }
 }
@@ -263,16 +323,23 @@ void _stdcall FruityUnisonPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
     if (Save) {
         ULONG written = 0;
         uint32_t magic = kUnisonStateMagic;
-        uint32_t ver = kUnisonStateVersion;
+        uint32_t ver   = kUnisonStateVersion;
+        uint64_t tgtUid = m_manualTargetOverride.load(std::memory_order_relaxed)
+            ? m_targetWtUid.load(std::memory_order_relaxed)
+            : 0ULL;
+
         Stream->Write(&magic, sizeof(magic), &written);
         Stream->Write(&ver, sizeof(ver), &written);
-        Stream->Write(&m_targetWtUid, sizeof(m_targetWtUid), &written);
+        Stream->Write(&tgtUid, sizeof(tgtUid), &written);
 
         int32_t rawVals[kUnisonParam_Count]{};
         for (int i = 0; i < kUnisonParam_Count; ++i) {
             rawVals[i] = m_params[i].load(std::memory_order_relaxed);
         }
         Stream->Write(rawVals, sizeof(rawVals), &written);
+
+        float uiScale = m_window.userScale();
+        Stream->Write(&uiScale, sizeof(uiScale), &written);
     } else {
         ULONG readBytes = 0;
         uint32_t magic = 0, ver = 0;
@@ -280,23 +347,37 @@ void _stdcall FruityUnisonPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
             return;
         }
         Stream->Read(&ver, sizeof(ver), &readBytes);
+        uint64_t tgtUid = 0;
         if (magic == kUnisonStateMagic && ver <= kUnisonStateVersion) {
-            Stream->Read(&m_targetWtUid, sizeof(m_targetWtUid), &readBytes);
+            Stream->Read(&tgtUid, sizeof(tgtUid), &readBytes);
         } else if (magic != 0x46554E33u) {
             return;
         }
+        m_targetWtUid.store(tgtUid, std::memory_order_relaxed);
+        m_manualTargetOverride.store(tgtUid != 0, std::memory_order_relaxed);
 
         for (int i = 0; i < kUnisonParam_Count; ++i) {
             m_params[i].store(kUnisonSpecs[i].defaultVal, std::memory_order_relaxed);
         }
 
-        const int countToRead = (ver >= 3u) ? kUnisonParam_Count : kLegacyV2ParamCount;
+        int countToRead = kLegacyV2ParamCount;
+        if (ver >= 4u) countToRead = kUnisonParam_Count;
+        else if (ver == 3u) countToRead = kLegacyV3ParamCount;
+
         int32_t rawVals[kUnisonParam_Count]{};
         Stream->Read(rawVals, static_cast<ULONG>(countToRead * sizeof(int32_t)), &readBytes);
         for (int i = 0; i < countToRead; ++i) {
             m_params[i].store(std::clamp(rawVals[i], kUnisonSpecs[i].minVal, kUnisonSpecs[i].maxVal),
                               std::memory_order_relaxed);
         }
+
+        if (ver >= 4u) {
+            float savedScale = 1.0f;
+            if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
+                m_window.setUserScale(savedScale, m_window.isOpen());
+            }
+        }
+
         ensureAutoLink();
         syncToLinkHub();
         m_window.requestRepaint();
@@ -342,8 +423,81 @@ int _stdcall FruityUnisonPlugin::ProcessParam(int Index, int Value, int RECFlags
 }
 
 void _stdcall FruityUnisonPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestBuffer, int Length) {
-    if (SourceBuffer && DestBuffer && SourceBuffer != DestBuffer && Length > 0) {
-        std::memmove(DestBuffer, SourceBuffer, static_cast<size_t>(Length) * sizeof(TWAV32FS));
+    if (!SourceBuffer || !DestBuffer || Length <= 0) return;
+
+    m_effRenderActive.store(true, std::memory_order_relaxed);
+    auto& hub = link::FruityLinkHub::Instance();
+    const auto* srcStereo = reinterpret_cast<const float (*)[2]>(SourceBuffer);
+    auto* dstStereo       = reinterpret_cast<float (*)[2]>(DestBuffer);
+
+    // 1. Automatic Cable Tracer (-220 dBFS idle beacon + 64-bit FNV-1a active audio hash, even through Warp Distortion!)
+    const link::CableTraceMatch trace = hub.traceIncomingCable(srcStereo, Length, -1, m_hubSlot);
+    bool hubNeedsSync = false;
+
+    if (trace.wavetableUid != 0) {
+        m_silentUnplugBlocks = 0;
+        if (!m_manualTargetOverride.load(std::memory_order_relaxed)) {
+            const uint64_t prev = m_targetWtUid.exchange(trace.wavetableUid, std::memory_order_relaxed);
+            m_cableAutoLinked.store(true, std::memory_order_relaxed);
+            if (prev != trace.wavetableUid) {
+                hubNeedsSync = true;
+            }
+        }
+    } else if (!m_manualTargetOverride.load(std::memory_order_relaxed) &&
+               m_targetWtUid.load(std::memory_order_relaxed) != 0)
+    {
+        if (++m_silentUnplugBlocks >= 4) {
+            m_targetWtUid.store(0, std::memory_order_relaxed);
+            m_cableAutoLinked.store(false, std::memory_order_relaxed);
+            hubNeedsSync = true;
+        }
+    }
+
+    if (hubNeedsSync) {
+        syncToLinkHub();
+    }
+
+    // 2. Direct-Cable Wavetable Oscillator Context (when wired directly to Fruity Wavetable!)
+    const dsp::UnisonParams up = buildUnisonParams();
+    const float mix = static_cast<float>(m_params[kUnisonParam_Mix].load(std::memory_order_relaxed)) * 0.0001f;
+
+    link::LiveVoiceBankSnapshot voiceSnap{};
+    link::SharedWavetableBlob* retainedBlob = nullptr;
+    dsp::DirectWavetableUnisonContext directCtx{};
+    bool hasDirectCtx = false;
+
+    if (trace.isDirectRawWavetable && trace.wavetableSlot >= 0) {
+        if (hub.readDirectWavetableSnapshot(trace.wavetableSlot, trace.wavetableUid, voiceSnap, retainedBlob)) {
+            directCtx.voiceSnap = &voiceSnap;
+            directCtx.wtBlob = retainedBlob;
+            directCtx.hasUpstreamWarp = trace.hasUpstreamWarp;
+            directCtx.upstreamWarp = trace.upstreamWarp;
+            hasDirectCtx = true;
+        }
+    }
+
+    const int passthroughBeaconSlot = (trace.wavetableSlot >= 0) ? trace.wavetableSlot : -1;
+
+    // 3. Process 16-Voice Stereo Unison (Direct Multi-Oscillator OR 16-Voice Stereo Audio Pitch-Shifter in Default FL Mixer!)
+    m_audioEngine.processBlock(
+        srcStereo,
+        dstStereo,
+        Length,
+        up,
+        mix,
+        hasDirectCtx ? &directCtx : nullptr,
+        passthroughBeaconSlot);
+
+    if (retainedBlob) {
+        retainedBlob->release();
+    }
+
+    // 4. Publish output hash so downstream chained Fruity Warp Distortion also auto-traces cleanly!
+    if (m_hubSlot >= 0) {
+        const uint64_t outHash = link::CableTracer::IsBufferSilentOrBeacon(dstStereo, Length)
+            ? 0ULL
+            : link::CableTracer::ComputeAudioBlockHash(dstStereo, Length);
+        hub.publishUnisonOutputHash(m_hubSlot, outHash, passthroughBeaconSlot);
     }
 }
 
@@ -389,6 +543,7 @@ void FruityUnisonPlugin::formatParamValue(int paramIdx, int rawVal, char* outBuf
         case kUnisonParam_Width:
         case kUnisonParam_PanFan:
         case kUnisonParam_PhaseRand:
+        case kUnisonParam_Mix:
             std::snprintf(outBuf, bufLen, "%.0f%%", static_cast<float>(rawVal) * 0.01f);
             break;
         case kUnisonParam_WarpSpread:
@@ -433,6 +588,7 @@ void FruityUnisonPlugin::setParamFromUI(int paramIdx, int newRawVal, bool showHi
 int FruityUnisonPlugin::hitTestParam(int x, int y) const noexcept {
     if (UnisonLayout::kVoicesBox.contains(x, y)) return kUnisonParam_Voices;
     if (UnisonLayout::kRangeBox.contains(x, y))  return kUnisonParam_Range;
+    if (UnisonLayout::kMixBox.contains(x, y))    return kUnisonParam_Mix;
     if (UnisonLayout::kStackDrop.contains(x, y)) return kUnisonParam_Stack;
     if (UnisonLayout::kModeDrop.contains(x, y))  return kUnisonParam_Mode;
 
@@ -465,17 +621,31 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
     c.fillRect(0, 0, kEditorWidth, 36, ui::FLTheme::kPanelToolbar);
     c.fillRect(0, 35, kEditorWidth, 1, ui::FLTheme::kGrooveDark);
 
-    c.drawTextRole(10.0f, 10.0f, "Link to", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
-    std::string targetTxt = resolveScopedLabel(m_targetWtUid);
+    ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
+    c.drawQuickText(8.0f, 10.5f, "Cable", ui::FLTheme::kTextLabel, barLblSt, ui::TextAlign::Left);
+
+    const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
+    std::string targetTxt;
+    if (tgtUid != 0 && link::FruityLinkHub::Instance().isWavetableActive(tgtUid)) {
+        const std::string base = resolveScopedLabel(tgtUid);
+        targetTxt = m_cableAutoLinked.load(std::memory_order_relaxed) ? ("Cable: " + base) : base;
+    } else {
+        targetTxt = "Audio In (Mixer)";
+    }
     ui::FLWidgets::DrawFLDropdown(c, UnisonLayout::kTargetDrop, targetTxt, false);
 
-    c.drawTextRole(220.0f, 10.0f, "Stack", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
+    c.drawQuickText(194.0f, 10.5f, "Stack", ui::FLTheme::kTextLabel, barLblSt, ui::TextAlign::Left);
     ui::FLWidgets::DrawFLDropdown(c, UnisonLayout::kStackDrop, dsp::UnisonStackName(up.stack),
                                   m_hoveredParam == kUnisonParam_Stack, true);
 
-    c.drawTextRole(370.0f, 10.0f, "Mode", 12.0f, ui::FLTheme::kTextLabel, ui::FontRole::UIRegular);
+    c.drawQuickText(328.0f, 10.5f, "Mode", ui::FLTheme::kTextLabel, barLblSt, ui::TextAlign::Left);
     ui::FLWidgets::DrawFLDropdown(c, UnisonLayout::kModeDrop, dsp::UnisonModeName(up.mode),
                                   m_hoveredParam == kUnisonParam_Mode, true);
+
+    char mixStr[16]{};
+    formatParamValue(kUnisonParam_Mix, m_params[kUnisonParam_Mix].load(), mixStr, sizeof(mixStr), true);
+    ui::FLWidgets::DrawFLOgunReadout(c, UnisonLayout::kMixBox, "Mix", mixStr,
+                                     m_hoveredParam == kUnisonParam_Mix || m_draggingParam == kUnisonParam_Mix, false);
 
     // 2. Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
     c.drawFLFlatPanel(UnisonLayout::kCorePanel.x, UnisonLayout::kCorePanel.y,
@@ -535,12 +705,12 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
             spec.shortLabel, vbuf, false, ui::FLTheme::kFLAmber);
     }
 
-    // 4. Official FL Studio Bottom Watermark + v0.1.3 beta + Orange Enable LED Footer
-    ui::FLWidgets::DrawFLFooterBar(c, UnisonLayout::kFooterY, UnisonLayout::kFooterH, "FRUITY", "Unison", up.enabled, &m_enableHitRect);
-
-    if (!m_inPatcher) {
-        ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
-    }
+    // 4. Bespoke Vector Logo + High-DPI Zoom Pill + Enable LED Footer + Resize Corner Grip
+    ui::FLWidgets::DrawFLFooterBar(
+        c, UnisonLayout::kFooterY, UnisonLayout::kFooterH,
+        "FRUITY", "Unison", up.enabled,
+        &m_enableHitRect, m_window.userScale(), &m_zoomHitRect);
+    c.drawResizeCornerGrip(false);
 }
 
 void FruityUnisonPlugin::onTimerTick() {
@@ -548,8 +718,6 @@ void FruityUnisonPlugin::onTimerTick() {
 }
 
 void FruityUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
-    if (!m_inPatcher) return;
-
     int pid = hitTestParam(x, y);
 
     if (button == ui::MouseButton::Right) {
@@ -572,34 +740,47 @@ void FruityUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::K
         setParamFromUI(kUnisonParam_Enabled, m_params[kUnisonParam_Enabled].load() ? 0 : 1);
         return;
     }
-    // Built-in right-edge up/down arrow clicks inside Ogun TVectorDigiWheel boxes (VOICES & RANGE)
-    if (UnisonLayout::kVoicesBox.contains(x, y) && x >= UnisonLayout::kVoicesBox.right() - 13) {
+    if (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y)) {
+        m_window.showZoomPopup(m_zoomHitRect.x, m_zoomHitRect.y - 120);
+        return;
+    }
+
+    // Built-in right-edge up/down chevron clicks inside Ogun TVectorDigiWheel boxes (VOICES, RANGE, MIX)
+    if (UnisonLayout::kVoicesBox.contains(x, y) && x >= UnisonLayout::kVoicesBox.right() - 12) {
         int dir = (y < UnisonLayout::kVoicesBox.y + UnisonLayout::kVoicesBox.h / 2) ? 1 : -1;
         setParamFromUI(kUnisonParam_Voices, m_params[kUnisonParam_Voices].load() + dir);
         return;
     }
-    if (UnisonLayout::kRangeBox.contains(x, y) && x >= UnisonLayout::kRangeBox.right() - 13) {
+    if (UnisonLayout::kRangeBox.contains(x, y) && x >= UnisonLayout::kRangeBox.right() - 12) {
         int dir = (y < UnisonLayout::kRangeBox.y + UnisonLayout::kRangeBox.h / 2) ? 1 : -1;
         setParamFromUI(kUnisonParam_Range, m_params[kUnisonParam_Range].load() + dir);
+        return;
+    }
+    if (UnisonLayout::kMixBox.contains(x, y) && x >= UnisonLayout::kMixBox.right() - 11) {
+        int dir = (y < UnisonLayout::kMixBox.y + UnisonLayout::kMixBox.h / 2) ? 500 : -500;
+        setParamFromUI(kUnisonParam_Mix, m_params[kUnisonParam_Mix].load() + dir);
         return;
     }
 
     if (UnisonLayout::kTargetDrop.contains(x, y)) {
         auto& hub = link::FruityLinkHub::Instance();
-        auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, m_targetWtUid);
+        const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+        auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, curTgt);
         std::vector<std::string> items;
-        items.push_back("None");
-        int curIdx = 0;
+        items.push_back("Auto (Detect Cable / Mixer)");
+        int curIdx = m_manualTargetOverride.load(std::memory_order_relaxed) ? -1 : 0;
         for (size_t i = 0; i < wts.size(); ++i) {
             items.push_back(wts[i].displayName);
-            if (wts[i].uid == m_targetWtUid) curIdx = static_cast<int>(i) + 1;
+            if (m_manualTargetOverride.load(std::memory_order_relaxed) && wts[i].uid == curTgt) {
+                curIdx = static_cast<int>(i) + 1;
+            }
         }
         int sel = m_window.showPopupList(UnisonLayout::kTargetDrop.x, UnisonLayout::kTargetDrop.bottom(), items, curIdx);
         if (sel == 0) {
-            setLinkedTargetUid(0);
+            setLinkedTargetUid(0, false);
             m_window.requestRepaint();
         } else if (sel > 0 && (sel - 1) < static_cast<int>(wts.size())) {
-            setLinkedTargetUid(wts[static_cast<size_t>(sel - 1)].uid);
+            setLinkedTargetUid(wts[static_cast<size_t>(sel - 1)].uid, true);
             m_window.requestRepaint();
         }
         return;
@@ -643,8 +824,6 @@ void FruityUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::K
 }
 
 void FruityUnisonPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
-
     if (m_draggingParam >= 0) {
         const auto& spec = kUnisonSpecs[m_draggingParam];
         float sensitivity = (m_draggingParam == kUnisonParam_Voices || m_draggingParam == kUnisonParam_Range)
@@ -672,7 +851,6 @@ void FruityUnisonPlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyModi
 }
 
 void FruityUnisonPlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
     int pid = hitTestParam(x, y);
     if (pid >= 0) {
         const auto& spec = kUnisonSpecs[pid];
@@ -691,10 +869,38 @@ void FruityUnisonPlugin::onMouseLeave() {
     }
 }
 
+ui::CursorKind FruityUnisonPlugin::onQueryCursor(int x, int y) const noexcept {
+    if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
+    const int pid = hitTestParam(x, y);
+    if (pid == kUnisonParam_Stack || pid == kUnisonParam_Mode) {
+        return ui::CursorKind::Hand;
+    }
+    if (pid >= 0) {
+        return ui::CursorKind::SizeNS;
+    }
+    if (UnisonLayout::kTargetDrop.contains(x, y) ||
+        m_enableHitRect.contains(x, y) ||
+        (m_zoomHitRect.w > 0 && m_zoomHitRect.contains(x, y))) {
+        return ui::CursorKind::Hand;
+    }
+    return ui::CursorKind::Arrow;
+}
+
+void FruityUnisonPlugin::onUserScaleChanged(float /*newUserScale*/) {
+    if (m_host) {
+        m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        m_host->Dispatcher(HostTag, FHD_SetDirty, 0, 0);
+    }
+}
+
 } // namespace fwt::plugins
 
 #ifndef FWT_STATIC_TEST_BUILD
+#ifdef __APPLE__
+extern "C" __attribute__((visibility("default"))) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#else
 extern "C" __declspec(dllexport) TFruityPlug* _stdcall CreatePlugInstance(TFruityPlugHost* Host, TPluginTag Tag) {
+#endif
     if (!Host) return nullptr;
     return new fwt::plugins::FruityUnisonPlugin(Tag, Host);
 }

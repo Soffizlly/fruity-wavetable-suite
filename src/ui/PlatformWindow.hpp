@@ -14,6 +14,14 @@ enum class MouseButton {
     Middle
 };
 
+enum class CursorKind {
+    Arrow = 0,
+    SizeNS,   // Vertical drag (knobs, DigiWheels, vertical sliders, numeric cells)
+    SizeWE,   // Horizontal drag (threshold edges, frame scrubbers)
+    SizeNWSE, // Bottom-right diagonal window resize grip
+    Hand      // Clickable switches, dropdowns, tabs, checkboxes, polarity toggles
+};
+
 struct KeyModifiers {
     bool shift = false;
     bool ctrl = false;
@@ -31,7 +39,7 @@ struct PopupMenuNode {
     std::vector<PopupMenuNode> children; // Non-empty => cascading folder submenu ('>')
 };
 
-// Implemented by each plugin's custom Editor UI controller
+// Implemented by each plugin's custom Editor UI controller (coordinates are always in LOGICAL design units!)
 class IEditorView {
 public:
     virtual ~IEditorView() = default;
@@ -48,7 +56,19 @@ public:
     virtual void onMouseWheel(int x, int y, float deltaSteps, KeyModifiers mods) = 0;
     virtual void onMouseLeave() {}
 
-    // File Drag & Drop (from FL Studio Browser or OS Explorer)
+    // Native FL Studio dynamic hover cursor query (in logical coordinates)
+    virtual CursorKind onQueryCursor(int x, int y) const noexcept {
+        (void)x;
+        (void)y;
+        return CursorKind::Arrow;
+    }
+
+    // Called when the user resizes the plugin editor (so plugin can notify host via FHD_EditorResized)
+    virtual void onUserScaleChanged(float newUserScale) {
+        (void)newUserScale;
+    }
+
+    // File Drag & Drop (from FL Studio Browser or OS Explorer / Finder)
     virtual bool canAcceptDrop() const noexcept { return false; }
     virtual void onDragHover(bool hovering) { (void)hovering; }
     virtual void onFileDropped(const std::string& utf8FilePath) { (void)utf8FilePath; }
@@ -56,13 +76,17 @@ public:
 
 class PlatformWindow {
 public:
+    static constexpr float kMinUserScale = 0.75f;
+    static constexpr float kMaxUserScale = 2.50f;
+    static constexpr int kResizeGripLogicalPx = 14;
+
     PlatformWindow();
     ~PlatformWindow();
 
     PlatformWindow(const PlatformWindow&) = delete;
     PlatformWindow& operator=(const PlatformWindow&) = delete;
 
-    // parentHandle is HWND on Windows (NSView* on macOS) passed via FPD_ShowEditor
+    // parentHandle is HWND on Windows (NSView* on macOS when FPF_MacNeedsNSView is set) passed via FPD_ShowEditor
     bool attach(intptr_t parentHandle, IEditorView* view);
     void detach();
 
@@ -71,24 +95,65 @@ public:
 
     void requestRepaint() noexcept;
 
+    // Vector UI Zoom & High-DPI Scaling
+    void setUserScale(float userScale, bool notifyView = false) noexcept;
+    float userScale() const noexcept { return m_userScale; }
+    float dpiScale() const noexcept { return m_dpiScale; }
+    float uiLayoutScale() const noexcept {
+#ifdef __APPLE__
+        // On macOS, NSView frame is in logical Cocoa points while m_dpiScale is the Retina backingScaleFactor (2.0x)
+        return m_userScale;
+#else
+        // On Windows, HWND client rect is in physical pixels (m_userScale * m_dpiScale)
+        return m_userScale * m_dpiScale;
+#endif
+    }
+    float renderScale() const noexcept { return m_userScale * m_dpiScale; }
+
+    int windowClientWidth() const noexcept;
+    int windowClientHeight() const noexcept;
+    bool isInResizeGrip(int logicalX, int logicalY) const noexcept;
+
+    // Populates FL Studio's FPD_WindowMinMax (PRect in minMaxRectPtr, PPoint in snapPointPtr)
+    void fillWindowMinMax(intptr_t buildBaseW, intptr_t buildBaseH, intptr_t minMaxRectPtr, intptr_t snapPointPtr) const noexcept;
+
     // Shows an authentic FL Studio / Sytrus-styled popup menu (supports nested folder submenus).
-    // Returns the clicked node's commandId (>= 0), or -1 if cancelled.
+    // Coordinates (x, y) are in logical editor units. Returns commandId (>= 0), or -1 if cancelled.
     int showPopupMenu(int x, int y, const std::vector<PopupMenuNode>& nodes);
 
-    // Convenience flat popup selection menu at (x, y) in editor coordinates.
-    // Returns selected 0-based index, or -1 if cancelled.
+    // Convenience flat popup selection menu at (x, y) in logical editor units.
     int showPopupList(int x, int y, const std::vector<std::string>& items, int currentIndex = -1);
+
+    // Shows a quick Vector UI Zoom menu (75% .. 200%) at (x, y) in logical editor units. Returns true if changed.
+    bool showZoomPopup(int x, int y);
 
     // Opens a native file picker dialog for .wav files
     std::string openWavFileDialog(const std::string& initialDir);
 
 private:
     intptr_t m_nativeHandle = 0;
+    intptr_t m_parentHandle = 0;
     IEditorView* m_view = nullptr;
     VectorCanvas m_canvas;
     void* m_dropTarget = nullptr;
 
+    float m_userScale = 1.0f;
+    float m_dpiScale  = 1.0f;
+    bool m_resizingGrip = false;
+    bool m_mouseDragging = false;
+    bool m_hoveringGrip = false;
+    bool m_inInternalResize = false;
+    int m_resizeStartScreenX = 0;
+    int m_resizeStartScreenY = 0;
+    float m_resizeStartScale = 1.0f;
+    CursorKind m_activeCursor = CursorKind::Arrow;
+
+    int toLogicalX(float clientX) const noexcept;
+    int toLogicalY(float clientY) const noexcept;
+    void applyNativeWindowSize() noexcept;
+
     friend struct Win32Bridge;
+    friend struct MacBridge;
 };
 
 } // namespace fwt::ui

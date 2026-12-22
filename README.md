@@ -1,46 +1,53 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.8 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.9 beta`)
 
-Native **FL Studio** C++20 synthesis & multiband dynamics suite built exclusively on the **FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** — zero VST/CLAP wrappers.
+Native **FL Studio** C++20 synthesis, distortion & multiband dynamics suite built **100% exclusively on the official FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** for **Windows x64 (`_x64.dll`)** and **macOS Apple Silicon M1+ / Universal2 (`_x64.dylib`)** — zero VST / VST3 / AU / CLAP wrappers.
 
 ---
 
-## Modules Included
+## Modules Included (`v0.1.9 beta`)
 
-### 1. `Multiband Dynamics` (Native Mixer & Patcher 1:1 Ableton `Multiband Dynamics` / `OTT` Processor)
-- **Exact 1:1 Ableton Live `Multiband Dynamics` ("OTT") DSP Engine:**
-  - Phase-compensated 3-band Linkwitz-Riley crossover (`88.3 Hz` and `2.50 kHz`, selectable `12 / 24 / 48 dB/oct` + bit-exact **`LIN` Linear-Phase FIR** mode with automatic FL Studio PDC latency reporting).
-  - Simultaneous **Upward (`Below`)** and **Downward (`Above`)** compression/expansion with independent dual thresholds per band, exact **`+36.12 dB` (`64x`)** upward boost ceiling, staggered per-band `Attack` (`47.8 / 22.4 / 13.5 ms`) and `Release` (`282 / 282 / 132 ms`), `Soft / Hard Knee`, `RMS / Peak` detection, log-domain `Amount`, `Time`, `Upward`/`Downward` macros, Fruity-Limiter-inspired `Floor` noise tamer, and Maximus phase-coherent `LMH Mix`.
-  - **Full Dual Compatibility (`FL Mixer` + `Patcher`):** Safe in-place Mixer rendering, multi-pin Patcher audio I/O, and native FL Studio **External Sidechain** (`FHD_GetInName` track selector + `SC Gain` + `SC Listen`).
-- **Authentic Maximus & Fruity Limiter Vector UI (`740 x 400 px`):** Real-time dual-zone scrolling **Monitor** (olive-green output body, white pre-comp peak tips, dark compression wedges, 3-band envelopes, bidirectional OTT net gain trace on the `#86CCFF` `0 dB` reference line, floating left icon capsule & tall 3D vertical `SpeedSlider`) paired above a simultaneous **5-column 3-band OTT hardware deck** with curved-crescent 3D `TVectorWheel` knobs, Maximus `TSwitchSelector` sliding silver-sphere switches (`SOFT/HARD`, `RMS/PEAK`), Fruity Limiter flush island bottom tabs (`12dB | 24dB | 48dB`), round `24x24` `LIN` & `A/B` Spare State buttons, Maximus round LED checkboxes, and flush colored band tiles.
+### 1. `Multiband Dynamics` (Native FL Mixer & Patcher 3-Band Upward/Downward Dynamics Processor)
+- **Zero-Click Cold-Start Engine & Clean Multiband Default (`OTT` as Preset #1):**
+  - Dormant silence protection + instantaneous envelope pre-seeding + `4 ms` clickless wake crossfade + *Upward Transient Crest Guard* eliminates cold-start gain spikes.
+  - Starts on a balanced general-purpose **`Default`** preset; **`OTT`** (exact 1:1 Ableton `Multiband Dynamics` OTT transfer law, `+36.12 dB` upward ceiling, staggered ballistics, `88.3 Hz` & `2.50 kHz` crossovers) is built-in as **Preset #1 (`OTT`)**.
+  - Phase-compensated Linkwitz-Riley (`12 / 24 / 48 dB/oct`) + bit-exact **`LIN` Linear-Phase FIR** mode with automatic FL Studio PDC, plus native FL **External Sidechain** (`EXT`, `SC GAIN`, `SC MIX`, `SC Listen`).
+- **100% Vectorial, Resizable High-DPI Maximus & Fruity Limiter UI (`75% - 250%` + Retina `2x`):** Straight horizontal bevel `TVectorWheel` knobs, upright `0.0f` typography with subtle stroke chevrons, dynamic FL hover cursors (`SizeNS`, `SizeWE`, `Hand`, `SizeNWSE`), and bespoke `MULTIBAND DYNAMICS` vector emblem.
 
-![Multiband Dynamics OTT + Monitor](docs/screenshots/multiband_dynamics_ott_monitor.png)
+![Multiband Dynamics](docs/screenshots/multiband_dynamics.png)
 
-### 2. `Fruity Wavetable` (Patcher Generator)
-- **2D Wave & 3D Table Vector Viewer** in unified FL Studio Orange (`#F29927`) with Drag & Drop `.wav` loading + Sytrus-style hierarchical folder tree browser (`~/Music/Wavetables`).
-- **10-Octave Bandlimited FFT Mipmap Engine** with zero-click S-curve envelopes, pitch readouts, and native FL per-note **`Mod X` / `Mod Y`** targets (**VFX Envelope** & **Fruity Envelope Controller**).
+### 2. `Fruity Wavetable` (Generator — Patcher & Channel Rack)
+- **2D Wave & 3D Table High-DPI Vector Viewer** in unified FL Studio Orange (`#F29927`) with Drag & Drop `.wav` loading + Sytrus-style hierarchical folder tree browser (`~/Music/Wavetables`).
+- **Automatic Cable-Linked Real-Time 2D/3D Preview:** Automatically detects `Fruity Warp Distortion` and `Fruity Unison` connected downstream via yellow Patcher audio cables (`-220 dBFS` sub-floor balanced Manchester cable tracer + 64-bit audio block hash) so moving phase warps, wavefolders, or unison controls animates the 2D & 3D waveform live in real time.
 
 ![Fruity Wavetable 2D](docs/screenshots/fruity_wavetable_2d.png)
 ![Fruity Wavetable 3D](docs/screenshots/fruity_wavetable_3d.png)
 
-### 3. `Fruity Wrap` (Patcher Linked Phase & Cross-Modulation Module)
-- Links directly to `Fruity Wavetable` (`WT N - Preset`) with real-time `60+ FPS` live waveform deformation preview.
-- **8 Phase Warps** (`Sync`, `Bend`, `Formant`, `PWM`, `Asym`, `Flip`, `Mirror`, `Quantize`) + **6 Modulators** (`FM/AM/RM` `From` & `Self`).
+### 3. `Fruity Warp Distortion` (Native FL Mixer & Patcher Audio Effect — formerly `Fruity Wrap`)
+- **Works Everywhere:** Real stereo audio effect for **any FL Studio Mixer slot** (drums, vocals, synths, buses) AND **Patcher yellow audio cables** (with 2nd stereo input pin for audio-rate `FM / AM / RM From` sidechaining!).
+- **Per-Knob & Global Polarity Configuration (`-/+` | `+` | `-`):** Clickable `[+/-]`, `[+]`, `[-]` badges on `Bend`, `Formant`, `Asym`, `Bias`, and `Tone` + global `Range` switch so unipolar FL envelopes (`VFX Envelope`, `Fruity Envelope Controller`, Automation Clips) modulate cleanly from `0%` neutral to `+100%` or `-100%`.
+- **8 Phase Warps + 6 Cross/Self Modulators + 10 `2x`-Oversampled Waveshaper/Distortion Modes:** `Off (Pure Warp)`, `Tube Sat`, `Hard Clip`, `Sine Fold`, `Linear Fold`, `Asym Diode`, `Full Rectify`, `Chebyshev`, `Dispersive`, and `Scream BP` + `Drive`, `Shape`, `Bias`, `Crush`, `Decimate`, `Tone`, `Mix`, `Out`, and live `#212830` transfer/oscilloscope display.
 
-![Fruity Wrap](docs/screenshots/fruity_wrap_dual.png)
+![Fruity Warp Distortion](docs/screenshots/fruity_warp_distortion.png)
 
-### 4. `Fruity Unison` (Patcher Linked 16-Voice Unison Engine)
-- **Rebuilt 16-Voice Serum-Accurate Unison Engine:** `+/-35.4 cents` at default `25% Detune` (`Range <= 2`), `0.78` `Uni Blend` balance, `Width`, `Pan Fan`, dedicated unison `Rand` phase scatter, analog `Drift`, bipolar `Warp` & `WT Pos` spread, 7 `Stack` modes, and 5 `Mode` curves.
+### 4. `Fruity Unison` (Native FL Mixer & Patcher 16-Voice Stereo Unison Audio Effect)
+- **Dual-Domain 16-Voice Stereo Unison Engine:** Works directly in **any default FL Studio Mixer slot** (tight Haas-zone dual-grain Hermite stereo pitch-shifter + per-voice analog drift & timbre spread) AND via **Patcher yellow audio cables** (with direct multi-oscillator `WT Pos` spread coupling + automatic live visual sync to `Fruity Wavetable`).
 
 ![Fruity Unison](docs/screenshots/fruity_unison.png)
 
 ---
 
-## Quick Install / Update (1 Command from PowerShell)
+## One-Command Terminal Install / Update
 
-Paste this single command into **Windows PowerShell** (close FL Studio first so DLLs are unlocked):
-
+### Windows (`x64` — PowerShell 5.1 or PowerShell 7+)
+Close FL Studio first so DLLs are unlocked, then run:
 ```powershell
 irm https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install.ps1 | iex
 ```
 
-After installing `Multiband Dynamics` for the first time, open FL Studio -> **Options -> Manage plugins -> Find installed plugins** once so `Multiband Dynamics` appears in both your **Mixer FX list** and **Patcher**.
+### macOS (`Apple Silicon M1/M2/M3/M4 & Intel Universal2` — Terminal)
+Close FL Studio first, then run:
+```bash
+curl -fsSL https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/install_mac.sh | bash
+```
+
+After installing, open FL Studio -> **Options -> Manage plugins -> Find installed plugins** once so `Fruity Warp Distortion`, `Fruity Unison`, `Multiband Dynamics`, and `Fruity Wavetable` appear in both your **Mixer FX list** and **Patcher**.
