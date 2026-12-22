@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.14 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.15 LANGUAGES CXX)
 
 if(APPLE)
     enable_language(OBJCXX)

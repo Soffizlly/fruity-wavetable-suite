@@ -1,28 +1,28 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.14 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.15 beta`)
 
 Native **FL Studio** C++20 synthesis, distortion & multiband dynamics suite built **100% exclusively on the official FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** for **Windows x64 (`_x64.dll`)** and **macOS Apple Silicon M1+ / Universal2 (`_x64.dylib`)** — zero VST / VST3 / AU / CLAP wrappers.
 
 ---
 
-## Modules Included (`v0.1.14 beta`)
+## Modules Included (`v0.1.15 beta`)
 
 ### 1. `Multiband Dynamics` (Native FL Mixer & Patcher 3-Band Upward/Downward Dynamics Processor)
 - **`OTT` Loaded by Default & 100% Zero-Click Engine:**
   - Starts on the exact 1:1 **`OTT`** preset by default (`Preset #0 = OTT`, `Preset #1 = Balanced`), with unity-equilibrium detector seeding, post-silence relaxation, `0.6 ms` peak-crest transient protection, and `8 ms` dry-to-wet hot-insert crossfading — zero clicks on first insert, transport Play/Stop/Play, or smooth synth attacks.
   - Phase-compensated Linkwitz-Riley (`12 / 24 / 48 dB/oct`) + bit-exact **`LIN` Linear-Phase FIR** mode with automatic FL Studio PDC, plus native FL **External Sidechain** (`EXT`, `SC GAIN`, `SC MIX`, `SC Listen`).
-- **Ultra-Fast High-DPI Maximus & Fruity Limiter Vector UI (`75% - 250%` + Retina `2x`):** Cached static chassis backdrop + `0%` idle UI CPU, subtle corner version label (`v0.1.14 beta`), dedicated `ENABLE` LED & `UI %` zoom pill, straight-bevel `TVectorWheel` knobs, instant FL hover cursors, and invisible locked cursor while pressing/dragging parameters.
+- **Ultra-Fast High-DPI Maximus & Fruity Limiter Vector UI (`75% - 250%` + Retina `2x`):** Cached static chassis backdrop + `0%` idle UI CPU, subtle corner version label (`v0.1.15 beta`), dedicated `ENABLE` LED & `UI %` zoom pill, straight-bevel `TVectorWheel` knobs, instant FL hover cursors, and invisible locked cursor while pressing/dragging parameters.
 
 ![Multiband Dynamics](docs/screenshots/multiband_dynamics.png)
 
 ### 2. `Fruity Wavetable` (Patcher-Exclusive Native Generator)
-- **2D Wave & 3D Table High-DPI Vector Viewer** in unified FL Studio Orange (`#F29927`) with full-bleed 2D oscilloscope screen (no horizontal bottom strip, no node dots), Drag & Drop `.wav` loading + Sytrus-style hierarchical folder tree browser (`~/Music/Wavetables`), clean top-bar `Enable` & `UI %` controls, corner version label (`v0.1.14 beta`), and `0.00%` idle generator/UI CPU.
+- **2D Wave & 3D Table High-DPI Vector Viewer** in unified FL Studio Orange (`#F29927`) with full-bleed 2D oscilloscope screen (no horizontal bottom strip, no node dots), Drag & Drop `.wav` loading + Sytrus-style hierarchical folder tree browser (`~/Music/Wavetables`), clean top-bar `Enable` & `UI %` controls, corner version label (`v0.1.15 beta`), and `0.00%` idle generator/UI CPU.
 - **Automatic Cable-Linked Real-Time 2D/3D Preview:** Automatically detects `Fruity Warp Distortion` and `Fruity Unison` connected downstream via yellow Patcher audio cables so moving phase warps, wavefolders, or unison controls animates the 2D & 3D waveform live in real time.
 
 ![Fruity Wavetable 2D](docs/screenshots/fruity_wavetable_2d.png)
 ![Fruity Wavetable 3D](docs/screenshots/fruity_wavetable_3d.png)
 
-### 3. `Fruity Warp Distortion` (Patcher-Exclusive Audio & Phase-Warp Effect)
-- **Patcher Cable Audio & Direct Oscillator Coupling:** 2 stereo Patcher audio inputs (Main Pin 1 + `Mod From` Pin 2 for audio-rate `FM / AM / RM From`) and 1 stereo output, clean top-toolbar `Enable` & `UI %` controls (zero footer bar, zero logo), and `0.00%` idle UI CPU.
+### 3. `Fruity Warp Distortion` (Native FL Mixer & Patcher Audio & Phase-Warp Effect)
+- **Full Default FL Studio Mixer + Patcher Support:** Works both as a standalone stereo effect in **any FL Studio Mixer insert slot** (4x-downsampled YIN pitch-period tracking, dual-grain 50%-overlapped Hann PSOLA cycle-synchronous phase warping, continuous zero-wrap audio-rate stereo FM, true 90° Olli Niemitalo 8-pole I/Q Hilbert `RM Self` frequency doubling, and native Mixer Sidechain picker) **AND** via **Patcher yellow audio cables** (direct sub-block-exact bandlimited `Fruity Wavetable` coupling + Pin 2 `Mod From` + live 2D/3D visual sync).
 - **Per-Knob & Global Polarity Configuration (`-/+` | `+` | `-`):** Clickable `[+/-]`, `[+]`, `[-]` badges on `Bend`, `Formant`, `Asym`, `Bias`, and `Tone` + global `Range` switch for effortless unipolar FL envelope modulation.
 - **8 Phase Warps + 6 Cross/Self Modulators + 10 `2x`-Oversampled Waveshaper/Distortion Modes:** `Off (Pure Warp)`, `Tube Sat`, `Hard Clip`, `Sine Fold`, `Linear Fold`, `Asym Diode`, `Full Rectify`, `Chebyshev`, `Dispersive`, and `Scream BP`, with sub-block-exact PPQ continuity and `3.8 ms` per-sample smoothing across all knobs for 100% zero-click, zero-lag modulation.
 

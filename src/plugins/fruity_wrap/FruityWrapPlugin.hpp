@@ -97,9 +97,12 @@ public:
 
     void setLinkedTargetUid(uint64_t targetUid, bool manualOverride = true) noexcept;
     void setModFromUid(uint64_t fromUid) noexcept;
+    void setSidechainInputIndex(int scIdx) noexcept;
+    int sidechainInputIndex() const noexcept { return m_scInputIndex.load(std::memory_order_relaxed); }
     uint64_t linkedTargetUid() const noexcept { return m_targetWtUid.load(std::memory_order_relaxed); }
     uint64_t modFromUid() const noexcept { return m_modFromWtUid.load(std::memory_order_relaxed); }
     bool isCableAutoLinked() const noexcept { return m_cableAutoLinked.load(std::memory_order_relaxed); }
+    const dsp::WarpDistortionEngine& dspEngine() const noexcept { return m_dspEngine; }
 
     void setKnobPolarityMode(int paramIdx, dsp::KnobPolarityMode mode, bool preserveAudioValue = true) noexcept;
     dsp::KnobPolarityMode knobPolarityMode(int paramIdx) const noexcept;
@@ -122,6 +125,7 @@ private:
 
     std::atomic<uint64_t> m_targetWtUid{0};
     std::atomic<uint64_t> m_modFromWtUid{0};
+    std::atomic<int>      m_scInputIndex{1}; // Default 1: Patcher Pin 2 or FL Mixer Sidechain Input 1
     std::atomic<bool>     m_manualTargetOverride{false};
     std::atomic<bool>     m_cableAutoLinked{false};
     std::atomic<bool>     m_effRenderActive{false};
@@ -161,6 +165,7 @@ private:
     dsp::WarpParams buildWarpParams() const noexcept;
     void ensureAutoLink() noexcept;
     void updateSidechainRegistration() noexcept;
+    std::string querySidechainInputName(int scIdx) const;
     void syncToLinkHub() noexcept;
     std::string resolveScopedLabel(uint64_t uid, const char* fallback) const;
     void setParamFromUI(int paramIdx, int newRawVal, bool showHint = true);

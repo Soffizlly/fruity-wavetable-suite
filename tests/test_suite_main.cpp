@@ -526,7 +526,8 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
                      warp.ProcessParam(fwt::plugins::kWrapParam_Formant, 0, REC_GetValue), valBuf);
         CHECK(std::string(valBuf) == "-100%", "In '-' polarity mode, 100% envelope input must reach -100%");
 
-        // Verify SaveRestoreState round-trips polarities, distortion mode & parameters!
+        // Verify SaveRestoreState FWD4 round-trips polarities, distortion mode, parameters & Mixer sidechain input index!
+        warp.setSidechainInputIndex(2);
         warp.ProcessParam(fwt::plugins::kWrapParam_DistMode, static_cast<int>(fwt::dsp::WarpDistortionMode::LinearFold), REC_UpdateValue);
         warp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 7300, REC_UpdateValue);
         MemoryIStream stream;
@@ -537,19 +538,20 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         warpLoaded.SaveRestoreState(&stream, FALSE);
         CHECK(warpLoaded.knobPolarityMode(fwt::plugins::kWrapParam_Bend) == fwt::dsp::KnobPolarityMode::Unipolar_Pos &&
               warpLoaded.knobPolarityMode(fwt::plugins::kWrapParam_Formant) == fwt::dsp::KnobPolarityMode::Unipolar_Neg &&
+              warpLoaded.sidechainInputIndex() == 2 &&
               warpLoaded.ProcessParam(fwt::plugins::kWrapParam_DistMode, 0, REC_GetValue) ==
                   static_cast<int>(fwt::dsp::WarpDistortionMode::LinearFold) &&
               warpLoaded.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 0, REC_GetValue) == 7300,
-              "Fruity Warp Distortion FWD3 state must persist per-knob polarities & distortion parameters");
+              "Fruity Warp Distortion FWD4 state must persist per-knob polarities, distortion parameters & Mixer sidechain index");
     }
 
-    // 2. Patcher-Exclusive Scope Check (Wavetable & Warp Distortion = Patcher Only; Unison & Multiband Dynamics = Mixer + Patcher!)
+    // 2. Full Default FL Studio Mixer Mode for Fruity Warp Distortion (Fruity Wavetable stays Patcher-Only!)
     {
         MockFruityHost hostNonPatcher(8);
         fwt::plugins::FruityWavetablePlugin standaloneWt(90, &hostNonPatcher);
-        fwt::plugins::FruityWrapPlugin      standaloneWarp(91, &hostNonPatcher);
+        fwt::plugins::FruityWrapPlugin      mixerWarp(91, &hostNonPatcher);
         CHECK(!standaloneWt.isHostedInPatcher(), "Fruity Wavetable outside Patcher must detect !isHostedInPatcher()");
-        CHECK(!standaloneWarp.isHostedInPatcher(), "Fruity Warp Distortion outside Patcher must detect !isHostedInPatcher()");
+        CHECK(!mixerWarp.isHostedInPatcher(), "Fruity Warp Distortion outside Patcher must run in Default FL Mixer mode!");
 
         TVoiceParams vp{};
         vp.InitLevels  = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
@@ -560,24 +562,27 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
         CHECK(wtLen == 0, "Fruity Wavetable outside Patcher must output Length = 0");
 
-        standaloneWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 9000, REC_UpdateValue);
-        std::vector<StereoFrame> dryIn(128, {0.42f, -0.31f}), warpOut(128);
-        standaloneWarp.Eff_Render(reinterpret_cast<PWAV32FS>(dryIn.data()),
-                                  reinterpret_cast<PWAV32FS>(warpOut.data()), 128);
-        CHECK(std::fabs(warpOut[64].ch[0] - 0.42f) < 1e-6f && std::fabs(warpOut[64].ch[1] + 0.31f) < 1e-6f,
-              "Fruity Warp Distortion outside Patcher must bypass audio cleanly untouched");
+        // F. Neutral 0-Latency Bit-Exact Passthrough in Default FL Mixer mode
+        mixerWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        std::vector<StereoFrame> dryIn(256), passOut(256);
+        for (int n = 0; n < 256; ++n) {
+            dryIn[n] = {0.42f * std::sin(0.05f * static_cast<float>(n)), -0.31f * std::cos(0.07f * static_cast<float>(n))};
+        }
+        mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(dryIn.data()),
+                             reinterpret_cast<PWAV32FS>(passOut.data()), 256);
+        float maxPassErr = 0.0f;
+        for (int n = 0; n < 256; ++n) {
+            maxPassErr = std::max({maxPassErr, std::fabs(passOut[n].ch[0] - dryIn[n].ch[0]),
+                                   std::fabs(passOut[n].ch[1] - dryIn[n].ch[1])});
+        }
+        CHECK(maxPassErr < 1e-6f, "Default FL Mixer Fruity Warp Distortion at neutral must pass audio bit-exact");
 
-        // Now verify Fruity Warp Distortion inside Patcher across ALL 10 Distortion Modes + Phase Warps!
-        MockFruityHost hostPatcher(8);
-        fwt::plugins::FruityWrapPlugin patcherWarp(23, &hostPatcher);
-        patcherWarp.Dispatcher(FPD_PreferredNumIO, 0, 0);
-        CHECK(patcherWarp.isHostedInPatcher(), "Fruity Warp Distortion inside Patcher must enable full processing");
-        patcherWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
-        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 3500, REC_UpdateValue);
-        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_RmSelf, 2500, REC_UpdateValue);
-        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 6000, REC_UpdateValue);
-        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_Crush, 1500, REC_UpdateValue);
-        patcherWarp.ProcessParam(fwt::plugins::kWrapParam_Tone, 2000, REC_UpdateValue);
+        // A. All 10 Distortion Modes on Default FL Studio Mixer Audio (NO Patcher!)
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 3500, REC_UpdateValue);
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_RmSelf, 2500, REC_UpdateValue);
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 6000, REC_UpdateValue);
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Crush, 1500, REC_UpdateValue);
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Tone, 2000, REC_UpdateValue);
 
         const int N = 1024;
         std::vector<StereoFrame> src(N), dst(N);
@@ -585,15 +590,172 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
             float v = 0.5f * std::sin(6.2831853f * 180.0f * static_cast<float>(n) / 48000.0f);
             src[n] = {v, v * 0.9f};
         }
-
         for (int mode = 0; mode < static_cast<int>(fwt::dsp::WarpDistortionMode::Count); ++mode) {
-            patcherWarp.ProcessParam(fwt::plugins::kWrapParam_DistMode, mode, REC_UpdateValue);
-            patcherWarp.Eff_Render(reinterpret_cast<PWAV32FS>(src.data()),
-                                   reinterpret_cast<PWAV32FS>(dst.data()), N);
+            mixerWarp.ProcessParam(fwt::plugins::kWrapParam_DistMode, mode, REC_UpdateValue);
+            mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(src.data()),
+                                 reinterpret_cast<PWAV32FS>(dst.data()), N);
             float rms = computeRMS(dst);
             CHECK(rms > 0.05f && rms < 2.5f,
-                  std::string("Patcher Fruity Warp Distortion must render clean finite audio in mode ") +
+                  std::string("Default FL Mixer Fruity Warp Distortion must render clean finite audio in mode ") +
                   fwt::dsp::WarpDistortionModeName(static_cast<fwt::dsp::WarpDistortionMode>(mode)));
+        }
+
+        // B. YIN Pitch-Period Tracker Accuracy (110 Hz sawtooth = 436.36 smp, 55 Hz sub = 872.73 smp)
+        for (float freqHz : {110.0f, 55.0f}) {
+            fwt::dsp::WarpDistortionEngine yinEng;
+            yinEng.setSampleRate(48000.0f);
+            fwt::dsp::WarpParams ywp{};
+            ywp.enabled = true;
+            ywp.bend = 0.35f;
+            std::vector<StereoFrame> sawIn(256), sawOut(256);
+            double ph = 0.0;
+            const double inc = static_cast<double>(freqHz) / 48000.0;
+            for (int blk = 0; blk < 36; ++blk) {
+                for (int n = 0; n < 256; ++n) {
+                    float s = 0.5f * static_cast<float>(2.0 * ph - 1.0);
+                    sawIn[n] = {s, s};
+                    ph += inc;
+                    if (ph >= 1.0) ph -= 1.0;
+                }
+                yinEng.processBlock(reinterpret_cast<const float (*)[2]>(sawIn.data()),
+                                    reinterpret_cast<float (*)[2]>(sawOut.data()), 256, ywp);
+            }
+            const float expectedPeriod = 48000.0f / freqHz;
+            const float tracked = yinEng.trackedPeriodSamples();
+            const float relErr = std::fabs(tracked - expectedPeriod) / expectedPeriod;
+            std::cout << "  -> YIN Pitch Tracker (" << freqHz << " Hz): expected=" << expectedPeriod
+                      << " smp, tracked=" << tracked << " smp (err=" << (relErr * 100.0f) << "%)" << std::endl;
+            CHECK(relErr < 0.04f, "YIN pitch-period tracker must lock within +/-4% with zero octave jump!");
+        }
+
+        // C. Dual-Grain PSOLA Zero-Click Phase Warps on Complex 3-Note Chord (C3 + G3 + B3) in Default FL Mixer!
+        {
+            MockFruityHost hChord(10);
+            fwt::plugins::FruityWrapPlugin chordWarp(92, &hChord);
+            chordWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
+            const int chordSamples = 16384;
+            std::vector<StereoFrame> chIn(chordSamples), chOut(chordSamples);
+            for (int n = 0; n < chordSamples; ++n) {
+                double t = static_cast<double>(n) / 48000.0;
+                float s = static_cast<float>(0.20 * std::sin(6.2831853 * 130.81 * t) +
+                                             0.18 * std::sin(6.2831853 * 196.00 * t) +
+                                             0.16 * std::sin(6.2831853 * 246.94 * t));
+                chIn[n] = {s, s * 0.95f};
+            }
+            float maxChordStep = 0.0f, prevL = 0.0f;
+            double diffEnergy = 0.0;
+            int warpPidCycle[8] = {
+                fwt::plugins::kWrapParam_Bend, fwt::plugins::kWrapParam_Asym,
+                fwt::plugins::kWrapParam_Formant, fwt::plugins::kWrapParam_Sync,
+                fwt::plugins::kWrapParam_Mirror, fwt::plugins::kWrapParam_PWM,
+                fwt::plugins::kWrapParam_Flip, fwt::plugins::kWrapParam_Quantize
+            };
+            for (int off = 0; off < chordSamples; off += 256) {
+                int blkIdx = off / 256;
+                int activeIdx = (blkIdx / 8) % 8;
+                for (int p = 0; p < 8; ++p) {
+                    chordWarp.ProcessParam(warpPidCycle[p], (p == activeIdx) ? 4500 : 0, REC_UpdateValue);
+                }
+                chordWarp.Eff_Render(reinterpret_cast<PWAV32FS>(chIn.data() + off),
+                                     reinterpret_cast<PWAV32FS>(chOut.data() + off), 256);
+                for (int n = 0; n < 256; ++n) {
+                    const float curL = chOut[off + n].ch[0];
+                    if (off + n > 512) {
+                        maxChordStep = std::max(maxChordStep, std::fabs(curL - prevL));
+                    }
+                    float d = curL - chIn[off + n].ch[0];
+                    diffEnergy += d * d;
+                    prevL = curL;
+                }
+            }
+            float chordRms = computeRMS(chOut);
+            float diffRms = static_cast<float>(std::sqrt(diffEnergy / chordSamples));
+            std::cout << "  -> Mixer PSOLA Chord Warp Sweep: rms=" << chordRms
+                      << ", diffVsDry=" << diffRms << ", maxStep=" << maxChordStep << std::endl;
+            CHECK(chordRms > 0.05f && diffRms > 0.05f && maxChordStep < 0.35f,
+                  "Dual-grain PSOLA Mixer phase warps must stay smooth and click-free on complex chords!");
+        }
+
+        // D. True Stereo Sidechain Audio-Rate FM From / AM From / RM From in Default FL Mixer!
+        {
+            MockFruityHost hSc(11);
+            fwt::plugins::FruityWrapPlugin scWarp(93, &hSc);
+            scWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
+            scWarp.setSidechainInputIndex(1);
+            scWarp.setModFromUid(fwt::plugins::kModFromSidechainAudioUid);
+
+            const int scN = 2048;
+            std::vector<StereoFrame> carrier(scN), scMod(scN), outFm(scN), outAm(scN), outRm(scN);
+            for (int n = 0; n < scN; ++n) {
+                double t = static_cast<double>(n) / 48000.0;
+                float c = 0.5f * static_cast<float>(std::sin(6.2831853 * 220.0 * t));
+                carrier[n] = {c, c}; // Strictly mono carrier
+                // Distinct L/R stereo sidechain modulator!
+                scMod[n] = {
+                    static_cast<float>(std::sin(6.2831853 * 310.0 * t)),
+                    static_cast<float>(std::sin(6.2831853 * 520.0 * t))
+                };
+            }
+            hSc.mockSidechainBuffer = scMod.data();
+
+            auto renderMod = [&](int paramId, std::vector<StereoFrame>& outBuf) {
+                scWarp.ProcessParam(fwt::plugins::kWrapParam_FmFrom, 0, REC_UpdateValue);
+                scWarp.ProcessParam(fwt::plugins::kWrapParam_AmFrom, 0, REC_UpdateValue);
+                scWarp.ProcessParam(fwt::plugins::kWrapParam_RmFrom, 0, REC_UpdateValue);
+                scWarp.ProcessParam(paramId, 8000, REC_UpdateValue);
+                scWarp.Eff_Render(reinterpret_cast<PWAV32FS>(carrier.data()),
+                                  reinterpret_cast<PWAV32FS>(outBuf.data()), scN);
+                double sideSq = 0.0;
+                for (int n = 512; n < scN; ++n) {
+                    float s = 0.5f * (outBuf[n].ch[0] - outBuf[n].ch[1]);
+                    sideSq += s * s;
+                }
+                return static_cast<float>(std::sqrt(sideSq / (scN - 512)));
+            };
+            float fmSide = renderMod(fwt::plugins::kWrapParam_FmFrom, outFm);
+            float amSide = renderMod(fwt::plugins::kWrapParam_AmFrom, outAm);
+            float rmSide = renderMod(fwt::plugins::kWrapParam_RmFrom, outRm);
+            std::cout << "  -> Mixer True-Stereo SC Mod (side RMS): FM=" << fmSide
+                      << ", AM=" << amSide << ", RM=" << rmSide << std::endl;
+            CHECK(fmSide > 0.05f && amSide > 0.05f && rmSide > 0.05f,
+                  "Default FL Mixer FM/AM/RM From must preserve true stereo sidechain modulation!");
+        }
+
+        // E. True 90-degree Olli Niemitalo 8-Pole I/Q Hilbert RM Self Frequency Doubling (220 Hz -> 440 Hz!)
+        {
+            MockFruityHost hHil(12);
+            fwt::plugins::FruityWrapPlugin hilWarp(94, &hHil);
+            hilWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
+            hilWarp.ProcessParam(fwt::plugins::kWrapParam_RmSelf, 10000, REC_UpdateValue);
+
+            const int hN = 4096;
+            std::vector<StereoFrame> sinIn(hN), dblOut(hN);
+            for (int n = 0; n < hN; ++n) {
+                double t = static_cast<double>(n) / 48000.0;
+                float s = 0.6f * static_cast<float>(std::sin(6.2831853 * 220.0 * t));
+                sinIn[n] = {s, s};
+            }
+            hilWarp.Eff_Render(reinterpret_cast<PWAV32FS>(sinIn.data()),
+                               reinterpret_cast<PWAV32FS>(dblOut.data()), hN);
+
+            auto binMag = [&](float freqHz) -> double {
+                double re = 0.0, im = 0.0;
+                const int start = 2048;
+                const int count = hN - start;
+                for (int i = 0; i < count; ++i) {
+                    double ang = 6.283185307179586 * freqHz * static_cast<double>(i) / 48000.0;
+                    double w = 0.5 - 0.5 * std::cos(6.283185307179586 * i / (count - 1));
+                    double v = dblOut[start + i].ch[0] * w;
+                    re += v * std::cos(ang);
+                    im -= v * std::sin(ang);
+                }
+                return std::sqrt(re * re + im * im);
+            };
+            const double mag220 = binMag(220.0f);
+            const double mag440 = binMag(440.0f);
+            const double dblRatioDb = 20.0 * std::log10(std::max(1e-9, mag440) / std::max(1e-9, mag220));
+            std::cout << "  -> 8-Pole Hilbert RM Self Doubling (220 -> 440 Hz): +" << dblRatioDb << " dB" << std::endl;
+            CHECK(dblRatioDb > 12.0, "True 90-deg Hilbert RM Self must double 220 Hz to 440 Hz (> +12 dB above fundamental)!");
         }
     }
 
@@ -1159,7 +1321,7 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     wt1.onRender(cWt2d);
     cWt2d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
     CHECK(cWt2d.physWidth() == 780 && cWt2d.physHeight() == 540, "1.5x High-DPI WT 2D must rasterize at exact 780x540 (footer removed!)");
-    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.14 WT 2D High-DPI");
+    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.15 WT 2D High-DPI");
 
     wt1.setView3D(true);
     fwt::ui::VectorCanvas cWt3d;
@@ -1167,28 +1329,28 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     wt1.onRender(cWt3d);
     cWt3d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
     CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 540, "1.5x High-DPI WT 3D must rasterize at exact 780x540");
-    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.14 WT 3D High-DPI");
+    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.15 WT 3D High-DPI");
 
     fwt::ui::VectorCanvas cWarp;
     cWarp.resizeLogical(warp.preferredWidth(), warp.preferredHeight(), 1.5f);
     warp.onRender(cWarp);
     cWarp.drawResizeCornerGrip(false, warp.resizeGripAccentColor());
     CHECK(cWarp.physWidth() == 1020 && cWarp.physHeight() == 522, "1.5x High-DPI Warp Distortion must rasterize at exact 1020x522");
-    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.14 Warp Distortion High-DPI");
+    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.15 Warp Distortion High-DPI");
 
     fwt::ui::VectorCanvas cUni;
     cUni.resizeLogical(unison.preferredWidth(), unison.preferredHeight(), 1.5f);
     unison.onRender(cUni);
     cUni.drawResizeCornerGrip(false, unison.resizeGripAccentColor());
     CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison must rasterize at exact 780x483");
-    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.14 Unison High-DPI");
+    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.15 Unison High-DPI");
 
     fwt::ui::VectorCanvas cMbd;
     cMbd.resizeLogical(mbd.preferredWidth(), mbd.preferredHeight(), 1.5f);
     mbd.onRender(cMbd);
     cMbd.drawResizeCornerGrip(false, mbd.resizeGripAccentColor());
     CHECK(cMbd.physWidth() == 1110 && cMbd.physHeight() == 600, "1.5x High-DPI Multiband Dynamics must rasterize at exact 1110x600");
-    CHECK(cMbd.saveToBmp((outDir / "v0110_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.14 Multiband Dynamics High-DPI");
+    CHECK(cMbd.saveToBmp((outDir / "v0110_multiband_dynamics_hidpi.bmp").string()), "Save v0.1.15 Multiband Dynamics High-DPI");
 
     // Quantitative High-DPI Render Frame-Time Benchmark (19 frames each at 1.5x High-DPI with backdrop cache warm; median avoids OS AV/scheduler spikes)
     auto benchFrames = [](const char* name, fwt::ui::IEditorView& view, fwt::ui::VectorCanvas& canvas) {
@@ -1493,7 +1655,7 @@ int main() {
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.14 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.15 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

@@ -12,7 +12,7 @@ namespace {
 
 constexpr uint32_t kLegacyWrapStateMagic = 0x46575232u; // "FWR2" (v0.1.0 .. v0.1.8)
 constexpr uint32_t kWarpDistStateMagic   = 0x46574433u; // "FWD3" (v0.1.9+ Fruity Warp Distortion)
-constexpr uint32_t kWarpDistStateVersion = 3u;
+constexpr uint32_t kWarpDistStateVersion = 4u;
 constexpr int      kLegacyWrapParamCount = 15;
 
 const std::array<core::ParamSpec, kWrapParam_Count> kWrapSpecs = {{
@@ -177,8 +177,8 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     m_hubSlot = hub.registerWrap(m_instanceUid);
     if (m_inPatcher) {
         ensureAutoLink();
-        syncToLinkHub();
     }
+    syncToLinkHub();
 
     if (m_host) {
         m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 2);
@@ -299,14 +299,34 @@ bool FruityWrapPlugin::isFromModAvailable() const noexcept {
     return link::FruityLinkHub::Instance().isWavetableActive(modUid);
 }
 
+void FruityWrapPlugin::setSidechainInputIndex(int scIdx) noexcept {
+    m_scInputIndex.store(std::max(0, scIdx), std::memory_order_relaxed);
+    updateSidechainRegistration();
+    syncToLinkHub();
+}
+
+std::string FruityWrapPlugin::querySidechainInputName(int scIdx) const {
+    if (scIdx <= 0) return "None";
+    if (m_host) {
+        TNameColor nc{};
+        if (m_host->Dispatcher(HostTag, FHD_GetInName, scIdx, reinterpret_cast<intptr_t>(&nc)) != 0) {
+            if (nc.VisName[0] != '\0') return std::string(nc.VisName);
+            if (nc.Name[0] != '\0')    return std::string(nc.Name);
+        }
+    }
+    return "Sidechain " + std::to_string(scIdx);
+}
+
 void FruityWrapPlugin::updateSidechainRegistration() noexcept {
     if (!m_host) return;
-    const int desiredSc = 1; // Pin 2 / Sidechain Input 1 always ready for audio-rate FM/AM/RM From
+    const int desiredSc = std::max(0, m_scInputIndex.load(std::memory_order_relaxed));
     if (desiredSc != m_registeredScIndex) {
         if (m_registeredScIndex > 0) {
             m_host->Dispatcher(HostTag, FHD_RegisterSideInput, m_registeredScIndex, RSIO_Unregister);
         }
-        m_host->Dispatcher(HostTag, FHD_RegisterSideInput, desiredSc, RSIO_Register);
+        if (desiredSc > 0) {
+            m_host->Dispatcher(HostTag, FHD_RegisterSideInput, desiredSc, RSIO_Register);
+        }
         m_registeredScIndex = desiredSc;
     }
 }
@@ -402,10 +422,6 @@ dsp::WarpParams FruityWrapPlugin::buildWarpParams() const noexcept {
 
 void FruityWrapPlugin::syncToLinkHub() noexcept {
     if (m_hubSlot >= 0) {
-        if (!m_inPatcher) {
-            link::FruityLinkHub::Instance().updateWrap(m_hubSlot, 0ULL, 0ULL, dsp::WarpParams{}, false);
-            return;
-        }
         const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
         const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
         const uint64_t hubMod = (modUid != kModFromSidechainAudioUid && isFromModAvailable()) ? modUid : 0;
@@ -424,6 +440,7 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
                 if (m_mixerTrackIdx < 0) {
                     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
                 }
+                updateSidechainRegistration();
                 m_window.attach(Value, this);
                 EditorHandle = (HWND)(m_window.nativeHandle());
                 link::FruityLinkHub::Instance().setWrapEditorHwnd(
@@ -522,8 +539,6 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
 void _stdcall FruityWrapPlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityWrapPlugin::Idle_Public() {
-    if (!m_inPatcher) return;
-
     if (m_mixerTrackIdx < 0) {
         m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
     }
@@ -541,7 +556,9 @@ void _stdcall FruityWrapPlugin::Idle_Public() {
         }
     }
 
-    ensureAutoLink();
+    if (m_inPatcher) {
+        ensureAutoLink();
+    }
 
     uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
     if (curTgt != 0 && !hub.isWavetableActive(curTgt)) {
@@ -612,6 +629,8 @@ void _stdcall FruityWrapPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
 
         float uiScale = m_window.userScale();
         Stream->Write(&uiScale, sizeof(uiScale), &written);
+        int32_t scIdx = m_scInputIndex.load(std::memory_order_relaxed);
+        Stream->Write(&scIdx, sizeof(scIdx), &written);
     } else {
         ULONG readBytes = 0;
         uint32_t magic = 0, ver = 0;
@@ -669,6 +688,13 @@ void _stdcall FruityWrapPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
             if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
                 m_window.setUserScale(savedScale, m_window.isOpen());
             }
+            if (ver >= 4u) {
+                int32_t savedScIdx = 1;
+                if (SUCCEEDED(Stream->Read(&savedScIdx, sizeof(savedScIdx), &readBytes)) && readBytes == sizeof(savedScIdx)) {
+                    m_scInputIndex.store(std::max(0, savedScIdx), std::memory_order_relaxed);
+                }
+            }
+            updateSidechainRegistration();
         } else {
             return;
         }
@@ -718,62 +744,58 @@ int _stdcall FruityWrapPlugin::ProcessParam(int Index, int Value, int RECFlags) 
 
 void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestBuffer, int Length) {
     if (!SourceBuffer || !DestBuffer || Length <= 0) return;
-    if (!m_inPatcher) {
-        if (SourceBuffer != DestBuffer) {
-            std::memcpy(DestBuffer, SourceBuffer, static_cast<size_t>(Length) * sizeof(TWAV32FS));
-        }
-        return;
-    }
 
     m_effRenderActive.store(true, std::memory_order_relaxed);
     auto& hub = link::FruityLinkHub::Instance();
     const auto* srcStereo = reinterpret_cast<const float (*)[2]>(SourceBuffer);
     auto* dstStereo       = reinterpret_cast<float (*)[2]>(DestBuffer);
 
-    // 1. Check 2nd Stereo Audio Input (Patcher Pin 2 / Mixer Sidechain) for audio-rate FM/AM/RM From
+    // 1. Check Stereo Sidechain Input (Patcher Pin 2 or selected FL Studio Mixer Sidechain Track)
     const float (*scStereo)[2] = nullptr;
-    if (m_host) {
+    const int scIdx = m_scInputIndex.load(std::memory_order_relaxed);
+    if (scIdx > 0 && m_host) {
         TIOBuffer ioBuf{};
-        m_host->GetInBuffer(HostTag, 1, &ioBuf);
+        m_host->GetInBuffer(HostTag, scIdx, &ioBuf);
         if ((ioBuf.Flags & IO_Filled) && ioBuf.Buffer != nullptr) {
             scStereo = reinterpret_cast<const float (*)[2]>(ioBuf.Buffer);
         }
     }
     const bool prevScActive = m_hasActiveSidechainAudio.exchange(scStereo != nullptr, std::memory_order_relaxed);
 
-    // Also auto-trace Input 2 cable if connected to a 2nd Fruity Wavetable!
-    if (scStereo != nullptr && m_modFromWtUid.load(std::memory_order_relaxed) == 0) {
+    // Also auto-trace Input 2 cable in Patcher if connected to a 2nd Fruity Wavetable!
+    if (m_inPatcher && scStereo != nullptr && m_modFromWtUid.load(std::memory_order_relaxed) == 0) {
         const auto scTrace = hub.traceIncomingCable(scStereo, Length, m_hubSlot, -1);
         if (scTrace.wavetableUid != 0 && scTrace.wavetableUid != m_targetWtUid.load(std::memory_order_relaxed)) {
             m_modFromWtUid.store(scTrace.wavetableUid, std::memory_order_relaxed);
         }
     }
 
-    // 2. Automatic Cable Tracer on Main Input 1 (-220 dBFS beacon on load + 64-bit FNV-1a block hash when playing!)
+    // 2. Automatic Cable Tracer on Main Input 1 (Patcher yellow audio cable -> direct Wavetable coupling!)
     bool inAllZero = false;
     const bool inSilentOrBeacon = link::CableTracer::IsBufferSilentOrBeacon(srcStereo, Length, &inAllZero);
-    const link::CableTraceMatch trace = hub.traceIncomingCable(
-        srcStereo, Length, m_hubSlot, -1, m_targetWtUid.load(std::memory_order_relaxed));
+    link::CableTraceMatch trace{};
     bool hubNeedsSync = (prevScActive != (scStereo != nullptr));
 
-    if (trace.wavetableUid != 0) {
-        m_silentUnplugBlocks = 0;
-        if (!m_manualTargetOverride.load(std::memory_order_relaxed)) {
-            const uint64_t prevTgt = m_targetWtUid.exchange(trace.wavetableUid, std::memory_order_relaxed);
-            m_cableAutoLinked.store(true, std::memory_order_relaxed);
-            if (prevTgt != trace.wavetableUid) {
+    if (m_inPatcher) {
+        trace = hub.traceIncomingCable(
+            srcStereo, Length, m_hubSlot, -1, m_targetWtUid.load(std::memory_order_relaxed));
+        if (trace.wavetableUid != 0) {
+            m_silentUnplugBlocks = 0;
+            if (!m_manualTargetOverride.load(std::memory_order_relaxed)) {
+                const uint64_t prevTgt = m_targetWtUid.exchange(trace.wavetableUid, std::memory_order_relaxed);
+                m_cableAutoLinked.store(true, std::memory_order_relaxed);
+                if (prevTgt != trace.wavetableUid) {
+                    hubNeedsSync = true;
+                }
+            }
+        } else if (!inSilentOrBeacon && !m_manualTargetOverride.load(std::memory_order_relaxed) &&
+                   m_targetWtUid.load(std::memory_order_relaxed) != 0)
+        {
+            if (++m_silentUnplugBlocks >= 4) {
+                m_targetWtUid.store(0, std::memory_order_relaxed);
+                m_cableAutoLinked.store(false, std::memory_order_relaxed);
                 hubNeedsSync = true;
             }
-        }
-    } else if (!inSilentOrBeacon && !m_manualTargetOverride.load(std::memory_order_relaxed) &&
-               m_targetWtUid.load(std::memory_order_relaxed) != 0)
-    {
-        // Active non-Wavetable audio on cable for 4 consecutive blocks -> detach Wavetable link cleanly!
-        // (Idle silence between notes keeps the cable link alive so 2D/3D Wavetable preview stays responsive at 0% idle CPU!)
-        if (++m_silentUnplugBlocks >= 4) {
-            m_targetWtUid.store(0, std::memory_order_relaxed);
-            m_cableAutoLinked.store(false, std::memory_order_relaxed);
-            hubNeedsSync = true;
         }
     }
 
@@ -949,11 +971,6 @@ int FruityWrapPlugin::hitTestKnob(int x, int y) const noexcept {
 }
 
 void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
-    if (!m_inPatcher) {
-        ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
-        return;
-    }
-
     constexpr uint64_t kBackdropKey = 0x5752505F42473130ULL; // "WRP_BG10"
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(ui::FLTheme::kPanelMain);
@@ -1028,17 +1045,22 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
     std::string targetTxt;
     if (tgtUid != 0 && link::FruityLinkHub::Instance().isWavetableActive(tgtUid)) {
-        const std::string base = resolveScopedLabel(tgtUid, "Patcher Audio");
+        const std::string base = resolveScopedLabel(tgtUid, m_inPatcher ? "Patcher Audio" : "Audio In (Mixer)");
         targetTxt = m_cableAutoLinked.load(std::memory_order_relaxed) ? ("Cable: " + base) : base;
     } else {
-        targetTxt = "Patcher Audio In";
+        targetTxt = m_inPatcher ? "Patcher Audio In" : "Audio In (Mixer)";
     }
     ui::FLWidgets::DrawFLDropdown(c, WrapLayout::kTargetDrop, targetTxt, false);
 
     std::string fromTxt = "None (Self Only)";
     const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
+    const int curScIdx = m_scInputIndex.load(std::memory_order_relaxed);
     if (modUid == kModFromSidechainAudioUid || (modUid == 0 && m_hasActiveSidechainAudio.load(std::memory_order_relaxed))) {
-        fromTxt = "Audio In 2 (Pin 2)";
+        if (m_inPatcher) {
+            fromTxt = "Audio In 2 (Pin 2)";
+        } else if (curScIdx > 0) {
+            fromTxt = "SC: " + querySidechainInputName(curScIdx);
+        }
     } else if (fromAvail && modUid != 0) {
         fromTxt = resolveScopedLabel(modUid, "None (Self Only)");
     }
@@ -1189,8 +1211,6 @@ void FruityWrapPlugin::onTimerTick() {
 }
 
 void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
-    if (!m_inPatcher) return;
-
     // 1. Check per-knob Polarity Micro-Badges ([+/-] -> [+] -> [-]) first so clicks near top-right of knob toggle cleanly!
     const int polSlot = hitTestPolarityBadge(x, y);
     if (polSlot >= 0 && button == ui::MouseButton::Left) {
@@ -1293,25 +1313,47 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     if (WrapLayout::kFromDrop.contains(x, y)) {
         const uint64_t curMod = m_modFromWtUid.load(std::memory_order_relaxed);
         const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+        const int curScIdx = m_scInputIndex.load(std::memory_order_relaxed);
         auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx,
                                             (curMod != kModFromSidechainAudioUid) ? curMod : 0);
         std::vector<std::string> items;
         std::vector<uint64_t> uids;
+        std::vector<int> scIndices;
 
         items.push_back("None (Self Only)");
         uids.push_back(0);
-        items.push_back("Audio In 2 (Sidechain / Cable 2)");
-        uids.push_back(kModFromSidechainAudioUid);
+        scIndices.push_back(m_inPatcher ? 1 : 0);
+        int curIdx = (curMod == 0) ? 0 : -1;
 
-        int curIdx = (curMod == kModFromSidechainAudioUid) ? 1 : 0;
+        if (m_inPatcher) {
+            items.push_back("Audio In 2 (Pin 2)");
+            uids.push_back(kModFromSidechainAudioUid);
+            scIndices.push_back(1);
+            if (curMod == kModFromSidechainAudioUid && curScIdx == 1) curIdx = 1;
+        }
+
+        int numIns = m_host ? static_cast<int>(m_host->Dispatcher(HostTag, FHD_GetNumInOut, 0, 0)) : 0;
+        numIns = std::clamp(numIns, 0, 32);
+        const int scStart = m_inPatcher ? 2 : 1;
+        for (int i = scStart; i <= numIns; ++i) {
+            items.push_back("SC " + std::to_string(i) + ": " + querySidechainInputName(i));
+            uids.push_back(kModFromSidechainAudioUid);
+            scIndices.push_back(i);
+            if (curMod == kModFromSidechainAudioUid && curScIdx == i) {
+                curIdx = static_cast<int>(items.size()) - 1;
+            }
+        }
+
         for (const auto& w : wts) {
             if (w.uid == curTgt && curTgt != 0) continue;
             uids.push_back(w.uid);
+            scIndices.push_back(m_scInputIndex.load(std::memory_order_relaxed));
             items.push_back(w.displayName);
             if (w.uid == curMod) curIdx = static_cast<int>(uids.size()) - 1;
         }
         int sel = m_window.showPopupList(WrapLayout::kFromDrop.x, WrapLayout::kFromDrop.bottom(), items, curIdx);
         if (sel >= 0 && sel < static_cast<int>(uids.size())) {
+            setSidechainInputIndex(scIndices[static_cast<size_t>(sel)]);
             setModFromUid(uids[static_cast<size_t>(sel)]);
             m_window.requestRepaint();
         }
@@ -1332,7 +1374,6 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
 }
 
 void FruityWrapPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
     if (m_draggingParam >= 0) {
         const auto& spec = kWrapSpecs[m_draggingParam];
         float sensitivity = mods.ctrl ? 650.0f : 165.0f;
@@ -1369,7 +1410,6 @@ void FruityWrapPlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyModifi
 }
 
 void FruityWrapPlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
     if (WrapLayout::kDistModeDrop.contains(x, y)) {
         int dir = (deltaSteps > 0.0f) ? -1 : 1;
         int next = (m_params[kWrapParam_DistMode].load() + dir + 10) % 10;
@@ -1402,7 +1442,6 @@ void FruityWrapPlugin::onMouseLeave() {
 }
 
 ui::CursorKind FruityWrapPlugin::onQueryCursor(int x, int y) const noexcept {
-    if (!m_inPatcher) return ui::CursorKind::Arrow;
     if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
     if (hitTestPolarityBadge(x, y) >= 0) return ui::CursorKind::Hand;
     if (hitTestKnob(x, y) >= 0) return ui::CursorKind::SizeNS;
