@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.11 beta) - One-Command Windows Terminal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.12 beta) - One-Command Windows Terminal Installer
 # Usage:
 #   irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
 
@@ -27,24 +27,24 @@ function Invoke-FruityWavetableInstall {
     }
 
     Write-Host ""
-    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.11 beta - One-Command Installer ===" -ForegroundColor Cyan
+    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.12 beta - One-Command Installer ===" -ForegroundColor Cyan
     Write-Host "Detected FL Studio: $TargetFL" -ForegroundColor Gray
 
     $flProc = Get-Process -Name "FL64" -ErrorAction SilentlyContinue
     if ($flProc) {
         Write-Host "[WARNING] FL Studio (FL64.exe) is currently open!" -ForegroundColor Yellow
-        Write-Host "          Close FL Studio before installing (or restart FL Studio afterward so the new v0.1.11 DLLs reload)." -ForegroundColor Yellow
+        Write-Host "          Close FL Studio before installing (or restart FL Studio afterward so the new v0.1.12 DLLs reload)." -ForegroundColor Yellow
     }
 
     $StagingDir = Join-Path $env:TEMP ("FruityWavetableSuite_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
     New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 
     try {
-        $zipUrl  = "https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.11-beta/FruityWavetableSuite-Win64.zip"
+        $zipUrl  = "https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.12-beta/FruityWavetableSuite-Win64.zip"
         $zipPath = Join-Path $StagingDir "FruityWavetableSuite-Win64.zip"
         $extract = Join-Path $StagingDir "bin"
 
-        Write-Host "Downloading v0.1.11 beta native x64 binaries (Fruity Wavetable, Fruity Warp Distortion, Fruity Unison, Multiband Dynamics)..." -ForegroundColor Yellow
+        Write-Host "Downloading v0.1.12 beta native x64 binaries (Fruity Wavetable, Fruity Warp Distortion, Fruity Unison, Multiband Dynamics)..." -ForegroundColor Yellow
         Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing
         Expand-Archive -Path $zipPath -DestinationPath $extract -Force
 
@@ -121,9 +121,9 @@ function Invoke-FruityWavetableInstall {
         }
 
         Write-Host ""
-        Write-Host "[OK] Verified SHA256 & Installed v0.1.11 beta (Fruity Wavetable, Fruity Warp Distortion, Fruity Unison, Multiband Dynamics) into:" -ForegroundColor Green
+        Write-Host "[OK] Verified SHA256 & Installed v0.1.12 beta (Fruity Wavetable, Fruity Warp Distortion, Fruity Unison, Multiband Dynamics) into:" -ForegroundColor Green
         Write-Host "     $TargetFL" -ForegroundColor Green
-        Write-Host "Restart FL Studio completely so the new v0.1.11 beta DLLs load in memory!" -ForegroundColor Cyan
+        Write-Host "Restart FL Studio completely so the new v0.1.12 beta DLLs load in memory!" -ForegroundColor Cyan
     } finally {
         Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
     }

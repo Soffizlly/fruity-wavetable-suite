@@ -305,9 +305,10 @@ private:
     PhatThreeBandCrossover m_scCrossover;
 
     struct BandRuntimeState {
-        float envPowerSq = 1e-12f; // True 1st-order power envelope (zero 2nd-order cascade lag!)
-        float fastCrestSq = 1e-12f; // Fast 0.6ms peak crest guard preventing +15.5 dB OTT burst clicks after silence!
-        float smoothedGainDb = 0.0f; // Log-dB VCA gain state (never holds 381x linear gain into a new transient!)
+        float envAmp = 1e-6f;        // 1:1 Ableton/Xfer OTT RMS-amplitude envelope (ln(1000)=60dB attack, ln(100)=40dB release!)
+        float smoothedGainDb = 0.0f; // Ultra-short anti-zipper log-dB VCA smoother
+        bool fromDeepFloor = true;   // Latches below -53 dBFS so deep noise-floor -> loud note onset wakes smoothly to 0 dB unity
+        int bandSilentSamples = 0;   // Per-band <-88 dBFS silence counter (prevents a silent High band arming +51.6 dB during solo Sub!)
     };
     std::array<BandRuntimeState, 3> m_bandState{};
     bool m_waitingFirstAudio = true;

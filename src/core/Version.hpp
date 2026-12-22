@@ -7,10 +7,10 @@ namespace fwt::core {
 // until explicitly authorized to advance to 0.2.0.
 inline constexpr int kVersionMajor = 0;
 inline constexpr int kVersionMinor = 1;
-inline constexpr int kVersionPatch = 11;
+inline constexpr int kVersionPatch = 12;
 
-inline constexpr const char* kVersionNumber  = "0.1.11";
-inline constexpr const char* kVersionDisplay = "v0.1.11 beta";
-inline constexpr const char* kReleaseTag     = "v0.1.11-beta";
+inline constexpr const char* kVersionNumber  = "0.1.12";
+inline constexpr const char* kVersionDisplay = "v0.1.12 beta";
+inline constexpr const char* kReleaseTag     = "v0.1.12-beta";
 
 } // namespace fwt::core
