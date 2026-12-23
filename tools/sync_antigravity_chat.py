@@ -692,6 +692,39 @@ def make_sync_server(
                 except Exception as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 return
+            if parsed.path == "/register-peer":
+                try:
+                    req = json.loads(body.decode("utf-8")) if body else {}
+                    peer_ip = str(req.get("peer_ip", "")).strip()
+                    peer_port = int(req.get("port", DEFAULT_PORT))
+                    if not re.fullmatch(r"100\.(?:\d{1,3}\.){2}\d{1,3}", peer_ip):
+                        self._send_json(400, {"ok": False, "error": f"IP Tailscale invalida: {peer_ip}"})
+                        return
+                    if not (1 <= peer_port <= 65535):
+                        self._send_json(400, {"ok": False, "error": f"Puerto invalido: {peer_port}"})
+                        return
+                    if do_git_pull:
+                        cfg_local = load_config()
+                        cfg_local["peer_ip"] = peer_ip
+                        cfg_local["port"] = peer_port
+                        save_config(cfg_local)
+                    local_ip = detect_tailscale_ip() or bind_host
+                    print(f"  [PAIR] Peer registrado mutuamente: {peer_ip}:{peer_port}")
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "hostname": socket.gethostname(),
+                            "os": platform.system(),
+                            "local_ip": local_ip,
+                            "peer_ip": peer_ip,
+                            "port": peer_port,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
             self._send_json(404, {"ok": False, "error": "Endpoint no encontrado"})
 
         def do_POST(self) -> None:  # noqa: N802
@@ -756,6 +789,39 @@ def make_sync_server(
                     )
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/register-peer":
+                try:
+                    req = json.loads(body.decode("utf-8")) if body else {}
+                    peer_ip = str(req.get("peer_ip", "")).strip()
+                    peer_port = int(req.get("port", DEFAULT_PORT))
+                    if not re.fullmatch(r"100\.(?:\d{1,3}\.){2}\d{1,3}", peer_ip):
+                        self._send_json(400, {"ok": False, "error": f"IP Tailscale invalida: {peer_ip}"})
+                        return
+                    if not (1 <= peer_port <= 65535):
+                        self._send_json(400, {"ok": False, "error": f"Puerto invalido: {peer_port}"})
+                        return
+                    if do_git_pull:
+                        cfg_local = load_config()
+                        cfg_local["peer_ip"] = peer_ip
+                        cfg_local["port"] = peer_port
+                        save_config(cfg_local)
+                    local_ip = detect_tailscale_ip() or bind_host
+                    print(f"  [PAIR] Peer registrado mutuamente: {peer_ip}:{peer_port}")
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "hostname": socket.gethostname(),
+                            "os": platform.system(),
+                            "local_ip": local_ip,
+                            "peer_ip": peer_ip,
+                            "port": peer_port,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
                 return
 
             self._send_json(404, {"ok": False, "error": "Endpoint no encontrado"})
@@ -923,35 +989,205 @@ def prompt_peer_and_token(cfg: Dict[str, Any], force: bool = False) -> Tuple[str
     return peer_ip, port, token
 
 
-def run_server_mode(host: Optional[str], port: int, agy_dir: pathlib.Path, repo_dir: pathlib.Path) -> int:
+def do_pair_client(peer_ip: str, token: str, port: int) -> int:
+    peer_ip = peer_ip.strip()
+    token = token.strip()
+    if not re.fullmatch(r"100\.(?:\d{1,3}\.){2}\d{1,3}", peer_ip):
+        print(f"[ERROR] IP Tailscale invalida: {peer_ip}")
+        return 1
+    if len(token) < 8:
+        print("[ERROR] Token invalido (debe tener al menos 8 caracteres).")
+        return 1
+
+    cfg = load_config()
+    cfg["peer_ip"] = peer_ip
+    cfg["port"] = port
+    cfg["token"] = token
+    save_config(cfg)
+
+    local_ip = detect_tailscale_ip() or ""
+    if not local_ip:
+        print("[AVISO] Configuracion guardada localmente, pero no se detecto IP Tailscale local para auto-registrar.")
+        return 0
+
+    payload = json.dumps({"peer_ip": local_ip, "port": port}).encode("utf-8")
+    code, resp = http_json(f"http://{peer_ip}:{port}/register-peer", token, method="POST", payload=payload, timeout=15)
+    if code != 200 or not resp.get("ok"):
+        print(f"[ERROR] Fallo el emparejamiento mutuo con http://{peer_ip}:{port} (HTTP {code}): {resp.get('error', resp)}")
+        return 1
+
+    print(
+        f"[OK] Emparejamiento mutuo completado: {local_ip}:{port} <-> "
+        f"{peer_ip}:{port} ({resp.get('hostname')} / {resp.get('os')})"
+    )
+    return 0
+
+
+def mac_launchagent_path() -> pathlib.Path:
+    return pathlib.Path.home() / "Library" / "LaunchAgents" / "com.kels.agy-chat-sync.plist"
+
+
+def win_startup_bat_path() -> pathlib.Path:
+    appdata = os.environ.get("APPDATA", "")
+    base = pathlib.Path(appdata) if appdata else (pathlib.Path.home() / "AppData" / "Roaming")
+    return base / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "AntigravityChatSync.bat"
+
+
+def install_autostart(port: int) -> int:
+    script_path = pathlib.Path(__file__).resolve()
+    cfg = load_config()
+    ensure_local_token(cfg)
+    cfg.setdefault("port", port)
+    save_config(cfg)
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = CONFIG_DIR / "sync.log"
+
+    if is_macos():
+        import plistlib
+
+        plist_path = mac_launchagent_path()
+        plist_path.parent.mkdir(parents=True, exist_ok=True)
+        plist_obj = {
+            "Label": "com.kels.agy-chat-sync",
+            "ProgramArguments": [
+                sys.executable,
+                str(script_path),
+                "--serve",
+                "--wait-network",
+                "--port",
+                str(port),
+            ],
+            "WorkingDirectory": str(script_path.parent.parent),
+            "RunAtLoad": True,
+            "KeepAlive": True,
+            "StandardOutPath": str(log_path),
+            "StandardErrorPath": str(log_path),
+        }
+        plist_path.write_bytes(plistlib.dumps(plist_obj))
+
+        uid = str(os.getuid())
+        subprocess.run(
+            ["launchctl", "bootout", f"gui/{uid}", str(plist_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        r = subprocess.run(
+            ["launchctl", "bootstrap", f"gui/{uid}", str(plist_path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if r.returncode != 0:
+            r2 = subprocess.run(
+                ["launchctl", "load", "-w", str(plist_path)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            if r2.returncode != 0:
+                print(f"[ERROR] launchctl fallo: {r.stderr.decode('utf-8', 'replace')} {r2.stderr.decode('utf-8', 'replace')}")
+                return 1
+        print(f"[OK] LaunchAgent macOS instalado y activo: {plist_path}")
+        print(f"     Log: {log_path}")
+        return 0
+
+    if is_windows():
+        bat_path = win_startup_bat_path()
+        bat_path.parent.mkdir(parents=True, exist_ok=True)
+        py_exe = sys.executable
+        lines = [
+            "@echo off",
+            f'start "Antigravity Chat Sync" /MIN "{py_exe}" "{script_path}" --serve --wait-network --port {port}',
+            "",
+        ]
+        bat_path.write_text("\r\n".join(lines), encoding="ascii")
+        # Start immediately in a normal minimized console window so the user can see/close it
+        subprocess.Popen(
+            ["cmd", "/c", "start", "Antigravity Chat Sync", "/MIN", py_exe, str(script_path), "--serve", "--wait-network", "--port", str(port)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        print(f"[OK] Inicio automatico Windows instalado: {bat_path}")
+        print("     Se abrio el receptor minimizado en la barra de tareas.")
+        return 0
+
+    print("[ERROR] Autostart automatico solo esta implementado para macOS y Windows.")
+    return 1
+
+
+def uninstall_autostart() -> int:
+    if is_macos():
+        plist_path = mac_launchagent_path()
+        if plist_path.exists():
+            uid = str(os.getuid())
+            subprocess.run(
+                ["launchctl", "bootout", f"gui/{uid}", str(plist_path)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            subprocess.run(
+                ["launchctl", "unload", "-w", str(plist_path)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            plist_path.unlink()
+            print(f"[OK] LaunchAgent eliminado: {plist_path}")
+        else:
+            print("No habia LaunchAgent instalado.")
+        return 0
+
+    if is_windows():
+        bat_path = win_startup_bat_path()
+        if bat_path.exists():
+            bat_path.unlink()
+            print(f"[OK] Inicio automatico eliminado: {bat_path}")
+        else:
+            print("No habia acceso de inicio automatico instalado.")
+        return 0
+
+    print("[ERROR] Autostart automatico solo esta implementado para macOS y Windows.")
+    return 1
+
+
+def run_server_mode(
+    host: Optional[str],
+    port: int,
+    agy_dir: pathlib.Path,
+    repo_dir: pathlib.Path,
+    wait_network: bool = False,
+) -> int:
     cfg = load_config()
     token = ensure_local_token(cfg)
     bind_host = host or detect_tailscale_ip() or ""
+    if not bind_host and wait_network:
+        print("Esperando interfaz Tailscale (100.x.y.z)...", flush=True)
+        deadline = time.time() + 120.0
+        while not bind_host and time.time() < deadline:
+            time.sleep(3.0)
+            bind_host = detect_tailscale_ip() or ""
     if not bind_host:
-        print("[ERROR] No se detecto IP de Tailscale (100.x.y.z).")
-        print("        Asegurate de que Tailscale este conectado o pasa --host 100.x.y.z.")
+        print("[ERROR] No se detecto IP de Tailscale (100.x.y.z).", flush=True)
+        print("        Asegurate de que Tailscale este conectado o pasa --host 100.x.y.z.", flush=True)
         return 1
 
-    print("")
-    print("============================================================")
-    print(" Antigravity Chat & Repo Sync - RECEPTOR TAILSCALE ACTIVO")
-    print("============================================================")
-    print(f" Sistema    : {platform.system()} ({socket.gethostname()})")
-    print(f" Escuchando : http://{bind_host}:{port}")
-    print(f" Token      : {token}")
-    print(f" Repo Git   : {repo_dir} ({get_git_status_line(repo_dir)})")
-    print(f" Antigravity: {'ABIERTO (cierralo antes de recibir!)' if is_antigravity_running() else 'CERRADO (listo para recibir)'}")
-    print("------------------------------------------------------------")
-    print(" Usa esa IP y Token en la otra computadora (una sola vez).")
-    print(" Pulsa Ctrl+C cuando termines.")
-    print("============================================================")
-    print("")
+    print("", flush=True)
+    print("============================================================", flush=True)
+    print(" Antigravity Chat & Repo Sync - RECEPTOR TAILSCALE ACTIVO", flush=True)
+    print("============================================================", flush=True)
+    print(f" Sistema    : {platform.system()} ({socket.gethostname()})", flush=True)
+    print(f" Escuchando : http://{bind_host}:{port}", flush=True)
+    print(f" Token      : {token}", flush=True)
+    print(f" Repo Git   : {repo_dir} ({get_git_status_line(repo_dir)})", flush=True)
+    print(f" Antigravity: {'ABIERTO (cierralo antes de recibir!)' if is_antigravity_running() else 'CERRADO (listo para recibir)'}", flush=True)
+    print("------------------------------------------------------------", flush=True)
+    print(" Usa esa IP y Token en la otra computadora (una sola vez).", flush=True)
+    print(" Pulsa Ctrl+C cuando termines.", flush=True)
+    print("============================================================", flush=True)
+    print("", flush=True)
 
     srv = make_sync_server(bind_host, port, token, agy_dir, repo_dir)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nReceptor detenido.")
+        print("\nReceptor detenido.", flush=True)
     finally:
         srv.server_close()
     return 0
@@ -1206,6 +1442,23 @@ def run_selftest() -> int:
             assert cid in w_ids and other_win_cid in w_ids
             assert w_app == str(win_agy)
             print("  [PASS] Reverse pull round-trip preserved both messages and unrelated Win chat")
+
+            # 6. Mutual peer registration validation (/register-peer)
+            bad_code, _ = http_json(
+                f"{base_url}/register-peer",
+                test_token,
+                method="POST",
+                payload=json.dumps({"peer_ip": "192.168.1.5", "port": 8766}).encode("utf-8"),
+            )
+            assert bad_code == 400, f"Expected 400 for non-Tailscale IP, got {bad_code}"
+            ok_code, ok_resp = http_json(
+                f"{base_url}/register-peer",
+                test_token,
+                method="POST",
+                payload=json.dumps({"peer_ip": "100.64.0.42", "port": 8766}).encode("utf-8"),
+            )
+            assert ok_code == 200 and ok_resp.get("ok") and ok_resp.get("peer_ip") == "100.64.0.42"
+            print("  [PASS] /register-peer accepts Tailscale 100.x IP and rejects non-Tailscale IP")
         finally:
             srv.shutdown()
             srv.server_close()
@@ -1217,6 +1470,10 @@ def run_selftest() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Antigravity Chat & Repo Sync over Tailscale")
     parser.add_argument("--serve", action="store_true", help="Start receiver server bound to Tailscale IP")
+    parser.add_argument("--wait-network", action="store_true", help="Wait up to 120s for Tailscale interface on --serve")
+    parser.add_argument("--pair", nargs=2, metavar=("PEER_IP", "TOKEN"), help="Save peer IP/token and mutually register with peer")
+    parser.add_argument("--install-autostart", action="store_true", help="Install user-session autostart (LaunchAgent / Startup folder)")
+    parser.add_argument("--uninstall-autostart", action="store_true", help="Remove user-session autostart")
     parser.add_argument("--push", action="store_true", help="Push local chat to peer receiver")
     parser.add_argument("--pull", action="store_true", help="Pull remote chat from peer server")
     parser.add_argument("--selftest", action="store_true", help="Run automated local verification")
@@ -1230,8 +1487,22 @@ def main() -> int:
     if args.selftest:
         return run_selftest()
 
+    if args.uninstall_autostart:
+        return uninstall_autostart()
+
+    if args.pair:
+        rc = do_pair_client(args.pair[0], args.pair[1], args.port)
+        if rc != 0:
+            return rc
+        if args.install_autostart:
+            return install_autostart(args.port)
+        return 0
+
+    if args.install_autostart:
+        return install_autostart(args.port)
+
     if args.serve:
-        return run_server_mode(args.host, args.port, DEFAULT_AGY_DIR, DEFAULT_REPO_DIR)
+        return run_server_mode(args.host, args.port, DEFAULT_AGY_DIR, DEFAULT_REPO_DIR, wait_network=args.wait_network)
 
     if args.push or args.pull:
         cfg = load_config()
