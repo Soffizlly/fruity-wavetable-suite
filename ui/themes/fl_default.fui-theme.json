@@ -1,0 +1,98 @@
+{
+  "schema": "fui-theme/1",
+  "name": "fl_default",
+  "colors": {
+    "tabStripBg": "#262B30",
+    "panelMain": "#343B41",
+    "panelToolbar": "#2E343A",
+    "panelFooter": "#2B3137",
+    "grooveDark": "#1D2226",
+    "bevelLight": "#40484F",
+    "graphBg": "#212830",
+    "plotBg": "#1D2329",
+    "regionBarBg": "#262C33",
+    "dropdownBg": "#252B30",
+    "dropdownBorder": "#1B1F24",
+    "accent": "#F29927",
+    "accentBright": "#FFBE3F",
+    "textBright": "#E5ECF2",
+    "textLabel": "#ABB4BD",
+    "textSection": "#939DA7",
+    "textMuted": "#6B757F",
+    "versionText": "#7D858E",
+    "soloYellow": "#E5C84B",
+    "band.1": "#E65C5C",
+    "band.2": "#F29927",
+    "band.3": "#E5C84B",
+    "band.4": "#5CC486",
+    "band.5": "#52B5E5",
+    "band.6": "#A67EE8",
+    "curveMaster": "#F2F6FA"
+  },
+  "fonts": {
+    "axis": {
+      "face": "OpenSansCondLight",
+      "heightPx": 9.5,
+      "aspect": 1.0,
+      "weight": 0.35,
+      "italic": 0.0,
+      "xSpacing": 0.2
+    },
+    "region": {
+      "face": "OpenSansCondLight",
+      "heightPx": 9.0,
+      "aspect": 1.0,
+      "weight": 0.35,
+      "italic": 0.0,
+      "xSpacing": 0.2
+    },
+    "pill": {
+      "face": "OpenSansCondLight",
+      "heightPx": 9.5,
+      "aspect": 1.0,
+      "weight": 0.45,
+      "italic": 0.0,
+      "xSpacing": 0.2
+    },
+    "rackNum": {
+      "face": "OpenSansCondLight",
+      "heightPx": 10.5,
+      "aspect": 1.0,
+      "weight": 0.55,
+      "italic": 0.0,
+      "xSpacing": 0.2
+    },
+    "rackTiny": {
+      "face": "OpenSansCondLight",
+      "heightPx": 9.0,
+      "aspect": 1.0,
+      "weight": 0.4,
+      "italic": 0.0,
+      "xSpacing": 0.1
+    },
+    "header": {
+      "face": "OpenSansCondLight",
+      "heightPx": 11.0,
+      "aspect": 1.0,
+      "weight": 0.6,
+      "italic": 0.0,
+      "xSpacing": 0.3
+    },
+    "readout": {
+      "face": "OpenSansCondLight",
+      "heightPx": 9.2,
+      "aspect": 1.0,
+      "weight": 0.4,
+      "italic": 0.0,
+      "xSpacing": 0.1
+    },
+    "token": {
+      "face": "Arial",
+      "heightPx": 10.5,
+      "aspect": 1.0,
+      "weight": 0.65,
+      "italic": 0.0,
+      "xSpacing": 0.0
+    }
+  }
+}

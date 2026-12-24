@@ -12,6 +12,7 @@
 #include "../../dsp/PhaseRotatorEngine.hpp"
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
+#include "../../ui/layout/LayoutModel.hpp"
 
 namespace fwt::plugins {
 
@@ -124,6 +125,18 @@ public:
     std::array<int, dsp::kPhaseRotatorNumBands> bandOrder() const noexcept { return m_bandOrder; }
     void setSidechainInputIndex(int scInputIdx) noexcept;
     int sidechainInputIndex() const noexcept { return m_scInputIndex.load(std::memory_order_relaxed); }
+    void setModTab(int tab) noexcept { m_modTab = std::clamp(tab, 0, 1); }
+    int modTab() const noexcept { return m_modTab; }
+    int selectedBand() const noexcept { return m_selectedBand; }
+    PhaseRotatorViewMode viewMode() const noexcept { return m_viewMode; }
+    int currentPresetIdx() const noexcept { return m_currentPresetIdx; }
+
+    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPRLayout{}; ++m_layoutRevision; }
+    const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
+    const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
+    static const std::array<core::ParamSpec, kPRParam_Count>& paramSpecs() noexcept;
 
     // Parameter mapping helpers (shared with tests)
     static int bandParamId(int bandIdx, int offset) noexcept { return bandIdx * kPRBand_Stride + offset; }
@@ -149,10 +162,126 @@ private:
     void drawBottomDeck(ui::VectorCanvas& c, const dsp::PhaseRotatorParams& ep);
     void showPresetPopup(int x, int y);
     void showSidechainPopup(int x, int y);
+    void resolveLayoutFromDoc() noexcept;
 
     int hitTestKnob(int x, int y) const noexcept;
     int hitTestToken(int x, int y, const dsp::PhaseRotatorParams& ep) const noexcept;
     int hitTestFader(int x, int y) const noexcept;
+
+    ui::RectI stripHeaderRect(int b) const noexcept;
+    ui::RectI stripFaderRect(int b) const noexcept;
+    ui::RectI stripTopoRect(int b) const noexcept;
+    ui::RectI stripOrderLeftRect(int b) const noexcept;
+    ui::RectI stripOrderRightRect(int b) const noexcept;
+    float freqHzToPlotX(float hz) const noexcept;
+    float plotXToFreqHz(float px) const noexcept;
+    float amountStagesToPlotY(float stages) const noexcept;
+    float plotYToAmountStages(float py) const noexcept;
+
+    struct ResolvedPRLayout {
+        ui::RectI prevPresetBtn{8, 5, 18, 22};
+        ui::RectI presetDrop{28, 5, 148, 22};
+        ui::RectI nextPresetBtn{178, 5, 18, 22};
+        ui::RectI tabDelay{208, 6, 56, 25};
+        ui::RectI tabPhase{266, 6, 56, 25};
+        ui::RectI tabImpulse{324, 6, 64, 25};
+        ui::RectI heatmapBtn{398, 5, 76, 22};
+        ui::RectI scPill{482, 5, 68, 22};
+        float versionX = 614.0f, versionY = 16.0f;
+        bool versionHidden = false;
+        ui::RectI zoomPill{622, 5, 48, 22};
+        ui::RectI enableHit{676, 5, 96, 22};
+        bool topHidden[10]{}; // prev, preset, next, delay, phase, impulse, heat, sc, zoom, enable
+
+        ui::RectI graphPanel{6, 34, 554, 270};
+        ui::RectI plotRect{34, 42, 520, 236};
+        ui::RectI regionBar{34, 278, 520, 22};
+        bool graphPanelHidden = false, peqGraphHidden = false;
+
+        ui::RectI rackPanel{566, 34, 208, 270};
+        bool rackPanelHidden = false, bandRackHidden = false;
+        int stripX0 = 568, stripW = 34, headerY = 38, headerH = 20;
+        int faderY = 64, faderH = 140, faderW = 20;
+        float rackFreqKnobY = 232.0f, rackPinchKnobY = 259.0f, rackKnobR = 8.5f;
+        int topoBtnY = 272, topoBtnH = 14, orderBtnY = 288, orderBtnH = 13;
+
+        ui::RectI bandPanel{6, 310, 322, 124};
+        ui::RectI bandAccentBar{14, 318, 4, 12};
+        float bandTitleX = 23.0f, bandTitleY = 324.0f;
+        ui::RectI bandOnBtn{84, 315, 30, 18};
+        ui::RectI bandSoloBtn{118, 315, 36, 18};
+        ui::RectI bandSnapBtn{158, 315, 38, 18};
+        ui::RectI bandPolBtn{200, 315, 22, 18};
+        ui::RectI topoDrop{226, 315, 96, 18};
+        float bandKnobX[6]{35.0f, 87.0f, 139.0f, 191.0f, 243.0f, 295.0f};
+        float bandKnobY[6]{372.0f, 372.0f, 372.0f, 372.0f, 372.0f, 372.0f};
+        float bandKnobR[6]{12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f};
+        float bandReadoutY[6]{418.0f, 418.0f, 418.0f, 418.0f, 418.0f, 418.0f};
+        std::string bandKnobLabels[6]{"FREQ", "AMOUNT", "PINCH", "SPREAD", "STEREO", "MIX"};
+        bool bandKnobHidden[6]{};
+        bool bandPanelHidden = false, bandAccentHidden = false, bandTitleHidden = false;
+        bool bandOnHidden = false, bandSoloHidden = false, bandSnapHidden = false, bandPolHidden = false, topoDropHidden = false;
+
+        ui::RectI modPanel{334, 310, 268, 124};
+        ui::RectI modDivider{435, 342, 2, 82};
+        ui::RectI routingDrop{342, 315, 86, 18};
+        ui::RectI envTab{438, 315, 42, 18};
+        ui::RectI lfoTab{482, 315, 42, 18};
+        ui::RectI modOptBtn{530, 315, 64, 18};
+        float subSafeX = 363.0f, subSafeY = 372.0f, subSafeR = 12.0f, subSafeReadY = 418.0f;
+        float pitchX = 411.0f, pitchY = 372.0f, pitchR = 12.0f, pitchReadY = 418.0f;
+        float envKnobX[3]{465.0f, 515.0f, 565.0f};
+        float envKnobY[3]{372.0f, 372.0f, 372.0f};
+        float envKnobR[3]{12.0f, 12.0f, 12.0f};
+        float envReadY[3]{418.0f, 418.0f, 418.0f};
+        float lfoKnobX[2]{465.0f, 515.0f};
+        float lfoKnobY[2]{372.0f, 372.0f};
+        float lfoKnobR[2]{12.0f, 12.0f};
+        float lfoReadY[2]{418.0f, 418.0f};
+        ui::RectI modDstDrop{539, 364, 56, 20};
+        float modDstCaptionY = 404.0f;
+        bool modPanelHidden = false, modDividerHidden = false;
+        bool routingHidden = false, envTabHidden = false, lfoTabHidden = false, modOptHidden = false;
+        bool subSafeHidden = false, pitchHidden = false, envKnobHidden[3]{}, lfoKnobHidden[2]{}, modDstHidden = false;
+
+        ui::RectI masterPanel{608, 310, 166, 124};
+        float masterTitleX = 616.0f, masterTitleY = 324.0f;
+        ui::RectI ceilBtn{684, 315, 40, 18};
+        ui::RectI dcBtn{728, 315, 36, 18};
+        float mixKnobX = 639.0f, mixKnobY = 372.0f, mixKnobR = 13.5f, mixReadY = 418.0f;
+        float outKnobX = 695.0f, outKnobY = 372.0f, outKnobR = 13.5f, outReadY = 418.0f;
+        ui::RectI meterRect{736, 344, 22, 74};
+        bool masterPanelHidden = false, masterTitleHidden = false, ceilHidden = false, dcHidden = false;
+        bool mixHidden = false, outHidden = false, meterHidden = false;
+
+        ui::Color bandColors[dsp::kPhaseRotatorNumBands]{
+            0xFFE65C5Cu, 0xFFF29927u, 0xFFE5C84Bu, 0xFF5CC486u, 0xFF52B5E5u, 0xFFA67EE8u
+        };
+        ui::Color accent = ui::FLTheme::kFLAmber;
+        ui::Color soloYellow = 0xFFE5C84Bu;
+        ui::Color panelMain = ui::FLTheme::kPanelMain;
+        ui::Color panelToolbar = ui::FLTheme::kPanelToolbar;
+        ui::Color tabStripBg = ui::FLTheme::kTabStripBg;
+        ui::Color grooveDark = ui::FLTheme::kGrooveDark;
+        ui::Color bevelLight = ui::FLTheme::kBevelLight;
+        ui::Color plotBg = 0xFF1D2329u;
+        ui::Color regionBarBg = 0xFF262C33u;
+        ui::Color versionText = 0xFF7D858Eu;
+        ui::Color curveMaster = 0xFFF2F6FAu;
+        ui::Color bandKnobColor[6]{};
+        bool bandKnobUseSelected[6]{true, true, true, true, true, true};
+        ui::Color subSafeCol = ui::FLTheme::kFLAmber;
+        ui::Color pitchCol = ui::FLTheme::kFLAmber;
+        ui::Color envCol[3]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
+        ui::Color lfoCol[2]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
+        ui::Color mixCol = ui::FLTheme::kFLAmber;
+        ui::Color outCol = ui::FLTheme::kFLAmber;
+    };
+
+    ui::layout::LayoutDoc m_layoutDoc;
+    ui::layout::ThemeSpec m_themeSpec;
+    ResolvedPRLayout m_rl;
+    uint64_t m_layoutRevision = 1;
 
     TFruityPlugHost* m_host = nullptr;
     ui::PlatformWindow m_window;

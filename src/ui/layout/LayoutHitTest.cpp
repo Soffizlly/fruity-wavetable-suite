@@ -1,0 +1,150 @@
+#include "LayoutHitTest.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_set>
+
+namespace fwt::ui::layout {
+
+int hitTestEditorWidget(const LayoutDoc& doc, float logicalX, float logicalY, bool includeLocked) noexcept {
+    int bestIdx = -1;
+    int bestZ = -1000000;
+    for (int i = static_cast<int>(doc.widgets.size()) - 1; i >= 0; --i) {
+        const auto& w = doc.widgets[static_cast<size_t>(i)];
+        if (w.hidden) continue;
+        if (!includeLocked && w.locked) continue;
+
+        bool hit = false;
+        if (w.geomKind == WidgetGeometryKind::Circle) {
+            const float dx = logicalX - w.cx;
+            const float dy = logicalY - w.cy;
+            const float r = std::max(w.radius + 4.0f, 10.0f);
+            hit = (dx * dx + dy * dy) <= r * r;
+        } else {
+            const RectI b = w.boundingRect();
+            hit = b.contains(static_cast<int>(std::lround(logicalX)), static_cast<int>(std::lround(logicalY)));
+        }
+
+        if (hit && (bestIdx < 0 || w.z > bestZ)) {
+            bestIdx = i;
+            bestZ = w.z;
+        }
+    }
+    return bestIdx;
+}
+
+CursorKind queryLayoutCursor(const LayoutDoc& doc, float logicalX, float logicalY) noexcept {
+    const int idx = hitTestEditorWidget(doc, logicalX, logicalY, true);
+    if (idx < 0) return CursorKind::Arrow;
+    return doc.widgets[static_cast<size_t>(idx)].cursor;
+}
+
+std::vector<LayoutIssue> validateLayout(
+    const LayoutDoc& doc,
+    const ThemeSpec& theme,
+    const std::vector<std::string>& validParamNames)
+{
+    std::vector<LayoutIssue> issues;
+
+    std::unordered_set<std::string> paramSet(validParamNames.begin(), validParamNames.end());
+
+    for (const auto& w : doc.widgets) {
+        if (w.hidden) continue;
+        const RectI b = w.boundingRect();
+
+        // Out-of-bounds check
+        if (b.x < 0 || b.y < 0 || b.right() > doc.canvasW || b.bottom() > doc.canvasH) {
+            issues.push_back({
+                IssueSeverity::Error,
+                IssueKind::OutOfBounds,
+                w.id,
+                "Widget \"" + w.id + "\" extends outside canvas (" + std::to_string(doc.canvasW) + "x" + std::to_string(doc.canvasH) + ").",
+                "El widget \"" + w.id + "\" se sale del lienzo (" + std::to_string(doc.canvasW) + "x" + std::to_string(doc.canvasH) + ")."
+            });
+        }
+
+        // Theme color tokens
+        if (!w.color.empty() && !theme.hasColorToken(w.color)) {
+            issues.push_back({
+                IssueSeverity::Error,
+                IssueKind::UnknownThemeToken,
+                w.id,
+                "Unknown color token \"" + w.color + "\" on \"" + w.id + "\".",
+                "Token de color desconocido \"" + w.color + "\" en \"" + w.id + "\"."
+            });
+        }
+        if (!w.arcColor.empty() && !theme.hasColorToken(w.arcColor)) {
+            issues.push_back({
+                IssueSeverity::Error,
+                IssueKind::UnknownThemeToken,
+                w.id,
+                "Unknown arcColor token \"" + w.arcColor + "\" on \"" + w.id + "\".",
+                "Token de arcColor desconocido \"" + w.arcColor + "\" en \"" + w.id + "\"."
+            });
+        }
+
+        // Parameter binding check (only if plugin param list was supplied)
+        if (!paramSet.empty() && !w.bind.param.empty()) {
+            if (paramSet.find(w.bind.param) == paramSet.end()) {
+                issues.push_back({
+                    IssueSeverity::Warning,
+                    IssueKind::UnknownParam,
+                    w.id,
+                    "Bound parameter \"" + w.bind.param + "\" was not found in plugin spec.",
+                    "El parametro ligado \"" + w.bind.param + "\" no existe en la definicion del plugin."
+                });
+            }
+        }
+
+        // Small hit target advisory for interactive widgets
+        if (w.isInteractive() && (b.w < 14 || b.h < 14)) {
+            issues.push_back({
+                IssueSeverity::Warning,
+                IssueKind::SmallHitTarget,
+                w.id,
+                "Interactive widget \"" + w.id + "\" has a small hit target (" + std::to_string(b.w) + "x" + std::to_string(b.h) + " px).",
+                "El control interactivo \"" + w.id + "\" tiene un area de clic pequena (" + std::to_string(b.w) + "x" + std::to_string(b.h) + " px)."
+            });
+        }
+    }
+
+    // Overlap check among visible interactive controls sharing the same modTab visibility group
+    auto modTabOf = [](const WidgetSpec& w) -> int {
+        return w.propInt("modTab", -1);
+    };
+    for (size_t i = 0; i < doc.widgets.size(); ++i) {
+        const auto& a = doc.widgets[i];
+        if (a.hidden || !a.isInteractive()) continue;
+        // Skip composite containers from overlapping their child knobs/buttons if intentionally grouped
+        if (a.type == "pr.peqGraph" || a.type == "pr.bandRack") continue;
+        const RectI ra = a.boundingRect();
+        const int ta = modTabOf(a);
+        for (size_t j = i + 1; j < doc.widgets.size(); ++j) {
+            const auto& b = doc.widgets[j];
+            if (b.hidden || !b.isInteractive()) continue;
+            if (b.type == "pr.peqGraph" || b.type == "pr.bandRack") continue;
+            const int tb = modTabOf(b);
+            // Mutually exclusive tabs (e.g. ENV vs LFO mod bay controls) do not overlap at runtime
+            if (ta >= 0 && tb >= 0 && ta != tb) continue;
+
+            const RectI rb = b.boundingRect();
+            const int ix0 = std::max(ra.x, rb.x);
+            const int iy0 = std::max(ra.y, rb.y);
+            const int ix1 = std::min(ra.right(), rb.right());
+            const int iy1 = std::min(ra.bottom(), rb.bottom());
+            if (ix1 > ix0 + 1 && iy1 > iy0 + 1) {
+                issues.push_back({
+                    IssueSeverity::Warning,
+                    IssueKind::Overlap,
+                    a.id,
+                    "Controls \"" + a.id + "\" and \"" + b.id + "\" overlap.",
+                    "Los controles \"" + a.id + "\" y \"" + b.id + "\" se superponen."
+                });
+            }
+        }
+    }
+
+    return issues;
+}
+
+} // namespace fwt::ui::layout

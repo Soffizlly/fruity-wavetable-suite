@@ -32,6 +32,10 @@
 #include "../src/link/CableTracer.hpp"
 #include "../src/link/FruityLinkHub.hpp"
 #include "../src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.hpp"
+#include "../src/ui/layout/LayoutHitTest.hpp"
+#include "../src/ui/layout/LayoutJson.hpp"
+#include "../src/ui/layout/LayoutRenderer.hpp"
+#include "EmbeddedLayouts.hpp"
 #include "../src/plugins/fruity_phat/FruityPhatPlugin.hpp"
 #include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
 #include "../src/plugins/fruity_wavetable/FruityWavetablePlugin.hpp"
@@ -1909,6 +1913,115 @@ void testFruityPhaseRotator() {
     }
 }
 
+void testFwtLayoutAndPhaseRotatorJsonParity() {
+    std::cout << "\n[TEST] fwt_layout JSON Round-Trip, Validation & Phase Rotator 0-px Parity..." << std::endl;
+
+    // 1. Parse embedded theme & layout
+    auto themeRes = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_default);
+    CHECK(themeRes.ok, "Embedded fl_default theme must parse cleanly!");
+    auto layoutRes = fwt::ui::layout::parseLayoutJson(fwt::ui::layout::embedded::kLayout_fruity_phase_rotator);
+    CHECK(layoutRes.ok, "Embedded fruity_phase_rotator layout must parse cleanly!");
+
+    if (!themeRes.ok || !layoutRes.ok) return;
+
+    // 2. Deterministic round-trip (serialize -> parse -> serialize identical)
+    auto ser1 = fwt::ui::layout::serializeLayoutJson(layoutRes.value);
+    CHECK(ser1.widgetSpans.count("band_freq_knob") == 1, "Serializer must emit line span for band_freq_knob!");
+    auto reParsed = fwt::ui::layout::parseLayoutJson(ser1.jsonText);
+    CHECK(reParsed.ok, "Re-parsed serialized layout JSON must succeed!");
+    auto ser2 = fwt::ui::layout::serializeLayoutJson(reParsed.value);
+    CHECK(ser1.jsonText == ser2.jsonText, "JSON serialization must be 100% deterministic across round-trips!");
+
+    // 3. Exact syntax error line reporting
+    const std::string brokenJson = "{\n  \"schema\": \"fui-layout/1\",\n  \"plugin\": \"x\",\n  \"canvas\": { \"w\": 780, \"h\": 440 },\n  \"widgets\": [ }\n}\n";
+    auto badRes = fwt::ui::layout::parseLayoutJson(brokenJson);
+    CHECK(!badRes.ok && badRes.errorLine == 5 && !badRes.errorMsgEn.empty() && !badRes.errorMsgEs.empty(),
+          "Broken JSON must report exact error line 5 with bilingual messages!");
+
+    // 4. Schema validation against real FruityPhaseRotatorPlugin param names
+    std::vector<std::string> paramNames;
+    for (const auto& sp : fwt::plugins::FruityPhaseRotatorPlugin::paramSpecs()) {
+        paramNames.emplace_back(sp.name);
+    }
+    auto issues = fwt::ui::layout::validateLayout(layoutRes.value, themeRes.value, paramNames);
+    int errorCount = 0;
+    for (const auto& iss : issues) {
+        if (iss.severity == fwt::ui::layout::IssueSeverity::Error) {
+            std::cerr << "  [Layout Error] " << iss.messageEn << std::endl;
+            ++errorCount;
+        }
+    }
+    CHECK(errorCount == 0, "fruity_phase_rotator.fui.json must have 0 validation errors!");
+
+    // 5. True 0-px parity: hardcoded v0.1.16 reference constants vs parsed/serialized JSON layout across 1.0x/1.5x/2.0x, 3 views, 8 presets (72 frames)
+    MockFruityHost host(17);
+    fwt::plugins::FruityPhaseRotatorPlugin pA(1701, &host);
+    fwt::plugins::FruityPhaseRotatorPlugin pB(1702, &host);
+    pA.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    pB.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    pA.resetToHardcodedReferenceLayout();
+    pB.applyLayoutDoc(reParsed.value, themeRes.value);
+
+    const float scales[3] = {1.0f, 1.5f, 2.0f};
+    const fwt::plugins::PhaseRotatorViewMode views[3] = {
+        fwt::plugins::PhaseRotatorViewMode::GroupDelay,
+        fwt::plugins::PhaseRotatorViewMode::Phase,
+        fwt::plugins::PhaseRotatorViewMode::Impulse
+    };
+
+    fwt::ui::VectorCanvas cA(pA.preferredWidth(), pA.preferredHeight());
+    fwt::ui::VectorCanvas cB(pB.preferredWidth(), pB.preferredHeight());
+    size_t totalDiffPixels = 0;
+    for (float sc : scales) {
+        cA.resizeLogical(pA.preferredWidth(), pA.preferredHeight(), sc);
+        cB.resizeLogical(pB.preferredWidth(), pB.preferredHeight(), sc);
+        for (auto vm : views) {
+            for (int pre = 0; pre < fwt::dsp::kNumPhaseRotatorPresets; ++pre) {
+                pA.applyFactoryPreset(pre);
+                pB.applyFactoryPreset(pre);
+                pA.setViewMode(vm);
+                pB.setViewMode(vm);
+                pA.onRender(cA);
+                pB.onRender(cB);
+                const size_t n = static_cast<size_t>(cA.physWidth()) * static_cast<size_t>(cA.physHeight());
+                for (size_t i = 0; i < n; ++i) {
+                    if (cA.pixels()[i] != cB.pixels()[i]) ++totalDiffPixels;
+                }
+            }
+        }
+    }
+    CHECK(totalDiffPixels == 0, "Phase Rotator 72-frame JSON parity render must have 0 differing pixels!");
+
+    // 6. Verify mutating a widget coordinate & visibility immediately alters rendered pixels
+    auto mutDoc = reParsed.value;
+    auto* knob = mutDoc.findWidgetMut("band_freq_knob");
+    CHECK(knob != nullptr, "band_freq_knob must exist in layout!");
+    if (knob) knob->cx += 12.0f;
+    pB.applyLayoutDoc(mutDoc, themeRes.value);
+    cA.resizeLogical(pA.preferredWidth(), pA.preferredHeight(), 1.0f);
+    cB.resizeLogical(pB.preferredWidth(), pB.preferredHeight(), 1.0f);
+    pA.applyFactoryPreset(0);
+    pB.applyFactoryPreset(0);
+    pA.setViewMode(fwt::plugins::PhaseRotatorViewMode::GroupDelay);
+    pB.setViewMode(fwt::plugins::PhaseRotatorViewMode::GroupDelay);
+    pA.onRender(cA);
+    pB.onRender(cB);
+    size_t mutDiff = 0;
+    const size_t n1 = static_cast<size_t>(cA.physWidth()) * static_cast<size_t>(cA.physHeight());
+    for (size_t i = 0; i < n1; ++i) {
+        if (cA.pixels()[i] != cB.pixels()[i]) ++mutDiff;
+    }
+    CHECK(mutDiff > 100, "Moving band_freq_knob in LayoutDoc must visually move the rendered knob!");
+
+    // 7. C++ code preview generation smoke check
+    const std::string cppPrev = fwt::ui::layout::LayoutRenderer::generateCppPreview(reParsed.value, themeRes.value);
+    CHECK(cppPrev.find("band_freq_knob") != std::string::npos && cppPrev.find("kCanvasWidth  = 780") != std::string::npos,
+          "Generated C++ preview must include resolved geometry and bindings!");
+
+    std::cout << "  -> Round-trip OK, error-line OK, issues=" << issues.size() << " (errors=" << errorCount
+              << "), 72-frame diff=" << totalDiffPixels << " px, live-mutation diff=" << mutDiff << " px." << std::endl;
+}
+
 } // namespace
 
 int main() {
@@ -1920,10 +2033,11 @@ int main() {
     testMultibandDynamicsColdStartClickFixAndZeroOttText();
     testSubBlockKnobSweepsAndSerumUnison1to1();
     testFruityPhaseRotator();
+    testFwtLayoutAndPhaseRotatorJsonParity();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.16 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.17 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

@@ -1,0 +1,280 @@
+#include "LayoutModel.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace fwt::ui::layout {
+
+namespace {
+
+int hexDigit(char ch) noexcept {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
+    if (ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
+    return -1;
+}
+
+} // namespace
+
+bool ThemeSpec::parseHexColor(std::string_view text, Color& outColor) noexcept {
+    if (text.empty() || text[0] != '#') return false;
+    std::string_view hex = text.substr(1);
+    if (hex.size() != 6 && hex.size() != 8) return false;
+    uint32_t val = 0;
+    for (char ch : hex) {
+        const int d = hexDigit(ch);
+        if (d < 0) return false;
+        val = (val << 4) | static_cast<uint32_t>(d);
+    }
+    if (hex.size() == 6) {
+        outColor = 0xFF000000u | val;
+    } else {
+        outColor = val;
+    }
+    return true;
+}
+
+std::string ThemeSpec::formatHexColor(Color c, bool includeAlpha) {
+    char buf[16]{};
+    if (includeAlpha || ((c >> 24) & 0xFFu) != 0xFFu) {
+        std::snprintf(buf, sizeof(buf), "#%08X", c);
+    } else {
+        std::snprintf(buf, sizeof(buf), "#%06X", c & 0x00FFFFFFu);
+    }
+    return std::string(buf);
+}
+
+Color ThemeSpec::resolveColor(std::string_view tokenOrHex, Color fallback, int selectedBand) const noexcept {
+    if (tokenOrHex.empty()) return fallback;
+    if (tokenOrHex[0] == '#') {
+        Color parsed = fallback;
+        return parseHexColor(tokenOrHex, parsed) ? parsed : fallback;
+    }
+    if (tokenOrHex[0] == '@') {
+        std::string_view key = tokenOrHex.substr(1);
+        if (key == "band.selected") {
+            const int b = std::clamp(selectedBand, 0, 5) + 1;
+            std::string bkey = "band." + std::to_string(b);
+            auto it = colors.find(bkey);
+            return (it != colors.end()) ? it->second : fallback;
+        }
+        auto it = colors.find(std::string(key));
+        if (it != colors.end()) return it->second;
+    }
+    return fallback;
+}
+
+QuickFontStyle ThemeSpec::resolveFont(std::string_view name, const QuickFontStyle& fallback) const noexcept {
+    auto it = fonts.find(std::string(name));
+    if (it != fonts.end()) return it->second;
+    return fallback;
+}
+
+bool ThemeSpec::hasColorToken(std::string_view tokenOrHex) const noexcept {
+    if (tokenOrHex.empty()) return true;
+    if (tokenOrHex[0] == '#') {
+        Color tmp = 0;
+        return parseHexColor(tokenOrHex, tmp);
+    }
+    if (tokenOrHex[0] == '@') {
+        std::string_view key = tokenOrHex.substr(1);
+        if (key == "band.selected") return true;
+        return colors.find(std::string(key)) != colors.end();
+    }
+    return false;
+}
+
+ThemeSpec ThemeSpec::makeDefaultFLTheme() {
+    ThemeSpec t;
+    t.schema = "fui-theme/1";
+    t.name = "fl_default";
+
+    auto addC = [&](const char* k, Color col) {
+        std::string ks(k);
+        t.colorOrder.emplace_back(ks, formatHexColor(col, ((col >> 24) & 0xFFu) != 0xFFu));
+        t.colors[ks] = col;
+    };
+
+    addC("tabStripBg",     FLTheme::kTabStripBg);
+    addC("panelMain",      FLTheme::kPanelMain);
+    addC("panelToolbar",   FLTheme::kPanelToolbar);
+    addC("panelFooter",    FLTheme::kPanelFooter);
+    addC("grooveDark",     FLTheme::kGrooveDark);
+    addC("bevelLight",     FLTheme::kBevelLight);
+    addC("graphBg",        FLTheme::kGraphBg);
+    addC("plotBg",         0xFF1D2329u);
+    addC("regionBarBg",    0xFF262C33u);
+    addC("dropdownBg",     FLTheme::kDropdownBg);
+    addC("dropdownBorder", FLTheme::kDropdownBorder);
+    addC("accent",         FLTheme::kFLAmber);
+    addC("accentBright",   FLTheme::kFLAmberBright);
+    addC("textBright",     FLTheme::kTextBright);
+    addC("textLabel",      FLTheme::kTextLabel);
+    addC("textSection",    FLTheme::kTextSection);
+    addC("textMuted",      FLTheme::kTextMuted);
+    addC("versionText",    0xFF7D858Eu);
+    addC("soloYellow",     0xFFE5C84Bu);
+    addC("band.1",         0xFFE65C5Cu);
+    addC("band.2",         0xFFF29927u);
+    addC("band.3",         0xFFE5C84Bu);
+    addC("band.4",         0xFF5CC486u);
+    addC("band.5",         0xFF52B5E5u);
+    addC("band.6",         0xFFA67EE8u);
+    addC("curveMaster",    0xFFF2F6FAu);
+
+    auto addF = [&](const char* k, const QuickFontStyle& st) {
+        std::string ks(k);
+        t.fontOrder.emplace_back(ks, st);
+        t.fonts[ks] = st;
+    };
+    addF("axis",        {QuickFontFace::OpenSansCondLight, 9.5f,  1.0f, 0.35f, 0.0f, 0.2f});
+    addF("region",      {QuickFontFace::OpenSansCondLight, 9.0f,  1.0f, 0.35f, 0.0f, 0.2f});
+    addF("pill",        {QuickFontFace::OpenSansCondLight, 9.5f,  1.0f, 0.45f, 0.0f, 0.2f});
+    addF("rackNum",     {QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.2f});
+    addF("rackTiny",    {QuickFontFace::OpenSansCondLight, 9.0f,  1.0f, 0.40f, 0.0f, 0.1f});
+    addF("header",      {QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.60f, 0.0f, 0.3f});
+    addF("readout",     {QuickFontFace::OpenSansCondLight, 9.2f,  1.0f, 0.40f, 0.0f, 0.1f});
+    addF("token",       {QuickFontFace::Arial,             10.5f, 1.0f, 0.65f, 0.0f, 0.0f});
+
+    return t;
+}
+
+RectI WidgetSpec::boundingRect() const noexcept {
+    if (geomKind == WidgetGeometryKind::Circle) {
+        const int x = static_cast<int>(std::lround(cx - radius));
+        const int y = static_cast<int>(std::lround(cy - radius));
+        const int d = std::max(1, static_cast<int>(std::lround(radius * 2.0f)));
+        return {x, y, d, d};
+    }
+    if (geomKind == WidgetGeometryKind::Point) {
+        const int estW = std::max(44, static_cast<int>(label.size()) * 7 + 8);
+        const int estH = 16;
+        int x = static_cast<int>(std::lround(posX));
+        std::string align = propString("align", "left");
+        if (align == "right") x -= estW;
+        else if (align == "center") x -= estW / 2;
+        return {x, static_cast<int>(std::lround(posY)) - estH / 2, estW, estH};
+    }
+    return rect;
+}
+
+bool WidgetSpec::isInteractive() const noexcept {
+    if (type == "fl.panel" || type == "fl.accentBar" || type == "fl.divider" ||
+        type == "fl.text" || type == "fl.sectionTitle" || type == "fl.versionCorner" ||
+        type == "pr.stereoMeter") {
+        return false;
+    }
+    return true;
+}
+
+float WidgetSpec::propFloat(std::string_view key, float fallback) const noexcept {
+    if (!props.is_object()) return fallback;
+    auto it = props.find(std::string(key));
+    if (it == props.end() || !it->is_number()) return fallback;
+    return it->get<float>();
+}
+
+int WidgetSpec::propInt(std::string_view key, int fallback) const noexcept {
+    if (!props.is_object()) return fallback;
+    auto it = props.find(std::string(key));
+    if (it == props.end() || !it->is_number()) return fallback;
+    return it->get<int>();
+}
+
+bool WidgetSpec::propBool(std::string_view key, bool fallback) const noexcept {
+    if (!props.is_object()) return fallback;
+    auto it = props.find(std::string(key));
+    if (it == props.end() || !it->is_boolean()) return fallback;
+    return it->get<bool>();
+}
+
+RectI WidgetSpec::propRect(std::string_view key, const RectI& fallback) const noexcept {
+    if (!props.is_object()) return fallback;
+    auto it = props.find(std::string(key));
+    if (it == props.end() || !it->is_array() || it->size() != 4) return fallback;
+    for (int i = 0; i < 4; ++i) {
+        if (!(*it)[i].is_number()) return fallback;
+    }
+    return {
+        (*it)[0].get<int>(),
+        (*it)[1].get<int>(),
+        (*it)[2].get<int>(),
+        (*it)[3].get<int>()
+    };
+}
+
+std::string WidgetSpec::propString(std::string_view key, std::string_view fallback) const {
+    if (!props.is_object()) return std::string(fallback);
+    auto it = props.find(std::string(key));
+    if (it == props.end() || !it->is_string()) return std::string(fallback);
+    return it->get<std::string>();
+}
+
+void LayoutDoc::rebuildIndex() {
+    indexById.clear();
+    indexById.reserve(widgets.size());
+    for (size_t i = 0; i < widgets.size(); ++i) {
+        if (!widgets[i].id.empty()) {
+            indexById[widgets[i].id] = i;
+        }
+    }
+}
+
+const WidgetSpec* LayoutDoc::findWidget(std::string_view id) const noexcept {
+    auto it = indexById.find(std::string(id));
+    if (it == indexById.end() || it->second >= widgets.size()) return nullptr;
+    return &widgets[it->second];
+}
+
+WidgetSpec* LayoutDoc::findWidgetMut(std::string_view id) noexcept {
+    auto it = indexById.find(std::string(id));
+    if (it == indexById.end() || it->second >= widgets.size()) return nullptr;
+    return &widgets[it->second];
+}
+
+const char* cursorKindToString(CursorKind k) noexcept {
+    switch (k) {
+        case CursorKind::Arrow:    return "Arrow";
+        case CursorKind::SizeNS:   return "SizeNS";
+        case CursorKind::SizeWE:   return "SizeWE";
+        case CursorKind::SizeNWSE: return "SizeNWSE";
+        case CursorKind::Hand:     return "Hand";
+        default:                   return "Arrow";
+    }
+}
+
+bool parseCursorKind(std::string_view s, CursorKind& out) noexcept {
+    if (s == "Arrow")    { out = CursorKind::Arrow; return true; }
+    if (s == "SizeNS")   { out = CursorKind::SizeNS; return true; }
+    if (s == "SizeWE")   { out = CursorKind::SizeWE; return true; }
+    if (s == "SizeNWSE") { out = CursorKind::SizeNWSE; return true; }
+    if (s == "Hand")     { out = CursorKind::Hand; return true; }
+    return false;
+}
+
+const char* quickFontFaceToString(QuickFontFace f) noexcept {
+    switch (f) {
+        case QuickFontFace::OpenSansCondLight: return "OpenSansCondLight";
+        case QuickFontFace::Arial:             return "Arial";
+        case QuickFontFace::Cuprum:            return "Cuprum";
+        case QuickFontFace::ILGlyphs:          return "ILGlyphs";
+        case QuickFontFace::ILLogos:           return "ILLogos";
+        case QuickFontFace::SegoeUI:           return "SegoeUI";
+        case QuickFontFace::KhandLight:        return "KhandLight";
+        default:                               return "OpenSansCondLight";
+    }
+}
+
+bool parseQuickFontFace(std::string_view s, QuickFontFace& out) noexcept {
+    if (s == "OpenSansCondLight") { out = QuickFontFace::OpenSansCondLight; return true; }
+    if (s == "Arial")             { out = QuickFontFace::Arial; return true; }
+    if (s == "Cuprum")            { out = QuickFontFace::Cuprum; return true; }
+    if (s == "ILGlyphs")          { out = QuickFontFace::ILGlyphs; return true; }
+    if (s == "ILLogos")           { out = QuickFontFace::ILLogos; return true; }
+    if (s == "SegoeUI")           { out = QuickFontFace::SegoeUI; return true; }
+    if (s == "KhandLight")        { out = QuickFontFace::KhandLight; return true; }
+    return false;
+}
+
+} // namespace fwt::ui::layout

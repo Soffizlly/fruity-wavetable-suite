@@ -1,0 +1,12 @@
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/flsdk.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fwt_core.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fwt_layout.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fruity_wavetable.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fruity_wrap.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fruity_unison.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fruity_phat.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fruity_phase_rotator.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/fwt_test_suite.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/test.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/edit_cache.dir
+D:/2026/gemini/fruity-wavetable-suite/build_win/CMakeFiles/rebuild_cache.dir

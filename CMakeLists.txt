@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.16 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.17 LANGUAGES CXX)
+
+option(FWT_BUILD_PLUGINS "Build native FL Studio shared plugin libraries" ON)
+option(FWT_BUILD_TESTS "Build Fruity Wavetable Suite test executable" ON)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -65,6 +68,55 @@ elseif(APPLE)
     target_link_libraries(fwt_core PUBLIC "-framework Cocoa" "-framework CoreGraphics" dl)
 endif()
 
+# Embed JSON layouts & themes at build time into generated_layouts/EmbeddedLayouts.hpp
+set(FWT_EMBEDDED_LAYOUTS_HDR "${CMAKE_CURRENT_BINARY_DIR}/generated_layouts/EmbeddedLayouts.hpp")
+set(FWT_LAYOUT_INPUTS
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/themes/fl_default.fui-theme.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_phase_rotator.fui.json"
+)
+add_custom_command(
+    OUTPUT "${FWT_EMBEDDED_LAYOUTS_HDR}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DROOT_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DOUT_FILE=${FWT_EMBEDDED_LAYOUTS_HDR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedLayouts.cmake"
+    DEPENDS ${FWT_LAYOUT_INPUTS} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedLayouts.cmake"
+    COMMENT "Embedding FL Studio UI layouts & themes into EmbeddedLayouts.hpp"
+    VERBATIM
+)
+# Also generate once at configure time so IDE/build tools always find the header
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DROOT_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DOUT_FILE=${FWT_EMBEDDED_LAYOUTS_HDR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedLayouts.cmake"
+)
+
+add_library(fwt_layout STATIC
+    src/ui/layout/LayoutModel.cpp
+    src/ui/layout/LayoutJson.cpp
+    src/ui/layout/LayoutHitTest.cpp
+    src/ui/layout/LayoutRenderer.cpp
+    "${FWT_EMBEDDED_LAYOUTS_HDR}"
+)
+target_include_directories(fwt_layout PUBLIC
+    src
+    external/nlohmann
+    "${CMAKE_CURRENT_BINARY_DIR}/generated_layouts"
+)
+target_compile_definitions(fwt_layout PUBLIC JSON_HAS_FILESYSTEM=0 JSON_HAS_EXPERIMENTAL_FILESYSTEM=0)
+target_link_libraries(fwt_layout PUBLIC fwt_core)
+set_target_properties(fwt_layout PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
+)
+if(MSVC)
+    target_compile_options(fwt_layout PRIVATE /O2 /EHsc /W3 /utf-8)
+elseif(APPLE)
+    target_compile_options(fwt_layout PRIVATE -O3 -fvisibility=hidden -Wno-deprecated-declarations)
+endif()
+
 function(add_fl_native_plugin TARGET_ID OUTPUT_NAME SRC_CPP DEF_FILE)
     if(WIN32)
         add_library(${TARGET_ID} SHARED ${SRC_CPP} ${DEF_FILE})
@@ -92,52 +144,58 @@ function(add_fl_native_plugin TARGET_ID OUTPUT_NAME SRC_CPP DEF_FILE)
             target_compile_options(${TARGET_ID} PRIVATE -O3 -ffast-math -fvisibility=hidden -Wno-deprecated-declarations)
         endif()
     endif()
-    target_link_libraries(${TARGET_ID} PRIVATE fwt_core)
+    target_link_libraries(${TARGET_ID} PRIVATE fwt_layout fwt_core)
 endfunction()
 
-add_fl_native_plugin(fruity_wavetable "Fruity Wavetable"
-    src/plugins/fruity_wavetable/FruityWavetablePlugin.cpp
-    src/plugins/fruity_wavetable/FruityWavetable.def
-)
+if(FWT_BUILD_PLUGINS)
+    add_fl_native_plugin(fruity_wavetable "Fruity Wavetable"
+        src/plugins/fruity_wavetable/FruityWavetablePlugin.cpp
+        src/plugins/fruity_wavetable/FruityWavetable.def
+    )
 
-add_fl_native_plugin(fruity_wrap "Fruity Warp Distortion"
-    src/plugins/fruity_wrap/FruityWrapPlugin.cpp
-    src/plugins/fruity_wrap/FruityWrap.def
-)
+    add_fl_native_plugin(fruity_wrap "Fruity Warp Distortion"
+        src/plugins/fruity_wrap/FruityWrapPlugin.cpp
+        src/plugins/fruity_wrap/FruityWrap.def
+    )
 
-add_fl_native_plugin(fruity_unison "Fruity Unison"
-    src/plugins/fruity_unison/FruityUnisonPlugin.cpp
-    src/plugins/fruity_unison/FruityUnison.def
-)
+    add_fl_native_plugin(fruity_unison "Fruity Unison"
+        src/plugins/fruity_unison/FruityUnisonPlugin.cpp
+        src/plugins/fruity_unison/FruityUnison.def
+    )
 
-add_fl_native_plugin(fruity_phat "Multiband Dynamics"
-    src/plugins/fruity_phat/FruityPhatPlugin.cpp
-    src/plugins/fruity_phat/FruityPhat.def
-)
+    add_fl_native_plugin(fruity_phat "Multiband Dynamics"
+        src/plugins/fruity_phat/FruityPhatPlugin.cpp
+        src/plugins/fruity_phat/FruityPhat.def
+    )
 
-add_fl_native_plugin(fruity_phase_rotator "Fruity Phase Rotator"
-    src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
-    src/plugins/fruity_phase_rotator/FruityPhaseRotator.def
-)
-
-enable_testing()
-
-add_executable(fwt_test_suite
-    tests/test_suite_main.cpp
-    src/plugins/fruity_wavetable/FruityWavetablePlugin.cpp
-    src/plugins/fruity_wrap/FruityWrapPlugin.cpp
-    src/plugins/fruity_unison/FruityUnisonPlugin.cpp
-    src/plugins/fruity_phat/FruityPhatPlugin.cpp
-    src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
-)
-target_link_libraries(fwt_test_suite PRIVATE fwt_core)
-target_compile_definitions(fwt_test_suite PRIVATE FWT_STATIC_TEST_BUILD)
-add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison fruity_phat fruity_phase_rotator)
-set_target_properties(fwt_test_suite PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-if(MSVC)
-    target_compile_options(fwt_test_suite PRIVATE /O2 /EHsc /W3 /utf-8)
-elseif(APPLE)
-    target_compile_options(fwt_test_suite PRIVATE -O2 -Wno-deprecated-declarations)
+    add_fl_native_plugin(fruity_phase_rotator "Fruity Phase Rotator"
+        src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
+        src/plugins/fruity_phase_rotator/FruityPhaseRotator.def
+    )
 endif()
 
-add_test(NAME FruityWavetableSuiteTests COMMAND fwt_test_suite)
+if(FWT_BUILD_TESTS)
+    enable_testing()
+
+    add_executable(fwt_test_suite
+        tests/test_suite_main.cpp
+        src/plugins/fruity_wavetable/FruityWavetablePlugin.cpp
+        src/plugins/fruity_wrap/FruityWrapPlugin.cpp
+        src/plugins/fruity_unison/FruityUnisonPlugin.cpp
+        src/plugins/fruity_phat/FruityPhatPlugin.cpp
+        src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
+    )
+    target_link_libraries(fwt_test_suite PRIVATE fwt_layout fwt_core)
+    target_compile_definitions(fwt_test_suite PRIVATE FWT_STATIC_TEST_BUILD)
+    if(FWT_BUILD_PLUGINS)
+        add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison fruity_phat fruity_phase_rotator)
+    endif()
+    set_target_properties(fwt_test_suite PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    if(MSVC)
+        target_compile_options(fwt_test_suite PRIVATE /O2 /EHsc /W3 /utf-8)
+    elseif(APPLE)
+        target_compile_options(fwt_test_suite PRIVATE -O2 -Wno-deprecated-declarations)
+    endif()
+
+    add_test(NAME FruityWavetableSuiteTests COMMAND fwt_test_suite)
+endif()
