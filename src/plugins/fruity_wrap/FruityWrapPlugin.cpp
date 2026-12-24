@@ -46,8 +46,13 @@ const std::array<core::ParamSpec, kWrapParam_Count> kWrapSpecs = {{
     {"Output Gain",      "OUT",      -2400,  1200,  0,     true,  PT_Centered},
 }};
 
+#ifdef FWT_DEV_HOT_RELOAD
+char gWrapLongName[]  = "Fruity Warp Distortion Dev";
+char gWrapShortName[] = "Warp Dist Dev";
+#else
 char gWrapLongName[]  = "Fruity Warp Distortion";
 char gWrapShortName[] = "Warp Dist";
+#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -166,6 +171,14 @@ void FruityWrapPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui
     m_layoutDoc = doc;
     m_layoutDoc.rebuildIndex();
     m_themeSpec = theme;
+    if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
+        m_canvasW = doc.canvasW;
+        m_canvasH = doc.canvasH;
+        if (m_window.isOpen()) {
+            m_window.applyEditorDimensions();
+            if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        }
+    }
     resolveLayoutFromDoc();
     recomputePolarityBadgeRects();
     ++m_layoutRevision;
@@ -236,12 +249,22 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
             r.knobHidden[pid] = w->hidden;
             if (!w->arcColor.empty()) r.knobArc[pid] = m_themeSpec.resolveColor(w->arcColor, r.accentCol);
             if (!w->label.empty()) r.knobLabel[pid] = w->label;
+            r.knobLblOffY[pid] = w->propFloat("labelOffsetY", 0.0f);
+            r.knobLblFs[pid]   = w->propFloat("labelFontSize", 0.0f);
+            std::string lc = w->propString("labelColor", "");
+            if (!lc.empty()) r.knobLblCol[pid] = m_themeSpec.resolveColor(lc, 0xFFC2C7CCu);
         }
     };
 
     readRect("target_drop",         r.targetDrop,        &r.topHidden[0]);
     readRect("from_drop",           r.fromDrop,          &r.topHidden[1]);
     readRect("global_polarity_box", r.globalPolarityBox, &r.topHidden[2]);
+    if (const auto* w = m_layoutDoc.findWidget("global_polarity_box"); w && w->props.is_object()) {
+        auto it = w->props.find("labels");
+        if (it != w->props.end() && it->is_array()) {
+            for (size_t i = 0; i < 3 && i < it->size(); ++i) if ((*it)[i].is_string()) r.polNames[i] = (*it)[i].get<std::string>();
+        }
+    }
     readRect("reset_btn",           r.resetBtn,          &r.topHidden[3], &r.resetLbl);
     readRect("zoom_pill",           r.zoomPill,          &r.topHidden[4]);
     readRect("enable_hit",          r.enableHit,         &r.topHidden[5]);
@@ -253,6 +276,17 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     readRect("dist_panel",     r.distPanel,    &r.panelHidden[4]);
     readRect("dist_mode_drop", r.distModeDrop, &r.distModeHidden);
     readRect("dist_scope",     r.distScope,    &r.distScopeHidden);
+    if (const auto* w = m_layoutDoc.findWidget("dist_scope")) {
+        r.distCurveWidth = std::max(0.5f, w->propFloat("curveWidth", r.distCurveWidth));
+    }
+    for (int p = 0; p < 5; ++p) { r.panelCols[p] = r.panelMainCol; r.panelBevel[p] = true; }
+    static const char* const kPIds[5] = {"phase_panel", "fm_panel", "am_panel", "rm_panel", "dist_panel"};
+    for (int p = 0; p < 5; ++p) {
+        if (const auto* w = m_layoutDoc.findWidget(kPIds[p])) {
+            if (!w->color.empty()) r.panelCols[p] = m_themeSpec.resolveColor(w->color, r.panelMainCol);
+            r.panelBevel[p] = w->propBool("innerBevel", true);
+        }
+    }
 
     readPt("lbl_link",       r.lblLinkX,    r.lblLinkY,    &r.lblHidden[0],   &r.lblLink);
     readPt("lbl_from",       r.lblFromX,    r.lblFromY,    &r.lblHidden[1],   &r.lblFrom);
@@ -262,7 +296,11 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     readPt("title_am",       r.titleAmX,    r.titleAmY,    &r.titleHidden[2], &r.titleAm);
     readPt("title_rm",       r.titleRmX,    r.titleRmY,    &r.titleHidden[3], &r.titleRm);
     readPt("title_dist",     r.titleDistX,  r.titleDistY,  &r.titleHidden[4], &r.titleDist);
-    readPt("version_corner", r.versionX,    r.versionY,    &r.versionHidden,  nullptr, &r.versionTextCol);
+    readPt("version_corner", r.versionX,    r.versionY,    &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
+    if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
+        float fs = w->propFloat("fontSize", 0.0f);
+        if (fs > 2.0f) r.versionStyle.heightPx = fs;
+    }
 
     readKnob("sync_knob",     kWrapParam_Sync);
     readKnob("bend_knob",     kWrapParam_Bend);
@@ -309,6 +347,15 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
     recomputePolarityBadgeRects();
+#ifdef FWT_DEV_HOT_RELOAD
+    {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, true)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -594,7 +641,7 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
             return 0;
 
         case FPD_WindowMinMax:
-            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
             return 1;
 
         case FPD_SetSampleRate:
@@ -681,6 +728,15 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
 void _stdcall FruityWrapPlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityWrapPlugin::Idle_Public() {
+#ifdef FWT_DEV_HOT_RELOAD
+    if (m_window.isOpen()) {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, false)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
     if (m_mixerTrackIdx < 0) {
         m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
     }
@@ -1225,7 +1281,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 break;
             }
         }
-        static const char* kPolNames[3] = {"-/+", "+", "-"};
+        const char* kPolNames[3] = {m_rl.polNames[0].c_str(), m_rl.polNames[1].c_str(), m_rl.polNames[2].c_str()};
         const int segW = gb.w / 3;
         for (int m = 0; m < 3; ++m) {
             int sx = gb.x + m * segW;
@@ -1295,7 +1351,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             };
         }
         c.fillWaveformToZero(tPts.data(), kCurvePts, midY, 0x2AF29927, 0x0AF29927);
-        c.drawPolylineAA(tPts.data(), kCurvePts, 1.75f, enabled ? m_rl.accentCol : 0xFF5D656D);
+        c.drawPolylineAA(tPts.data(), kCurvePts, m_rl.distCurveWidth, enabled ? m_rl.accentCol : 0xFF5D656D);
 
         c.resetClip();
     }
@@ -1333,7 +1389,8 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 c, kx, ky, kr,
                 norm, drawCenteredArc, knobEnabled,
                 lbl, false, arc,
-                badgeTxt, badgeOutRect, badgeHov);
+                badgeTxt, badgeOutRect, badgeHov,
+                m_rl.knobLblOffY[pid], m_rl.knobLblFs[pid], m_rl.knobLblCol[pid]);
         } else {
             char vbuf[32]{};
             formatParamValue(pid, raw, vbuf, sizeof(vbuf));
@@ -1341,7 +1398,8 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 c, kx, ky, kr,
                 norm, drawCenteredArc, knobEnabled, isHov,
                 lbl, vbuf, false, arc,
-                badgeTxt, badgeOutRect, badgeHov);
+                badgeTxt, badgeOutRect, badgeHov,
+                m_rl.knobLblOffY[pid], m_rl.knobLblFs[pid], m_rl.knobLblCol[pid]);
         }
     };
 
@@ -1354,6 +1412,17 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     for (int k = 0; k < 8; ++k) {
         drawParamKnob(WrapLayout::kDistGridParams[k], enabled);
     }
+
+    static const std::unordered_set<std::string> kBuiltinIds = {
+        "phase_panel", "fm_panel", "am_panel", "rm_panel", "dist_panel",
+        "lbl_link", "lbl_from", "lbl_range", "title_phase", "title_fm", "title_am", "title_rm", "title_dist",
+        "version_corner", "target_drop", "from_drop", "global_polarity_box", "reset_btn", "zoom_pill", "enable_hit",
+        "dist_mode_drop", "dist_scope",
+        "sync_knob", "bend_knob", "formant_knob", "pwm_knob", "asym_knob", "flip_knob", "mirror_knob", "quantize_knob",
+        "fm_from_knob", "fm_self_knob", "am_from_knob", "am_self_knob", "rm_from_knob", "rm_self_knob",
+        "drive_knob", "shape_knob", "bias_knob", "tone_knob", "crush_knob", "decimate_knob", "mix_knob", "out_gain_knob"
+    };
+    ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
 }
 
 void FruityWrapPlugin::onTimerTick() {

@@ -2,6 +2,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "LayoutModel.hpp"
 #include "../VectorCanvas.hpp"
@@ -34,6 +35,14 @@ public:
         const LayoutDoc& doc,
         const ThemeSpec& theme,
         const PreviewState& state) const;
+
+    // Renders any custom widgets added to the layout JSON whose IDs are not handled natively by the plugin.
+    static void renderExtraCustomWidgets(
+        VectorCanvas& canvas,
+        const LayoutDoc& doc,
+        const ThemeSpec& theme,
+        const std::unordered_set<std::string>& builtinIds,
+        int selectedBand = 0);
 
     // Generates a clean read-only C++ header + resolved widget table preview for the Studio Code window
     static std::string generateCppPreview(const LayoutDoc& doc, const ThemeSpec& theme);

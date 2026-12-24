@@ -20,6 +20,11 @@ int hitTestEditorWidget(const LayoutDoc& doc, float logicalX, float logicalY, bo
             const float dy = logicalY - w.cy;
             const float r = std::max(w.radius + 4.0f, 10.0f);
             hit = (dx * dx + dy * dy) <= r * r;
+            if (!hit && !w.label.empty()) {
+                const float labelHalfW = std::max(20.0f, static_cast<float>(w.label.size()) * 3.8f);
+                hit = (logicalY >= w.cy + w.radius && logicalY <= w.cy + w.radius + 20.0f &&
+                       std::fabs(dx) <= labelHalfW);
+            }
         } else {
             const RectI b = w.boundingRect();
             hit = b.contains(static_cast<int>(std::lround(logicalX)), static_cast<int>(std::lround(logicalY)));

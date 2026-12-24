@@ -1,6 +1,7 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.18 beta) - Local Build Windows Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.19 beta) - Local Build Windows Installer
 param(
-    [string]$BuildDir = (Join-Path $PSScriptRoot "..\build")
+    [string]$BuildDir = (Join-Path $PSScriptRoot "..\build"),
+    [switch]$IncludeDev = $true
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,25 +35,39 @@ New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 
 try {
     $copyScriptPath = Join-Path $StagingDir "copy_local_fl.ps1"
+    $incDevFlag = if ($IncludeDev) { '$true' } else { '$false' }
     $copyLines = @(
         '$ErrorActionPreference = "Stop"',
         ('$TargetFL = "' + $TargetFL + '"'),
         ('$ExtractDir = "' + $ResolvedBuild + '"'),
+        ('$IncludeDev = ' + $incDevFlag),
         'foreach ($legacySub in @("Plugins\Fruity\Effects\VIMH", "Plugins\Fruity\Effects\Fruity Phat", "Plugins\Fruity\Effects\Phat", "Plugins\Fruity\Effects\Fruity Wrap")) {',
         '  $legacyDir = Join-Path $TargetFL $legacySub',
         '  if (Test-Path $legacyDir) { Remove-Item -Recurse -Force $legacyDir -ErrorAction SilentlyContinue }',
         '}',
         '$Items = @(',
-        '  @{ Dll = "Fruity Wavetable_x64.dll";       Sub = "Plugins\Fruity\Generators\Fruity Wavetable";       Name = "Fruity Wavetable" },',
-        '  @{ Dll = "Fruity Warp Distortion_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion";    Name = "Fruity Warp Distortion" },',
-        '  @{ Dll = "Fruity Unison_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison";             Name = "Fruity Unison" },',
-        '  @{ Dll = "Multiband Dynamics_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics" },',
-        '  @{ Dll = "Fruity Phase Rotator_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator" }',
+        '  @{ Dll = "Fruity Wavetable_x64.dll";       Sub = "Plugins\Fruity\Generators\Fruity Wavetable";       Name = "Fruity Wavetable";       Optional = $false },',
+        '  @{ Dll = "Fruity Warp Distortion_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion";    Name = "Fruity Warp Distortion"; Optional = $false },',
+        '  @{ Dll = "Fruity Unison_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison";             Name = "Fruity Unison";          Optional = $false },',
+        '  @{ Dll = "Multiband Dynamics_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";     Optional = $false },',
+        '  @{ Dll = "Fruity Phase Rotator_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator";   Optional = $false }',
         ')',
+        'if ($IncludeDev) {',
+        '  $Items += @(',
+        '    @{ Dll = "Fruity Wavetable Dev_x64.dll";       Sub = "Plugins\Fruity\Generators\Fruity Wavetable Dev";    Name = "Fruity Wavetable Dev";       Optional = $true },',
+        '    @{ Dll = "Fruity Warp Distortion Dev_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion Dev"; Name = "Fruity Warp Distortion Dev"; Optional = $true },',
+        '    @{ Dll = "Fruity Unison Dev_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison Dev";          Name = "Fruity Unison Dev";          Optional = $true },',
+        '    @{ Dll = "Multiband Dynamics Dev_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics Dev";     Name = "Multiband Dynamics Dev";     Optional = $true },',
+        '    @{ Dll = "Fruity Phase Rotator Dev_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator Dev";   Name = "Fruity Phase Rotator Dev";   Optional = $true }',
+        '  )',
+        '}',
         'foreach ($it in $Items) {',
         '  $src = Join-Path $ExtractDir $it.Dll',
+        '  if (-not (Test-Path $src)) {',
+        '    if ($it.Optional) { continue }',
+        '    throw "Missing DLL: $src"',
+        '  }',
         '  $dst = Join-Path $TargetFL $it.Sub',
-        '  if (-not (Test-Path $src)) { throw "Missing DLL: $src" }',
         '  New-Item -ItemType Directory -Force -Path $dst | Out-Null',
         '  Copy-Item -Force -Path $src -Destination $dst',
         '  Set-Content -Path (Join-Path $dst "Plugin.nfo") -Value ("ps_vendorname=Image-Line`r`nps_name=" + $it.Name) -Encoding ASCII',
@@ -72,7 +87,7 @@ try {
             throw "Elevated copy failed (exit code $($proc.ExitCode)). Make sure FL Studio is closed."
         }
     }
-    Write-Host "[OK] Installed v0.1.18 beta DLLs into $TargetFL" -ForegroundColor Green
+    Write-Host "[OK] Installed v0.1.19 beta DLLs into $TargetFL" -ForegroundColor Green
 } finally {
     Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
 }

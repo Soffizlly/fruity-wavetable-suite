@@ -104,6 +104,7 @@ public:
     bool isOpen() const noexcept { return m_nativeHandle != 0; }
 
     void requestRepaint() noexcept;
+    void applyEditorDimensions() noexcept { applyNativeWindowSize(); }
 
     // Vector UI Zoom & High-DPI Scaling
     void setUserScale(float userScale, bool notifyView = false) noexcept;

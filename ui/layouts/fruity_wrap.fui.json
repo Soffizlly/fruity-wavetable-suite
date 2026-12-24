@@ -195,7 +195,10 @@
       "rect": [420, 72, 242, 90],
       "cursor": "Arrow",
       "z": 10,
-      "group": "distortion"
+      "group": "distortion",
+      "props": {
+        "curveWidth": 1.75
+      }
     },
     {
       "id": "target_drop",
@@ -219,7 +222,10 @@
       "rect": [370, 7, 96, 22],
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "props": {
+        "labels": ["-/+", "+", "-"]
+      }
     },
     {
       "id": "reset_btn",

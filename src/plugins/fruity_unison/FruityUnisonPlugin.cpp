@@ -33,8 +33,13 @@ const std::array<core::ParamSpec, kUnisonParam_Count> kUnisonSpecs = {{
     {"Dry / Wet Mix", "MIX",       0,      10000, 10000, false, PT_Percent}, // 100% Wet default
 }};
 
+#ifdef FWT_DEV_HOT_RELOAD
+char gUnisonLongName[]  = "Fruity Unison Dev";
+char gUnisonShortName[] = "Unison Dev";
+#else
 char gUnisonLongName[]  = "Fruity Unison";
 char gUnisonShortName[] = "Unison";
+#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -107,6 +112,14 @@ void FruityUnisonPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const 
     m_layoutDoc = doc;
     m_layoutDoc.rebuildIndex();
     m_themeSpec = theme;
+    if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
+        m_canvasW = doc.canvasW;
+        m_canvasH = doc.canvasH;
+        if (m_window.isOpen()) {
+            m_window.applyEditorDimensions();
+            if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        }
+    }
     resolveLayoutFromDoc();
     ++m_layoutRevision;
     m_window.requestRepaint();
@@ -176,7 +189,11 @@ void FruityUnisonPlugin::resolveLayoutFromDoc() noexcept {
     readPt("title_unison",   r.titleUnisonX,   r.titleUnisonY,   &r.titleHidden[0], &r.titleUnison);
     readPt("title_stereo",   r.titleStereoX,   r.titleStereoY,   &r.titleHidden[1], &r.titleStereo);
     readPt("title_motion",   r.titleMotionX,   r.titleMotionY,   &r.titleHidden[2], &r.titleMotion);
-    readPt("version_corner", r.versionX,       r.versionY,       &r.versionHidden,  nullptr, &r.versionTextCol);
+    readPt("version_corner", r.versionX,       r.versionY,       &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
+    if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
+        float fs = w->propFloat("fontSize", 0.0f);
+        if (fs > 2.0f) r.versionStyle.heightPx = fs;
+    }
 
     m_rl = std::move(r);
 }
@@ -196,6 +213,15 @@ FruityUnisonPlugin::FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plug
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_unison);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
+#ifdef FWT_DEV_HOT_RELOAD
+    {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, true)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -316,7 +342,7 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
             return 0;
 
         case FPD_WindowMinMax:
-            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
             return 1;
 
         case FPD_SetSampleRate:
@@ -376,6 +402,15 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
 void _stdcall FruityUnisonPlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityUnisonPlugin::Idle_Public() {
+#ifdef FWT_DEV_HOT_RELOAD
+    if (m_window.isOpen()) {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, false)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
     if (m_mixerTrackIdx < 0) {
         m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
     }
@@ -729,8 +764,8 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
         c.clear(m_rl.panelMainCol);
 
         // 1. Static Top FL Studio Toolbar Strip (#2E343A) + Labels
-        c.fillRect(0, 0, kEditorWidth, 36, m_rl.panelToolbarCol);
-        c.fillRect(0, 35, kEditorWidth, 1, m_rl.grooveDarkCol);
+        c.fillRect(0, 0, m_canvasW, 36, m_rl.panelToolbarCol);
+        c.fillRect(0, 35, m_canvasW, 1, m_rl.grooveDarkCol);
 
         ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
         if (!m_rl.lblHidden[0]) c.drawQuickText(m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
@@ -741,12 +776,13 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
         if (!m_rl.panelHidden[0]) c.drawFLFlatPanel(m_rl.corePanel.x,   m_rl.corePanel.y,   m_rl.corePanel.w,   m_rl.corePanel.h,   m_rl.panelMainCol);
         if (!m_rl.panelHidden[1]) c.drawFLFlatPanel(m_rl.stereoPanel.x, m_rl.stereoPanel.y, m_rl.stereoPanel.w, m_rl.stereoPanel.h, m_rl.panelMainCol);
         if (!m_rl.panelHidden[2]) c.drawFLFlatPanel(m_rl.motionPanel.x, m_rl.motionPanel.y, m_rl.motionPanel.w, m_rl.motionPanel.h, m_rl.panelMainCol);
-        c.applyFLVectorGradient(ui::RectI{0, 36, kEditorWidth, kEditorHeight - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
+        c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, m_canvasH - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
 
         if (!m_rl.titleHidden[0]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
         if (!m_rl.titleHidden[1]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
         if (!m_rl.titleHidden[2]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
-        if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol);
+        if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
+                                                                     m_rl.versionTextOverride, &m_rl.versionStyle);
 
         c.saveBackdrop(kBackdropKey);
     }
@@ -831,6 +867,15 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
             m_hoveredParam == pid || m_draggingParam == pid,
             m_rl.bottomKnobLbl[i], vbuf, false, m_rl.bottomKnobArc[i]);
     }
+
+    static const std::unordered_set<std::string> kBuiltinIds = {
+        "target_drop", "stack_drop", "mode_drop", "zoom_pill", "enable_hit",
+        "core_panel", "stereo_panel", "motion_panel", "voice_graph",
+        "voices_box", "range_box", "mix_box", "detune_knob", "blend_knob",
+        "width_knob", "pan_fan_knob", "phase_rand_knob", "drift_knob", "warp_spread_knob", "wt_pos_spread_knob",
+        "lbl_cable", "lbl_stack", "lbl_mode", "title_unison", "title_stereo", "title_motion", "version_corner"
+    };
+    ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
 }
 
 void FruityUnisonPlugin::onTimerTick() {

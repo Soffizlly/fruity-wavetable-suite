@@ -11,8 +11,11 @@
 
 namespace fwt::ui::FLWidgets {
 
-    // Official FL Studio Section Title (slanted condensed Cuprum uppercase like Ogun "TIMBRE", "UNISON )(", "FILTER")
-    void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& title);
+    // Official FL Studio Section Title (upright condensed uppercase like Ogun "TIMBRE", "UNISON )(", "FILTER")
+    void DrawFLSectionTitle(
+        VectorCanvas& c, float x, float y, const std::string& title,
+        Color colorOverride = 0xFFA8B0B8,
+        const QuickFontStyle* styleOverride = nullptr);
 
     // Top Toolbar / Header UI Zoom % Pill + Recessed FL Orange Enable LED (replaces bottom footer across the suite!)
     void DrawFLTopEnableAndZoom(
@@ -46,7 +49,10 @@ namespace fwt::ui::FLWidgets {
         Color arcColor = FLTheme::kFLAmber,
         const char* polarityBadge = nullptr,
         RectI* outPolarityHitBox = nullptr,
-        bool polarityHovered = false);
+        bool polarityHovered = false,
+        float labelOffsetY = 0.0f,
+        float labelFontSize = 0.0f,
+        Color labelColor = 0);
 
     // Split static body + fast per-frame overlay for 60 FPS High-DPI backdrop caching
     void DrawFLKnobStaticBody(
@@ -66,7 +72,10 @@ namespace fwt::ui::FLWidgets {
         Color arcColor = FLTheme::kFLAmber,
         const char* polarityBadge = nullptr,
         RectI* outPolarityHitBox = nullptr,
-        bool polarityHovered = false);
+        bool polarityHovered = false,
+        float labelOffsetY = 0.0f,
+        float labelFontSize = 0.0f,
+        Color labelColor = 0);
 
     // Official FL Studio Micro Outline Knob (exact match to VFX Envelope / Slicex ATT / DEC / SUS / REL white-outline knobs)
     void DrawFLMicroKnob(
@@ -143,13 +152,15 @@ namespace fwt::ui::FLWidgets {
     // Clean passive FL Studio notice if opened directly outside Patcher
     void DrawFLPatcherOnlyNotice(VectorCanvas& c);
 
-    // Subtle non-italic corner version watermark ("v0.1.13 beta") across all 4 plugins
+    // Subtle non-italic corner version watermark ("v0.1.19 beta") across all 5 plugins
     void DrawFLVersionCorner(
         VectorCanvas& c,
         float x,
         float y,
         TextAlign align = TextAlign::Right,
-        Color col = 0xFF7D858E);
+        Color col = 0xFF7D858E,
+        const std::string& customText = "",
+        const QuickFontStyle* styleOverride = nullptr);
 
     // --- Maximus & Fruity Limiter 1:1 Vector Widgets for Fruity Phat (v0.1.5) ---
     enum class PhatDisplayMode : int {
@@ -183,7 +194,10 @@ namespace fwt::ui::FLWidgets {
         const std::string& label,
         const std::string& hoverValueText = "",
         Color arcColor = MaximusTheme::kArcSteel,
-        Color hoverArcColor = 0);
+        Color hoverArcColor = 0,
+        float labelOffsetY = 0.0f,
+        float labelFontSize = 0.0f,
+        Color labelColor = 0);
 
     // Split static body + fast per-frame overlay for 60 FPS High-DPI backdrop caching
     void DrawFLMaximusKnobStaticBody(
@@ -199,7 +213,10 @@ namespace fwt::ui::FLWidgets {
         bool bipolar,
         bool enabled,
         const std::string& label,
-        Color arcColor = MaximusTheme::kArcSteel);
+        Color arcColor = MaximusTheme::kArcSteel,
+        float labelOffsetY = 0.0f,
+        float labelFontSize = 0.0f,
+        Color labelColor = 0);
 
     // 1:1 Maximus QL_Rounded pill badge placed between paired knobs ("[ GAIN ]", "[ ENV ]", "[ FREQ ]", "[ BELOW ]", "[ ABOVE ]")
     void DrawFLMaximusGroupBadge(
@@ -319,9 +336,20 @@ namespace fwt::ui::FLWidgets {
 
     OttMatrixGeometry ComputeOttMatrixGeometry(const RectI& bounds) noexcept;
 
+    struct PhatOttMatrixStyle {
+        std::string colHeaders[4]{"BELOW", "UPWARD  /  DOWNWARD", "ABOVE", "ATT / REL"};
+        float headerFontSize = 10.0f;
+        float valueFontSize  = 11.0f;
+        float subFontSize    = 10.5f;
+        Color upwardColor    = MaximusTheme::kArcCompHover;
+        Color downwardColor  = MaximusTheme::kArcSatHover;
+        Color gainBarColor   = 0xE688EC3Cu;
+    };
+
     void DrawFLPhatOttMatrixStaticBg(
         VectorCanvas& c,
-        const RectI& bounds);
+        const RectI& bounds,
+        const PhatOttMatrixStyle* style = nullptr);
 
     void DrawFLPhatOttMatrix(
         VectorCanvas& c,
@@ -329,6 +357,7 @@ namespace fwt::ui::FLWidgets {
         const dsp::PhatEngineParams& params,
         const dsp::PhatMeterSnapshot& meters,
         int hoveredParamId = -1,
-        bool skipStaticBg = false);
+        bool skipStaticBg = false,
+        const PhatOttMatrixStyle* style = nullptr);
 
 } // namespace fwt::ui::FLWidgets

@@ -17,6 +17,10 @@
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
 
+#include "../../ui/layout/DevHotReload.hpp"
+#include "../../ui/layout/LayoutRenderer.hpp"
+#include <unordered_set>
+
 namespace fwt::plugins {
 
 enum FruityWrapParamId : int {
@@ -83,8 +87,8 @@ public:
     int _stdcall OutputVoice_ProcessEvent(TOutVoiceHandle Handle, intptr_t EventID, intptr_t EventValue, intptr_t Flags) override;
     void _stdcall OutputVoice_Kill(TVoiceHandle Handle) override;
 
-    int preferredWidth() const noexcept override { return kEditorWidth; }
-    int preferredHeight() const noexcept override { return kEditorHeight; }
+    int preferredWidth() const noexcept override { return m_canvasW; }
+    int preferredHeight() const noexcept override { return m_canvasH; }
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
     void onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) override;
@@ -116,7 +120,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedWrapLayout{}; recomputePolarityBadgeRects(); ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedWrapLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; recomputePolarityBadgeRects(); ++m_layoutRevision; }
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kWrapParam_Count>& paramSpecs() noexcept;
@@ -140,9 +144,18 @@ private:
         float knobX[kWrapParam_Count]{};
         float knobY[kWrapParam_Count]{};
         float knobR[kWrapParam_Count]{};
+        float knobLblOffY[kWrapParam_Count]{};
+        float knobLblFs[kWrapParam_Count]{};
+        ui::Color knobLblCol[kWrapParam_Count]{};
         bool knobHidden[kWrapParam_Count]{};
         ui::Color knobArc[kWrapParam_Count]{};
         std::string knobLabel[kWrapParam_Count]{};
+        std::string polNames[3]{"-/+", "+", "-"};
+        std::string versionTextOverride;
+        ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
+        bool panelBevel[5]{true, true, true, true, true};
+        ui::Color panelCols[5]{ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain};
+        float distCurveWidth = 1.75f;
 
         float lblLinkX = 8.0f, lblLinkY = 10.5f, lblFromX = 172.0f, lblFromY = 10.5f, lblRangeX = 336.0f, lblRangeY = 10.5f;
         std::string lblLink = "Link", lblFrom = "From", lblRange = "Range", resetLbl = "Reset";
@@ -174,6 +187,11 @@ private:
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;
+    int m_canvasW = kEditorWidth;
+    int m_canvasH = kEditorHeight;
+#ifdef FWT_DEV_HOT_RELOAD
+    ui::layout::DevLayoutHotReloader m_devReloader{"fruity_wrap"};
+#endif
     void resolveLayoutFromDoc() noexcept;
     void recomputePolarityBadgeRects() noexcept;
     bool getKnobInfo(int paramIdx, float& outX, float& outY, float& outR, bool* outHidden = nullptr,

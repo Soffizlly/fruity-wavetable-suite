@@ -45,8 +45,13 @@ const std::array<core::ParamSpec, kWTParam_Count> kParamSpecs = {{
     {"Enable",             "ENABLE", 0,      1,      1,     false, PT_Number},
 }};
 
+#ifdef FWT_DEV_HOT_RELOAD
+char gLongName[]  = "Fruity Wavetable Dev";
+char gShortName[] = "Wavetable Dev";
+#else
 char gLongName[]  = "Fruity Wavetable";
 char gShortName[] = "Wavetable";
+#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_FullGen | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -118,6 +123,14 @@ void FruityWavetablePlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, con
     m_layoutDoc = doc;
     m_layoutDoc.rebuildIndex();
     m_themeSpec = theme;
+    if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
+        m_canvasW = doc.canvasW;
+        m_canvasH = doc.canvasH;
+        if (m_window.isOpen()) {
+            m_window.applyEditorDimensions();
+            if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        }
+    }
     resolveLayoutFromDoc();
     ++m_layoutRevision;
     m_window.requestRepaint();
@@ -173,7 +186,7 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
         }
     };
 
-    readRect("slot_badge",  r.slotBadge,  &r.topHidden[0]);
+    readRect("slot_badge",  r.slotBadge,  &r.topHidden[0], &r.slotBadgeLblOverride);
     readRect("wrap_pill",   r.wrapPill,   &r.topHidden[1], &r.wrapPillLbl);
     readRect("unison_pill", r.unisonPill, &r.topHidden[2], &r.unisonPillLbl);
     readRect("zoom_pill",   r.zoomPill,   &r.topHidden[3]);
@@ -209,7 +222,11 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     readPt("title_out",      r.titleOutX,   r.titleOutY,   &r.titleHidden[2], &r.titleOut);
     readPt("lbl_mod_x",      r.lblModXX,    r.lblModXY,    &r.lblHidden[1],   &r.lblModX);
     readPt("lbl_mod_y",      r.lblModYX,    r.lblModYY,    &r.lblHidden[2],   &r.lblModY);
-    readPt("version_corner", r.versionX,    r.versionY,    &r.versionHidden,  nullptr, &r.versionTextCol);
+    readPt("version_corner", r.versionX,    r.versionY,    &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
+    if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
+        float fs = w->propFloat("fontSize", 0.0f);
+        if (fs > 2.0f) r.versionStyle.heightPx = fs;
+    }
 
     m_rl = std::move(r);
 }
@@ -229,6 +246,15 @@ FruityWavetablePlugin::FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wavetable);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
+#ifdef FWT_DEV_HOT_RELOAD
+    {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, true)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -296,7 +322,7 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
             return 0;
 
         case FPD_WindowMinMax:
-            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
             return 1;
 
         case FPD_SetSampleRate:
@@ -379,6 +405,15 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
 void _stdcall FruityWavetablePlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityWavetablePlugin::Idle_Public() {
+#ifdef FWT_DEV_HOT_RELOAD
+    if (m_window.isOpen()) {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, false)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
     if (!m_inPatcher) return;
     auto& hub = link::FruityLinkHub::Instance();
     if (m_mixerTrackIdx < 0) {
@@ -879,19 +914,19 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         c.clear(m_rl.panelMainCol);
 
         // 1. Static Upper Tab Strip (#262B30) + Toolbar Strip (#2E343A)
-        c.fillRect(0, 0, kEditorWidth, 28, m_rl.tabStripBgCol);
-        c.fillRect(0, 27, kEditorWidth, 1, m_rl.grooveDarkCol);
+        c.fillRect(0, 0, m_canvasW, 28, m_rl.tabStripBgCol);
+        c.fillRect(0, 27, m_canvasW, 1, m_rl.grooveDarkCol);
         if (!m_rl.lblHidden[0])
             c.drawTextRole(m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f, m_rl.textLabelCol, ui::FontRole::UIRegular, ui::TextAlign::Left);
 
-        c.fillRect(0, 28, kEditorWidth, 36, m_rl.panelToolbarCol);
-        c.fillRect(0, 63, kEditorWidth, 1, m_rl.grooveDarkCol);
+        c.fillRect(0, 28, m_canvasW, 36, m_rl.panelToolbarCol);
+        c.fillRect(0, 63, m_canvasW, 1, m_rl.grooveDarkCol);
 
         // 2. Static Lower Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
         if (!m_rl.panelHidden[0]) c.drawFLFlatPanel(m_rl.panelPhase.x, m_rl.panelPhase.y, m_rl.panelPhase.w, m_rl.panelPhase.h, m_rl.panelMainCol);
         if (!m_rl.panelHidden[1]) c.drawFLFlatPanel(m_rl.panelVfx.x, m_rl.panelVfx.y, m_rl.panelVfx.w, m_rl.panelVfx.h, m_rl.panelMainCol);
         if (!m_rl.panelHidden[2]) c.drawFLFlatPanel(m_rl.panelOut.x, m_rl.panelOut.y, m_rl.panelOut.w, m_rl.panelOut.h, m_rl.panelMainCol);
-        c.applyFLVectorGradient(ui::RectI{0, 268, kEditorWidth, kEditorHeight - 268}, -70.0f, 8.0f, 0.46f, 0.40f);
+        c.applyFLVectorGradient(ui::RectI{0, 268, m_canvasW, m_canvasH - 268}, -70.0f, 8.0f, 0.46f, 0.40f);
 
         if (!m_rl.titleHidden[0]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
         if (!m_rl.titleHidden[1]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleModX,   m_rl.titleModY,   m_rl.titleMod);
@@ -899,13 +934,14 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
         if (!m_rl.lblHidden[1]) c.drawTextRole(m_rl.lblModXX, m_rl.lblModXY, m_rl.lblModX, 11.5f, m_rl.textLabelCol, ui::FontRole::UIRegular);
         if (!m_rl.lblHidden[2]) c.drawTextRole(m_rl.lblModYX, m_rl.lblModYY, m_rl.lblModY, 11.5f, m_rl.textLabelCol, ui::FontRole::UIRegular);
-        if (!m_rl.versionHidden) ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol);
+        if (!m_rl.versionHidden) ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
+                                                                    m_rl.versionTextOverride, &m_rl.versionStyle);
 
         c.saveBackdrop(kBackdropKey);
     }
 
     const bool enabled = (m_params[kWTParam_Enabled].load() != 0);
-    if (!m_rl.topHidden[0]) ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_instanceLabel, true);
+    if (!m_rl.topHidden[0]) ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_rl.slotBadgeLblOverride.empty() ? m_instanceLabel : m_rl.slotBadgeLblOverride, true);
 
     auto drawLinkPill = [&](const ui::RectI& r, const std::string& txt, bool linked) {
         c.fillRoundedRectGradient(static_cast<float>(r.x), static_cast<float>(r.y),
@@ -1014,6 +1050,15 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
     if (!m_rl.modXHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.modXDrop, dsp::VoiceModTargetName(core.modXTarget), m_hoveredParam == kWTParam_ModXTarget);
     if (!m_rl.modYHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.modYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget);
+
+    static const std::unordered_set<std::string> kBuiltinIds = {
+        "slot_badge", "wrap_pill", "unison_pill", "zoom_pill", "enable_hit", "tab_2d", "tab_3d",
+        "open_btn", "wt_dropdown", "prev_btn", "next_btn", "oct_box", "sem_box", "fin_box", "crs_box",
+        "wave_graph", "panel_phase", "panel_vfx", "panel_out", "mod_x_drop", "mod_y_drop",
+        "wt_pos_knob", "phase_knob", "rand_phase_knob", "pan_knob", "level_knob",
+        "lbl_link", "title_phase", "title_mod", "title_out", "lbl_mod_x", "lbl_mod_y", "version_corner"
+    };
+    ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
 }
 
 void FruityWavetablePlugin::onTimerTick() {

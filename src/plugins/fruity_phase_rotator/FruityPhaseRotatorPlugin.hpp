@@ -14,6 +14,10 @@
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
 
+#include "../../ui/layout/DevHotReload.hpp"
+#include "../../ui/layout/LayoutRenderer.hpp"
+#include <unordered_set>
+
 namespace fwt::plugins {
 
 // 9 automatable params per band (6 bands => 0..53) + 18 global/mod params (54..71) = 72 total
@@ -98,8 +102,8 @@ public:
     void _stdcall OutputVoice_Kill(TVoiceHandle Handle) override;
 
     // --- ui::IEditorView interface ---
-    int preferredWidth() const noexcept override { return kEditorWidth; }
-    int preferredHeight() const noexcept override { return kEditorHeight; }
+    int preferredWidth() const noexcept override { return m_canvasW; }
+    int preferredHeight() const noexcept override { return m_canvasH; }
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
     void onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) override;
@@ -133,7 +137,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPRLayout{}; ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPRLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; ++m_layoutRevision; }
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kPRParam_Count>& paramSpecs() noexcept;
@@ -191,16 +195,38 @@ private:
         bool versionHidden = false;
         ui::RectI zoomPill{622, 5, 48, 22};
         ui::RectI enableHit{676, 5, 96, 22};
+        std::string prevLbl = "<", nextLbl = ">";
+        std::string tabDelayLbl = "DELAY", tabPhaseLbl = "PHASE", tabImpulseLbl = "IMPULSE";
+        std::string versionTextOverride;
+        ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         bool topHidden[10]{}; // prev, preset, next, delay, phase, impulse, heat, sc, zoom, enable
 
         ui::RectI graphPanel{6, 34, 554, 270};
         ui::RectI plotRect{34, 42, 520, 236};
         ui::RectI regionBar{34, 278, 520, 22};
         bool graphPanelHidden = false, peqGraphHidden = false;
+        bool graphPanelBevel = true, rackPanelBevel = true, bandPanelBevel = true, modPanelBevel = true, masterPanelBevel = true;
+        ui::Color graphPanelCol = ui::FLTheme::kPanelMain, rackPanelCol = ui::FLTheme::kPanelMain;
+        ui::Color bandPanelCol = ui::FLTheme::kPanelMain, modPanelCol = ui::FLTheme::kPanelMain, masterPanelCol = ui::FLTheme::kPanelMain;
+        float regionTextOffsetY = 5.0f;
+        float regionFontSize = 9.0f;
+        float axisFontSize = 9.5f;
+        float tokenRadius = 9.0f;
+        float tokenFontSize = 10.5f;
+        float tokenTextOffsetY = -5.0f;
+        float curveWidth = 2.0f;
+        bool showGrid = true;
+        std::array<std::string, 7> regionLabels{"SUB", "BASS", "LOW MID", "MID", "HIGH MID", "PRESENCE", "BRILLIANCE"};
 
         ui::RectI rackPanel{566, 34, 208, 270};
         bool rackPanelHidden = false, bandRackHidden = false;
-        int stripX0 = 568, stripW = 34, headerY = 38, headerH = 20;
+        int stripX0 = 568, stripW = 34, headerY = 38, headerH = 20, headerLedH = 2;
+        float headerTextOffsetY = 4.5f;
+        float stageTextOffsetY = 2.5f;
+        float rackNumFontSize = 10.5f;
+        float rackStageFontSize = 9.0f;
+        std::array<std::string, 6> rackBandLabels{"1", "2", "3", "4", "5", "6"};
+        std::string orderLeftSym = "<", orderRightSym = ">";
         int faderY = 64, faderH = 140, faderW = 20;
         float rackFreqKnobY = 232.0f, rackPinchKnobY = 259.0f, rackKnobR = 8.5f;
         int topoBtnY = 272, topoBtnH = 14, orderBtnY = 288, orderBtnH = 13;
@@ -208,15 +234,19 @@ private:
         ui::RectI bandPanel{6, 310, 322, 124};
         ui::RectI bandAccentBar{14, 318, 4, 12};
         float bandTitleX = 23.0f, bandTitleY = 324.0f;
-        ui::RectI bandOnBtn{84, 315, 30, 18};
-        ui::RectI bandSoloBtn{118, 315, 36, 18};
-        ui::RectI bandSnapBtn{158, 315, 38, 18};
+        std::string bandTitlePrefix = "BAND ";
+        ui::QuickFontStyle bandTitleStyle{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.6f, 0.0f, 0.3f};
+        ui::Color bandTitleCol = 0; // 0 = use selected band color
+        ui::RectI bandOnBtn{84, 315, 30, 18}; std::string bandOnLbl = "ON";
+        ui::RectI bandSoloBtn{118, 315, 36, 18}; std::string bandSoloLbl = "SOLO";
+        ui::RectI bandSnapBtn{158, 315, 38, 18}; std::string bandSnapLbl = "SNAP";
         ui::RectI bandPolBtn{200, 315, 22, 18};
         ui::RectI topoDrop{226, 315, 96, 18};
         float bandKnobX[6]{35.0f, 87.0f, 139.0f, 191.0f, 243.0f, 295.0f};
         float bandKnobY[6]{372.0f, 372.0f, 372.0f, 372.0f, 372.0f, 372.0f};
         float bandKnobR[6]{12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f};
         float bandReadoutY[6]{418.0f, 418.0f, 418.0f, 418.0f, 418.0f, 418.0f};
+        float bandLabelOffY[6]{}, bandLabelFs[6]{}; ui::Color bandLabelCol[6]{};
         std::string bandKnobLabels[6]{"FREQ", "AMOUNT", "PINCH", "SPREAD", "STEREO", "MIX"};
         bool bandKnobHidden[6]{};
         bool bandPanelHidden = false, bandAccentHidden = false, bandTitleHidden = false;
@@ -225,20 +255,27 @@ private:
         ui::RectI modPanel{334, 310, 268, 124};
         ui::RectI modDivider{435, 342, 2, 82};
         ui::RectI routingDrop{342, 315, 86, 18};
-        ui::RectI envTab{438, 315, 42, 18};
-        ui::RectI lfoTab{482, 315, 42, 18};
+        ui::RectI envTab{438, 315, 42, 18}; std::string envTabLbl = "ENV";
+        ui::RectI lfoTab{482, 315, 42, 18}; std::string lfoTabLbl = "LFO";
         ui::RectI modOptBtn{530, 315, 64, 18};
         float subSafeX = 363.0f, subSafeY = 372.0f, subSafeR = 12.0f, subSafeReadY = 418.0f;
+        float subSafeLblOffY = 0.0f, subSafeLblFs = 0.0f; ui::Color subSafeLblCol = 0; std::string subSafeLbl = "SUBSAFE";
         float pitchX = 411.0f, pitchY = 372.0f, pitchR = 12.0f, pitchReadY = 418.0f;
+        float pitchLblOffY = 0.0f, pitchLblFs = 0.0f; ui::Color pitchLblCol = 0; std::string pitchLbl = "PITCH";
         float envKnobX[3]{465.0f, 515.0f, 565.0f};
         float envKnobY[3]{372.0f, 372.0f, 372.0f};
         float envKnobR[3]{12.0f, 12.0f, 12.0f};
         float envReadY[3]{418.0f, 418.0f, 418.0f};
+        float envLblOffY[3]{}, envLblFs[3]{}; ui::Color envLblCol[3]{};
+        std::string envKnobLbl[3]{"DEPTH", "ATT", "REL"};
         float lfoKnobX[2]{465.0f, 515.0f};
         float lfoKnobY[2]{372.0f, 372.0f};
         float lfoKnobR[2]{12.0f, 12.0f};
         float lfoReadY[2]{418.0f, 418.0f};
+        float lfoLblOffY[2]{}, lfoLblFs[2]{}; ui::Color lfoLblCol[2]{};
+        std::string lfoKnobLbl[2]{"DEPTH", "RATE"};
         ui::RectI modDstDrop{539, 364, 56, 20};
+        std::string modDstCaption = "TARGET";
         float modDstCaptionY = 404.0f;
         bool modPanelHidden = false, modDividerHidden = false;
         bool routingHidden = false, envTabHidden = false, lfoTabHidden = false, modOptHidden = false;
@@ -246,13 +283,25 @@ private:
 
         ui::RectI masterPanel{608, 310, 166, 124};
         float masterTitleX = 616.0f, masterTitleY = 324.0f;
-        ui::RectI ceilBtn{684, 315, 40, 18};
-        ui::RectI dcBtn{728, 315, 36, 18};
+        std::string masterTitleLbl = "MASTER";
+        ui::QuickFontStyle masterTitleStyle{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.6f, 0.0f, 0.3f};
+        ui::Color masterTitleCol = ui::FLTheme::kTextSection;
+        ui::RectI ceilBtn{684, 315, 40, 18}; std::string ceilLbl = "CEIL";
+        ui::RectI dcBtn{728, 315, 36, 18}; std::string dcLbl = "DC";
         float mixKnobX = 639.0f, mixKnobY = 372.0f, mixKnobR = 13.5f, mixReadY = 418.0f;
+        float mixLblOffY = 0.0f, mixLblFs = 0.0f; ui::Color mixLblCol = 0; std::string mixLbl = "MIX";
         float outKnobX = 695.0f, outKnobY = 372.0f, outKnobR = 13.5f, outReadY = 418.0f;
+        float outLblOffY = 0.0f, outLblFs = 0.0f; ui::Color outLblCol = 0; std::string outLbl = "OUT";
         ui::RectI meterRect{736, 344, 22, 74};
         bool masterPanelHidden = false, masterTitleHidden = false, ceilHidden = false, dcHidden = false;
         bool mixHidden = false, outHidden = false, meterHidden = false;
+
+        ui::QuickFontStyle axisFont{ui::QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.35f, 0.0f, 0.2f};
+        ui::QuickFontStyle regionFont{ui::QuickFontFace::OpenSansCondLight, 9.0f, 1.0f, 0.35f, 0.0f, 0.2f};
+        ui::QuickFontStyle rackNumFont{ui::QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.2f};
+        ui::QuickFontStyle rackTinyFont{ui::QuickFontFace::OpenSansCondLight, 9.0f, 1.0f, 0.4f, 0.0f, 0.1f};
+        ui::QuickFontStyle readoutFont{ui::QuickFontFace::OpenSansCondLight, 9.2f, 1.0f, 0.4f, 0.0f, 0.1f};
+        ui::QuickFontStyle tokenFont{ui::QuickFontFace::Arial, 10.5f, 1.0f, 0.65f, 0.0f, 0.0f};
 
         ui::Color bandColors[dsp::kPhaseRotatorNumBands]{
             0xFFE65C5Cu, 0xFFF29927u, 0xFFE5C84Bu, 0xFF5CC486u, 0xFF52B5E5u, 0xFFA67EE8u
@@ -282,6 +331,11 @@ private:
     ui::layout::ThemeSpec m_themeSpec;
     ResolvedPRLayout m_rl;
     uint64_t m_layoutRevision = 1;
+    int m_canvasW = kEditorWidth;
+    int m_canvasH = kEditorHeight;
+#ifdef FWT_DEV_HOT_RELOAD
+    ui::layout::DevLayoutHotReloader m_devReloader{"fruity_phase_rotator"};
+#endif
 
     TFruityPlugHost* m_host = nullptr;
     ui::PlatformWindow m_window;

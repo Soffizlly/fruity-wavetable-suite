@@ -80,7 +80,16 @@
       "z": 10,
       "group": "graph",
       "props": {
-        "regionBarRect": [34, 278, 520, 22]
+        "regionBarRect": [34, 278, 520, 22],
+        "regionTextOffsetY": 5.0,
+        "regionFontSize": 9.0,
+        "axisFontSize": 9.5,
+        "tokenRadius": 9.0,
+        "tokenFontSize": 10.5,
+        "tokenTextOffsetY": -5.0,
+        "curveWidth": 2.0,
+        "showGrid": true,
+        "regionLabels": ["SUB", "BASS", "LOW MID", "MID", "HIGH MID", "PRESENCE", "BRILLIANCE"]
       }
     },
     {
@@ -95,6 +104,14 @@
         "stripW": 34,
         "headerY": 38,
         "headerH": 20,
+        "headerLedH": 2,
+        "headerTextOffsetY": 4.5,
+        "stageTextOffsetY": 2.5,
+        "numberFontSize": 10.5,
+        "stageFontSize": 9.0,
+        "bandLabels": ["1", "2", "3", "4", "5", "6"],
+        "orderLeftSymbol": "<",
+        "orderRightSymbol": ">",
         "faderY": 64,
         "faderH": 140,
         "faderW": 20,
@@ -191,7 +208,6 @@
       "id": "version_corner",
       "type": "fl.versionCorner",
       "pos": [614, 16],
-      "label": "v0.1.18 beta",
       "color": "@versionText",
       "cursor": "Arrow",
       "z": 20,
@@ -233,7 +249,7 @@
       "id": "band_header_title",
       "type": "fl.sectionTitle",
       "pos": [23, 324],
-      "label": "BAND 1",
+      "label": "BAND %d",
       "color": "@band.selected",
       "cursor": "Arrow",
       "z": 20,
@@ -547,7 +563,8 @@
       "group": "mod_bay",
       "props": {
         "modTab": 1,
-        "captionY": 404
+        "captionY": 404,
+        "caption": "TARGET"
       }
     },
     {

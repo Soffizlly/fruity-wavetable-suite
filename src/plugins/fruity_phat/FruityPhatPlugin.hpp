@@ -15,6 +15,10 @@
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
 
+#include "../../ui/layout/DevHotReload.hpp"
+#include "../../ui/layout/LayoutRenderer.hpp"
+#include <unordered_set>
+
 namespace fwt::plugins {
 
 // 10 parameters per band (b = 0 LOW, 1 MID, 2 HIGH => indices 0..29) + 19 global/macro params = 49 total
@@ -91,8 +95,8 @@ public:
     void _stdcall OutputVoice_Kill(TVoiceHandle Handle) override;
 
     // --- ui::IEditorView interface ---
-    int preferredWidth() const noexcept override { return kEditorWidth; }
-    int preferredHeight() const noexcept override { return kEditorHeight; }
+    int preferredWidth() const noexcept override { return m_canvasW; }
+    int preferredHeight() const noexcept override { return m_canvasH; }
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
     void onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) override;
@@ -123,7 +127,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPhatLayout{}; ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPhatLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; ++m_layoutRevision; }
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kPhatParam_Count>& paramSpecs() noexcept;
@@ -240,12 +244,32 @@ private:
         ui::Color secHdrTextCol = 0xFFCED8DAu;
         ui::Color labelTextCol = ui::MaximusTheme::kLabelText;
         ui::Color versionTextCol = 0xFF8D9C9Fu;
+        std::string versionTextOverride;
+        ui::QuickFontStyle secHdrFont{ui::QuickFontFace::Arial, 11.5f, 0.94f, 0.45f, 0.0f, 0.65f};
+        ui::QuickFontStyle subHdrFont{ui::QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.50f, 0.0f, 0.45f};
+        ui::QuickFontStyle zoomPillFont{ui::QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.35f};
+        ui::QuickFontStyle bandTileFont{ui::QuickFontFace::Arial, 11.0f, 0.96f, 0.30f, 0.0f, 0.25f};
+        ui::QuickFontStyle presetPillFont{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.45f};
+        ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
+        ui::FLWidgets::PhatOttMatrixStyle matrixStyle{};
+        std::string kneeLabels[2]{"SOFT", "HARD"};
+        std::string rmsLabels[2]{"RMS", "PEAK"};
+        std::string slopeLabels[3]{"12dB", "24dB", "48dB"};
+        std::string zoomPrefix = "UI ";
+        float scGainLblOffY = 0.0f, scGainLblFs = 0.0f, scMixLblOffY = 0.0f, scMixLblFs = 0.0f;
+        float bandInLblOffY[3]{}, bandInLblFs[3]{}, bandOutLblOffY[3]{}, bandOutLblFs[3]{};
+        float masterLblOffY[6]{}, masterLblFs[6]{};
     };
 
     ResolvedPhatLayout m_rl;
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;
+    int m_canvasW = kEditorWidth;
+    int m_canvasH = kEditorHeight;
+#ifdef FWT_DEV_HOT_RELOAD
+    ui::layout::DevLayoutHotReloader m_devReloader{"fruity_phat"};
+#endif
     void resolveLayoutFromDoc() noexcept;
 
     TFruityPlugHost* m_host = nullptr;

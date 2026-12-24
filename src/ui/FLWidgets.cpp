@@ -24,10 +24,12 @@ void drawDigiWheelChevrons(VectorCanvas& c, float ax, float cy, Color chevronCol
 }
 } // namespace
 
-void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& title) {
+void DrawFLSectionTitle(VectorCanvas& c, float x, float y, const std::string& title,
+                        Color colorOverride, const QuickFontStyle* styleOverride) {
     // Clean upright FL Studio condensed uppercase header (ZERO aggressive italic!)
-    QuickFontStyle st{QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
-    c.drawQuickText(x, y + 1.5f, title, 0xFFA8B0B8, st, TextAlign::Left);
+    QuickFontStyle defaultSt{QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
+    const QuickFontStyle& st = styleOverride ? *styleOverride : defaultSt;
+    c.drawQuickText(x, y + (styleOverride ? 0.0f : 1.5f), title, colorOverride, st, TextAlign::Left);
 }
 
 void DrawFLTopEnableAndZoom(
@@ -134,7 +136,10 @@ void DrawFLKnobDynamicOverlay(
     Color arcColor,
     const char* polarityBadge,
     RectI* outPolarityHitBox,
-    bool polarityHovered)
+    bool polarityHovered,
+    float labelOffsetY,
+    float labelFontSize,
+    Color labelColor)
 {
     const float val       = std::clamp(normalized01, 0.0f, 1.0f);
     const float startDeg  = 135.0f;
@@ -188,12 +193,12 @@ void DrawFLKnobDynamicOverlay(
     }
 
     if (!label.empty()) {
-        Color lblCol = !enabled ? 0xFF595E63 : 0xFFC2C7CC;
-        QuickFontStyle lblStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.50f};
+        Color lblCol = (labelColor != 0 && enabled) ? labelColor : (!enabled ? 0xFF595E63 : 0xFFC2C7CC);
+        QuickFontStyle lblStyle{QuickFontFace::OpenSansCondLight, (labelFontSize > 2.0f) ? labelFontSize : 11.0f, 1.0f, 0.50f, 0.0f, 0.50f};
         if (labelOnLeft) {
-            c.drawQuickText(cx - outerR - 6.0f, cy - 6.0f, label, lblCol, lblStyle, TextAlign::Right);
+            c.drawQuickText(cx - outerR - 6.0f, cy - 6.0f + labelOffsetY, label, lblCol, lblStyle, TextAlign::Right);
         } else {
-            c.drawQuickText(cx, cy + outerR + 3.0f, label, lblCol, lblStyle, TextAlign::Center);
+            c.drawQuickText(cx, cy + outerR + 3.0f + labelOffsetY, label, lblCol, lblStyle, TextAlign::Center);
         }
     }
 }
@@ -211,7 +216,10 @@ void DrawFLKnob(
     Color arcColor,
     const char* polarityBadge,
     RectI* outPolarityHitBox,
-    bool polarityHovered)
+    bool polarityHovered,
+    float labelOffsetY,
+    float labelFontSize,
+    Color labelColor)
 {
     const float val = std::clamp(normalized01, 0.0f, 1.0f);
     const float startDeg = 135.0f;
@@ -873,10 +881,13 @@ void DrawFLVersionCorner(
     float x,
     float y,
     TextAlign align,
-    Color col)
+    Color col,
+    const std::string& customText,
+    const QuickFontStyle* styleOverride)
 {
-    QuickFontStyle st{QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
-    c.drawQuickText(x, y, core::kVersionDisplay, col, st, align);
+    QuickFontStyle defaultSt{QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
+    const QuickFontStyle& st = styleOverride ? *styleOverride : defaultSt;
+    c.drawQuickText(x, y, customText.empty() ? std::string(core::kVersionDisplay) : customText, col, st, align);
 }
 
 namespace {
@@ -966,7 +977,10 @@ void DrawFLMaximusKnobDynamicOverlay(
     bool bipolar,
     bool enabled,
     const std::string& label,
-    Color arcColor)
+    Color arcColor,
+    float labelOffsetY,
+    float labelFontSize,
+    Color labelColor)
 {
     const float val = std::clamp(normalized01, 0.0f, 1.0f);
     const float startDeg = 135.0f;
@@ -1007,9 +1021,9 @@ void DrawFLMaximusKnobDynamicOverlay(
                  1.70f, ptrCol);
 
     if (!label.empty()) {
-        QuickFontStyle lblStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.50f};
-        Color lblCol = !enabled ? 0xFF7B868A : MaximusTheme::kLabelText;
-        c.drawQuickText(cx, cy + outerRadius + 2.0f, label, lblCol, lblStyle, TextAlign::Center);
+        QuickFontStyle lblStyle{QuickFontFace::OpenSansCondLight, (labelFontSize > 2.0f) ? labelFontSize : 11.0f, 1.0f, 0.50f, 0.0f, 0.50f};
+        Color lblCol = (labelColor != 0 && enabled) ? labelColor : (!enabled ? 0xFF7B868A : MaximusTheme::kLabelText);
+        c.drawQuickText(cx, cy + outerRadius + 2.0f + labelOffsetY, label, lblCol, lblStyle, TextAlign::Center);
     }
 }
 
@@ -1023,7 +1037,10 @@ void DrawFLMaximusKnob(
     const std::string& label,
     const std::string& /*hoverValueText*/,
     Color arcColor,
-    Color hoverArcColor)
+    Color hoverArcColor,
+    float labelOffsetY,
+    float labelFontSize,
+    Color labelColor)
 {
     // Exact 1:1 Image-Line TVectorWheel (46x46 => outerRadius=23.0f, 38x38 => outerRadius=19.0f):
     // StartAngle = 3.92699 rad (225 deg / 7:30 clock), Sweep = 270 deg to 4:30 clock
@@ -1107,9 +1124,9 @@ void DrawFLMaximusKnob(
 
     // 5. Exact OpenSans-CondLight (Height=11, Weight=0.5, XSpacing=0.5, #C9D5D4) label below knob!
     if (!label.empty()) {
-        QuickFontStyle lblStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.50f};
-        Color lblCol = !enabled ? 0xFF7B868A : (hovered ? 0xFFFFFFFF : MaximusTheme::kLabelText);
-        c.drawQuickText(cx, cy + outerRadius + 2.0f, label, lblCol, lblStyle, TextAlign::Center);
+        QuickFontStyle lblStyle{QuickFontFace::OpenSansCondLight, (labelFontSize > 2.0f) ? labelFontSize : 11.0f, 1.0f, 0.50f, 0.0f, 0.50f};
+        Color lblCol = (labelColor != 0 && enabled) ? labelColor : (!enabled ? 0xFF7B868A : (hovered ? 0xFFFFFFFF : MaximusTheme::kLabelText));
+        c.drawQuickText(cx, cy + outerRadius + 2.0f + labelOffsetY, label, lblCol, lblStyle, TextAlign::Center);
     }
 }
 
@@ -1704,7 +1721,8 @@ OttMatrixGeometry ComputeOttMatrixGeometry(const RectI& bounds) noexcept {
 
 void DrawFLPhatOttMatrixStaticBg(
     VectorCanvas& c,
-    const RectI& bounds)
+    const RectI& bounds,
+    const PhatOttMatrixStyle* style)
 {
     c.fillRoundedRect(static_cast<float>(bounds.x), static_cast<float>(bounds.y),
                       static_cast<float>(bounds.w), static_cast<float>(bounds.h),
@@ -1714,16 +1732,18 @@ void DrawFLPhatOttMatrixStaticBg(
     c.pushClip(inner);
 
     const OttMatrixGeometry gm = ComputeOttMatrixGeometry(bounds);
-    QuickFontStyle hdrFont{QuickFontFace::OpenSansCondLight, 10.0f, 1.0f, 0.55f, 0.0f, 0.45f};
+    const PhatOttMatrixStyle defSt{};
+    const PhatOttMatrixStyle& ms = style ? *style : defSt;
+    QuickFontStyle hdrFont{QuickFontFace::OpenSansCondLight, ms.headerFontSize, 1.0f, 0.55f, 0.0f, 0.45f};
 
     c.drawQuickText(static_cast<float>(gm.belowColX) + 2.0f, static_cast<float>(inner.y) + 2.0f,
-                    "BELOW", MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
+                    ms.colHeaders[0], MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
     c.drawQuickText(static_cast<float>(gm.barX + gm.barW / 2), static_cast<float>(inner.y) + 2.0f,
-                    "UPWARD  /  DOWNWARD", MaximusTheme::kScaleText, hdrFont, TextAlign::Center);
+                    ms.colHeaders[1], MaximusTheme::kScaleText, hdrFont, TextAlign::Center);
     c.drawQuickText(static_cast<float>(gm.aboveColX) + 2.0f, static_cast<float>(inner.y) + 2.0f,
-                    "ABOVE", MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
+                    ms.colHeaders[2], MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
     c.drawQuickText(static_cast<float>(gm.envColX) + 2.0f, static_cast<float>(inner.y) + 2.0f,
-                    "ATT / REL", MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
+                    ms.colHeaders[3], MaximusTheme::kLabelText, hdrFont, TextAlign::Left);
 
     const int matrixTop = gm.laneY[0];
     const int matrixH   = (gm.laneY[2] + gm.laneH[2]) - matrixTop;
@@ -1761,10 +1781,13 @@ void DrawFLPhatOttMatrix(
     const dsp::PhatEngineParams& params,
     const dsp::PhatMeterSnapshot& meters,
     int hoveredParamId,
-    bool skipStaticBg)
+    bool skipStaticBg,
+    const PhatOttMatrixStyle* style)
 {
+    const PhatOttMatrixStyle defSt{};
+    const PhatOttMatrixStyle& ms = style ? *style : defSt;
     if (!skipStaticBg) {
-        DrawFLPhatOttMatrixStaticBg(c, bounds);
+        DrawFLPhatOttMatrixStaticBg(c, bounds, &ms);
     }
 
     const RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
@@ -1773,8 +1796,8 @@ void DrawFLPhatOttMatrix(
     const OttMatrixGeometry gm = ComputeOttMatrixGeometry(bounds);
     static const int kRowBandOrder[3] = {2, 1, 0}; // Row 0 = HIGH (2), Row 1 = MID (1), Row 2 = LOW (0)
 
-    QuickFontStyle valFont{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.62f, 0.0f, 0.35f};
-    QuickFontStyle subFont{QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.48f, 0.0f, 0.30f};
+    QuickFontStyle valFont{QuickFontFace::OpenSansCondLight, ms.valueFontSize, 1.0f, 0.62f, 0.0f, 0.35f};
+    QuickFontStyle subFont{QuickFontFace::OpenSansCondLight, ms.subFontSize, 1.0f, 0.48f, 0.0f, 0.30f};
 
     auto dbToBarX = [&](float db) noexcept -> float {
         float t = (std::clamp(db, -80.0f, 0.0f) + 80.0f) / 80.0f;
@@ -1826,7 +1849,7 @@ void DrawFLPhatOttMatrix(
             for (int rx = box.x + 5; rx < xBelow - 2; rx += 4) {
                 c.fillRect(rx, box.y + 2, 1, box.h - 4, muted ? 0x12566468 : 0x1A00CAF4);
             }
-            c.fillRect(xBelow - 2, box.y + 1, 2, box.h - 2, muted ? 0xFF566367 : MaximusTheme::kArcCompHover);
+            c.fillRect(xBelow - 2, box.y + 1, 2, box.h - 2, muted ? 0xFF566367 : ms.upwardColor);
 
             float effMaxBoost = (!muted && !bypassed && bp.belowSlope > 0.0f)
                 ? (dsp::kAbletonMaxUpwardBoostDb * std::clamp(params.upwardMacro, 0.0f, 1.5f) * std::clamp(params.amount, 0.0f, 2.0f))
@@ -1843,7 +1866,7 @@ void DrawFLPhatOttMatrix(
         if (aboveW > 1) {
             c.fillRect(xAbove, box.y + 1, aboveW, box.h - 2, 0x5049545A);
             c.strokeRect1px(xAbove, box.y + 1, aboveW, box.h - 2, 0xFF59676D);
-            c.fillRect(xAbove, box.y + 1, 2, box.h - 2, muted ? 0xFF566367 : MaximusTheme::kArcSatHover);
+            c.fillRect(xAbove, box.y + 1, 2, box.h - 2, muted ? 0xFF566367 : ms.downwardColor);
         }
 
         // Clean Non-Colliding Live Bidirectional Gain Action Bar + Live Input Level Needle!
@@ -1854,14 +1877,14 @@ void DrawFLPhatOttMatrix(
                 int maxRightSpan = std::max(1, (box.right() - 2) - xBelow);
                 int boostPx = std::clamp(static_cast<int>(std::lround((netDb / 48.0f) * static_cast<float>(gm.barW))), 1, maxRightSpan);
                 c.fillRoundedRect(static_cast<float>(xBelow), static_cast<float>(barMidY),
-                                  static_cast<float>(boostPx), 6.0f, 1.5f, 0xE688EC3C);
+                                  static_cast<float>(boostPx), 6.0f, 1.5f, ms.gainBarColor);
             } else if (netDb < -0.15f) {
                 // Clamp leftward attenuation cleanly so it stays outside the Below zone when xBelow < xAbove
                 int leftFloor = (xAbove > xBelow + 4) ? (xBelow + 1) : (box.x + 2);
                 int maxLeftSpan = std::max(1, xAbove - leftFloor);
                 int attenPx = std::clamp(static_cast<int>(std::lround((-netDb / 48.0f) * static_cast<float>(gm.barW))), 1, maxLeftSpan);
                 c.fillRoundedRect(static_cast<float>(xAbove - attenPx), static_cast<float>(barMidY),
-                                  static_cast<float>(attenPx), 6.0f, 1.5f, 0xE6E54E87);
+                                  static_cast<float>(attenPx), 6.0f, 1.5f, WithAlpha(ms.downwardColor, 0xE6));
             }
 
             if (meters.bandDetDb[b] > -79.5f) {

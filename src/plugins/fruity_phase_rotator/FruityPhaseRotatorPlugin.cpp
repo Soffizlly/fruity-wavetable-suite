@@ -125,8 +125,13 @@ const std::array<core::ParamSpec, kPRParam_Count> kPRSpecs = {{
     {"Enable",             "ENABLE",  0, 1, 1, false, PT_Text},
 }};
 
+#ifdef FWT_DEV_HOT_RELOAD
+char gPRLongName[]  = "Fruity Phase Rotator Dev";
+char gPRShortName[] = "Phase Rotator Dev";
+#else
 char gPRLongName[]  = "Fruity Phase Rotator";
 char gPRShortName[] = "Phase Rotator";
+#endif
 
 #ifdef __APPLE__
 constexpr int kPRPlatformFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -214,7 +219,8 @@ inline void drawSmallTogglePill(
                               bg, ui::LerpColor(bg, 0xFF1A1E22u, 0.22f), border, 1.0f);
     ui::QuickFontStyle st{ui::QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.45f, 0.0f, 0.2f};
     ui::Color txt = active ? activeCol : ui::FLTheme::kTextLabel;
-    c.drawQuickText(static_cast<float>(r.x + r.w / 2), static_cast<float>(r.y + r.h / 2) + 0.5f,
+    c.drawQuickText(static_cast<float>(r.x + r.w / 2),
+                    static_cast<float>(r.y) + (static_cast<float>(r.h) - 10.5f) * 0.5f,
                     text, txt, st, ui::TextAlign::Center);
 }
 
@@ -268,6 +274,15 @@ FruityPhaseRotatorPlugin::FruityPhaseRotatorPlugin(TPluginTag hostTag, TFruityPl
         m_layoutDoc = std::move(layoutRes.value);
     }
     resolveLayoutFromDoc();
+#ifdef FWT_DEV_HOT_RELOAD
+    {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, true)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
 
     m_scScratchStereo.resize(4096 * 2, 0.0f);
     m_fftTimeBuf.assign(kFftSize, 0.0f);
@@ -584,7 +599,7 @@ intptr_t _stdcall FruityPhaseRotatorPlugin::Dispatcher(intptr_t ID, intptr_t Ind
             return 0;
 
         case FPD_WindowMinMax:
-            m_window.fillWindowMinMax(kEditorWidth, kEditorHeight, Index, Value);
+            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
             return 1;
 
         case FPD_SetSampleRate:
@@ -660,6 +675,15 @@ intptr_t _stdcall FruityPhaseRotatorPlugin::Dispatcher(intptr_t ID, intptr_t Ind
 
 void _stdcall FruityPhaseRotatorPlugin::Idle_Public() {
     if (!m_window.isOpen()) return;
+#ifdef FWT_DEV_HOT_RELOAD
+    {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, false)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
     const uint32_t curGen = m_engine.meters().visualGen.load(std::memory_order_acquire);
     if (curGen != m_lastRenderedVisGen) {
         m_lastRenderedVisGen = curGen;
@@ -841,6 +865,15 @@ void _stdcall FruityPhaseRotatorPlugin::OutputVoice_Kill(TVoiceHandle) {}
 
 void FruityPhaseRotatorPlugin::onTimerTick() {
     if (!m_window.isOpen()) return;
+#ifdef FWT_DEV_HOT_RELOAD
+    {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, false)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
     if (m_heatmapMode != PhaseRotatorHeatmapMode::Off) {
         updateHeatmapSpectrum();
     }
@@ -915,6 +948,14 @@ void FruityPhaseRotatorPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, 
     m_layoutDoc = doc;
     m_layoutDoc.rebuildIndex();
     m_themeSpec = theme;
+    if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
+        m_canvasW = doc.canvasW;
+        m_canvasH = doc.canvasH;
+        if (m_window.isOpen()) {
+            m_window.applyEditorDimensions();
+            if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        }
+    }
     resolveLayoutFromDoc();
     ++m_layoutRevision;
     m_window.requestRepaint();
@@ -934,19 +975,53 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
     r.regionBarBg  = m_themeSpec.resolveColor("@regionBarBg", 0xFF262C33u);
     r.versionText  = m_themeSpec.resolveColor("@versionText", 0xFF7D858Eu);
     r.curveMaster  = m_themeSpec.resolveColor("@curveMaster", 0xFFF2F6FAu);
+    r.graphPanelCol = r.rackPanelCol = r.bandPanelCol = r.modPanelCol = r.masterPanelCol = r.panelMain;
     for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
         std::string tok = "@band." + std::to_string(b + 1);
         r.bandColors[b] = m_themeSpec.resolveColor(tok, kBandColors[b]);
     }
+    r.axisFont     = m_themeSpec.resolveFont("axis", r.axisFont);
+    r.regionFont   = m_themeSpec.resolveFont("region", r.regionFont);
+    r.rackNumFont  = m_themeSpec.resolveFont("rackNum", r.rackNumFont);
+    r.rackTinyFont = m_themeSpec.resolveFont("rackTiny", r.rackTinyFont);
+    r.readoutFont  = m_themeSpec.resolveFont("readout", r.readoutFont);
+    r.tokenFont    = m_themeSpec.resolveFont("token", r.tokenFont);
+    r.bandTitleStyle = m_themeSpec.resolveFont("header", r.bandTitleStyle);
+    r.masterTitleStyle = m_themeSpec.resolveFont("header", r.masterTitleStyle);
 
-    auto readRect = [&](const char* id, ui::RectI& dst, bool* hiddenOut = nullptr) {
+    auto applyFontOverrides = [&](const ui::layout::WidgetSpec* w, ui::QuickFontStyle& st) {
+        if (!w || !w->props.is_object()) return;
+        std::string fstr = w->propString("fontFace", "");
+        if (!fstr.empty()) {
+            ui::QuickFontFace pf = st.face;
+            if (ui::layout::parseQuickFontFace(fstr, pf)) st.face = pf;
+        }
+        float fs = w->propFloat("fontSize", 0.0f);
+        if (fs > 2.0f) st.heightPx = fs;
+        auto itW = w->props.find("fontWeight");
+        if (itW != w->props.end() && itW->is_number()) st.weight = std::clamp(itW->get<float>(), 0.0f, 1.5f);
+        auto itS = w->props.find("letterSpacing");
+        if (itS != w->props.end() && itS->is_number()) st.xSpacing = std::clamp(itS->get<float>(), -2.0f, 8.0f);
+    };
+
+    auto readRect = [&](const char* id, ui::RectI& dst, bool* hiddenOut = nullptr, std::string* lblOut = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
             if (hiddenOut) *hiddenOut = w->hidden;
+            if (lblOut && !w->label.empty()) *lblOut = w->label;
+        }
+    };
+    auto readPanel = [&](const char* id, ui::RectI& dst, bool& hid, ui::Color& col, bool& bevel) {
+        if (const auto* w = m_layoutDoc.findWidget(id)) {
+            if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
+            hid = w->hidden;
+            if (!w->color.empty()) col = m_themeSpec.resolveColor(w->color, r.panelMain);
+            bevel = w->propBool("innerBevel", bevel);
         }
     };
     auto readKnob = [&](const char* id, float& cx, float& cy, float& rad, float& readY, bool* hiddenOut = nullptr,
-                        ui::Color* colOut = nullptr, bool* useSelOut = nullptr, std::string* lblOut = nullptr) {
+                        ui::Color* colOut = nullptr, bool* useSelOut = nullptr, std::string* lblOut = nullptr,
+                        float* lblOffY = nullptr, float* lblFs = nullptr, ui::Color* lblCol = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Circle) {
                 cx = w->cx;
@@ -956,18 +1031,24 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
             readY = w->propFloat("valueReadoutY", readY);
             if (hiddenOut) *hiddenOut = w->hidden;
             if (lblOut && !w->label.empty()) *lblOut = w->label;
+            if (lblOffY) *lblOffY = w->propFloat("labelOffsetY", 0.0f);
+            if (lblFs) *lblFs = w->propFloat("labelFontSize", 0.0f);
+            if (lblCol) {
+                std::string lc = w->propString("labelColor", "");
+                if (!lc.empty()) *lblCol = m_themeSpec.resolveColor(lc, 0xFFC2C7CCu);
+            }
             if (useSelOut) *useSelOut = (w->arcColor.empty() || w->arcColor == "@band.selected");
             if (colOut) *colOut = m_themeSpec.resolveColor(w->arcColor, r.accent);
         }
     };
 
     // Top bar
-    readRect("prev_preset_btn", r.prevPresetBtn, &r.topHidden[0]);
+    readRect("prev_preset_btn", r.prevPresetBtn, &r.topHidden[0], &r.prevLbl);
     readRect("preset_drop",     r.presetDrop,    &r.topHidden[1]);
-    readRect("next_preset_btn", r.nextPresetBtn, &r.topHidden[2]);
-    readRect("tab_delay",       r.tabDelay,      &r.topHidden[3]);
-    readRect("tab_phase",       r.tabPhase,      &r.topHidden[4]);
-    readRect("tab_impulse",     r.tabImpulse,    &r.topHidden[5]);
+    readRect("next_preset_btn", r.nextPresetBtn, &r.topHidden[2], &r.nextLbl);
+    readRect("tab_delay",       r.tabDelay,      &r.topHidden[3], &r.tabDelayLbl);
+    readRect("tab_phase",       r.tabPhase,      &r.topHidden[4], &r.tabPhaseLbl);
+    readRect("tab_impulse",     r.tabImpulse,    &r.topHidden[5], &r.tabImpulseLbl);
     readRect("heatmap_btn",     r.heatmapBtn,    &r.topHidden[6]);
     readRect("sc_pill",         r.scPill,        &r.topHidden[7]);
     readRect("zoom_pill",       r.zoomPill,      &r.topHidden[8]);
@@ -978,17 +1059,38 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
             r.versionY = w->posY;
         }
         r.versionHidden = w->hidden;
+        r.versionTextOverride = w->label;
         if (!w->color.empty()) r.versionText = m_themeSpec.resolveColor(w->color, r.versionText);
+        applyFontOverrides(w, r.versionStyle);
     }
 
     // Graph & Rack
-    readRect("graph_panel", r.graphPanel, &r.graphPanelHidden);
+    readPanel("graph_panel", r.graphPanel, r.graphPanelHidden, r.graphPanelCol, r.graphPanelBevel);
     if (const auto* w = m_layoutDoc.findWidget("peq_graph")) {
         r.plotRect = w->rect;
         r.regionBar = w->propRect("regionBarRect", r.regionBar);
+        r.regionTextOffsetY = w->propFloat("regionTextOffsetY", r.regionTextOffsetY);
+        r.regionFontSize = w->propFloat("regionFontSize", r.regionFont.heightPx);
+        r.regionFont.heightPx = r.regionFontSize;
+        r.axisFontSize = w->propFloat("axisFontSize", r.axisFont.heightPx);
+        r.axisFont.heightPx = r.axisFontSize;
+        r.tokenRadius = std::max(4.0f, w->propFloat("tokenRadius", r.tokenRadius));
+        r.tokenFontSize = w->propFloat("tokenFontSize", r.tokenFont.heightPx);
+        r.tokenFont.heightPx = r.tokenFontSize;
+        r.tokenTextOffsetY = w->propFloat("tokenTextOffsetY", r.tokenTextOffsetY);
+        r.curveWidth = std::max(0.5f, w->propFloat("curveWidth", r.curveWidth));
+        r.showGrid = w->propBool("showGrid", r.showGrid);
+        if (w->props.is_object()) {
+            auto it = w->props.find("regionLabels");
+            if (it != w->props.end() && it->is_array()) {
+                for (size_t i = 0; i < 7 && i < it->size(); ++i) {
+                    if ((*it)[i].is_string()) r.regionLabels[i] = (*it)[i].get<std::string>();
+                }
+            }
+        }
         r.peqGraphHidden = w->hidden;
     }
-    readRect("rack_panel", r.rackPanel, &r.rackPanelHidden);
+    readPanel("rack_panel", r.rackPanel, r.rackPanelHidden, r.rackPanelCol, r.rackPanelBevel);
     if (const auto* w = m_layoutDoc.findWidget("band_rack")) {
         const int baseX = w->rect.x;
         const int baseY = w->rect.y;
@@ -996,10 +1098,27 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
         const int propHdrY = w->propInt("headerY", baseY);
         const int dx = baseX - propX0;
         const int dy = baseY - propHdrY;
-        r.stripX0        = propX0 + dx;
-        r.stripW         = std::max(12, w->propInt("stripW", r.stripW));
-        r.headerY        = propHdrY + dy;
-        r.headerH        = std::max(8, w->propInt("headerH", r.headerH));
+        r.stripX0           = propX0 + dx;
+        r.stripW            = std::max(12, w->propInt("stripW", r.stripW));
+        r.headerY           = propHdrY + dy;
+        r.headerH           = std::max(8, w->propInt("headerH", r.headerH));
+        r.headerLedH        = std::clamp(w->propInt("headerLedH", r.headerLedH), 0, 8);
+        r.headerTextOffsetY = w->propFloat("headerTextOffsetY", r.headerTextOffsetY);
+        r.stageTextOffsetY  = w->propFloat("stageTextOffsetY", r.stageTextOffsetY);
+        r.rackNumFontSize   = w->propFloat("numberFontSize", r.rackNumFont.heightPx);
+        r.rackNumFont.heightPx = r.rackNumFontSize;
+        r.rackStageFontSize = w->propFloat("stageFontSize", r.rackTinyFont.heightPx);
+        r.rackTinyFont.heightPx = r.rackStageFontSize;
+        r.orderLeftSym      = w->propString("orderLeftSymbol", r.orderLeftSym);
+        r.orderRightSym     = w->propString("orderRightSymbol", r.orderRightSym);
+        if (w->props.is_object()) {
+            auto it = w->props.find("bandLabels");
+            if (it != w->props.end() && it->is_array()) {
+                for (size_t i = 0; i < 6 && i < it->size(); ++i) {
+                    if ((*it)[i].is_string()) r.rackBandLabels[i] = (*it)[i].get<std::string>();
+                }
+            }
+        }
         r.faderY         = w->propInt("faderY", r.faderY) + dy;
         r.faderH         = std::max(16, w->propInt("faderH", r.faderH));
         r.faderW         = std::max(8, w->propInt("faderW", r.faderW));
@@ -1014,18 +1133,23 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
     }
 
     // Band Inspector
-    readRect("band_panel",         r.bandPanel,     &r.bandPanelHidden);
+    readPanel("band_panel", r.bandPanel, r.bandPanelHidden, r.bandPanelCol, r.bandPanelBevel);
     readRect("band_header_accent", r.bandAccentBar, &r.bandAccentHidden);
     if (const auto* w = m_layoutDoc.findWidget("band_header_title")) {
         if (w->geomKind == ui::layout::WidgetGeometryKind::Point) {
             r.bandTitleX = w->posX;
             r.bandTitleY = w->posY;
         }
+        if (!w->label.empty()) r.bandTitlePrefix = w->label;
+        if (!w->color.empty() && w->color != "@band.selected") {
+            r.bandTitleCol = m_themeSpec.resolveColor(w->color, 0);
+        }
+        applyFontOverrides(w, r.bandTitleStyle);
         r.bandTitleHidden = w->hidden;
     }
-    readRect("band_on_btn",   r.bandOnBtn,   &r.bandOnHidden);
-    readRect("band_solo_btn", r.bandSoloBtn, &r.bandSoloHidden);
-    readRect("band_snap_btn", r.bandSnapBtn, &r.bandSnapHidden);
+    readRect("band_on_btn",   r.bandOnBtn,   &r.bandOnHidden,   &r.bandOnLbl);
+    readRect("band_solo_btn", r.bandSoloBtn, &r.bandSoloHidden, &r.bandSoloLbl);
+    readRect("band_snap_btn", r.bandSnapBtn, &r.bandSnapHidden, &r.bandSnapLbl);
     readRect("band_pol_btn",  r.bandPolBtn,  &r.bandPolHidden);
     readRect("band_topo_drop", r.topoDrop,   &r.topoDropHidden);
 
@@ -1035,42 +1159,47 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
     };
     for (int i = 0; i < 6; ++i) {
         readKnob(kBandIds[i], r.bandKnobX[i], r.bandKnobY[i], r.bandKnobR[i], r.bandReadoutY[i],
-                 &r.bandKnobHidden[i], &r.bandKnobColor[i], &r.bandKnobUseSelected[i], &r.bandKnobLabels[i]);
+                 &r.bandKnobHidden[i], &r.bandKnobColor[i], &r.bandKnobUseSelected[i], &r.bandKnobLabels[i],
+                 &r.bandLabelOffY[i], &r.bandLabelFs[i], &r.bandLabelCol[i]);
     }
 
     // Mod Bay
-    readRect("mod_panel",    r.modPanel,    &r.modPanelHidden);
+    readPanel("mod_panel", r.modPanel, r.modPanelHidden, r.modPanelCol, r.modPanelBevel);
     readRect("mod_divider",  r.modDivider,  &r.modDividerHidden);
     readRect("routing_drop", r.routingDrop, &r.routingHidden);
-    readRect("env_tab",      r.envTab,      &r.envTabHidden);
-    readRect("lfo_tab",      r.lfoTab,      &r.lfoTabHidden);
+    readRect("env_tab",      r.envTab,      &r.envTabHidden, &r.envTabLbl);
+    readRect("lfo_tab",      r.lfoTab,      &r.lfoTabHidden, &r.lfoTabLbl);
     readRect("mod_opt_btn",  r.modOptBtn,   &r.modOptHidden);
-    readKnob("subsafe_knob",   r.subSafeX, r.subSafeY, r.subSafeR, r.subSafeReadY, &r.subSafeHidden, &r.subSafeCol);
-    readKnob("pitch_knob",     r.pitchX,   r.pitchY,   r.pitchR,   r.pitchReadY,   &r.pitchHidden,   &r.pitchCol);
-    readKnob("env_depth_knob", r.envKnobX[0], r.envKnobY[0], r.envKnobR[0], r.envReadY[0], &r.envKnobHidden[0], &r.envCol[0]);
-    readKnob("env_att_knob",   r.envKnobX[1], r.envKnobY[1], r.envKnobR[1], r.envReadY[1], &r.envKnobHidden[1], &r.envCol[1]);
-    readKnob("env_rel_knob",   r.envKnobX[2], r.envKnobY[2], r.envKnobR[2], r.envReadY[2], &r.envKnobHidden[2], &r.envCol[2]);
-    readKnob("lfo_depth_knob", r.lfoKnobX[0], r.lfoKnobY[0], r.lfoKnobR[0], r.lfoReadY[0], &r.lfoKnobHidden[0], &r.lfoCol[0]);
-    readKnob("lfo_rate_knob",  r.lfoKnobX[1], r.lfoKnobY[1], r.lfoKnobR[1], r.lfoReadY[1], &r.lfoKnobHidden[1], &r.lfoCol[1]);
+    readKnob("subsafe_knob",   r.subSafeX, r.subSafeY, r.subSafeR, r.subSafeReadY, &r.subSafeHidden, &r.subSafeCol, nullptr, &r.subSafeLbl, &r.subSafeLblOffY, &r.subSafeLblFs, &r.subSafeLblCol);
+    readKnob("pitch_knob",     r.pitchX,   r.pitchY,   r.pitchR,   r.pitchReadY,   &r.pitchHidden,   &r.pitchCol,   nullptr, &r.pitchLbl,   &r.pitchLblOffY,   &r.pitchLblFs,   &r.pitchLblCol);
+    readKnob("env_depth_knob", r.envKnobX[0], r.envKnobY[0], r.envKnobR[0], r.envReadY[0], &r.envKnobHidden[0], &r.envCol[0], nullptr, &r.envKnobLbl[0], &r.envLblOffY[0], &r.envLblFs[0], &r.envLblCol[0]);
+    readKnob("env_att_knob",   r.envKnobX[1], r.envKnobY[1], r.envKnobR[1], r.envReadY[1], &r.envKnobHidden[1], &r.envCol[1], nullptr, &r.envKnobLbl[1], &r.envLblOffY[1], &r.envLblFs[1], &r.envLblCol[1]);
+    readKnob("env_rel_knob",   r.envKnobX[2], r.envKnobY[2], r.envKnobR[2], r.envReadY[2], &r.envKnobHidden[2], &r.envCol[2], nullptr, &r.envKnobLbl[2], &r.envLblOffY[2], &r.envLblFs[2], &r.envLblCol[2]);
+    readKnob("lfo_depth_knob", r.lfoKnobX[0], r.lfoKnobY[0], r.lfoKnobR[0], r.lfoReadY[0], &r.lfoKnobHidden[0], &r.lfoCol[0], nullptr, &r.lfoKnobLbl[0], &r.lfoLblOffY[0], &r.lfoLblFs[0], &r.lfoLblCol[0]);
+    readKnob("lfo_rate_knob",  r.lfoKnobX[1], r.lfoKnobY[1], r.lfoKnobR[1], r.lfoReadY[1], &r.lfoKnobHidden[1], &r.lfoCol[1], nullptr, &r.lfoKnobLbl[1], &r.lfoLblOffY[1], &r.lfoLblFs[1], &r.lfoLblCol[1]);
     if (const auto* w = m_layoutDoc.findWidget("lfo_dst_drop")) {
         r.modDstDrop = w->rect;
         r.modDstCaptionY = w->propFloat("captionY", r.modDstCaptionY);
+        r.modDstCaption = w->propString("caption", r.modDstCaption);
         r.modDstHidden = w->hidden;
     }
 
     // Master Bay
-    readRect("master_panel", r.masterPanel, &r.masterPanelHidden);
+    readPanel("master_panel", r.masterPanel, r.masterPanelHidden, r.masterPanelCol, r.masterPanelBevel);
     if (const auto* w = m_layoutDoc.findWidget("master_title")) {
         if (w->geomKind == ui::layout::WidgetGeometryKind::Point) {
             r.masterTitleX = w->posX;
             r.masterTitleY = w->posY;
         }
+        if (!w->label.empty()) r.masterTitleLbl = w->label;
+        if (!w->color.empty()) r.masterTitleCol = m_themeSpec.resolveColor(w->color, r.masterTitleCol);
+        applyFontOverrides(w, r.masterTitleStyle);
         r.masterTitleHidden = w->hidden;
     }
-    readRect("ceil_btn",     r.ceilBtn,   &r.ceilHidden);
-    readRect("dc_btn",       r.dcBtn,     &r.dcHidden);
-    readKnob("master_mix_knob", r.mixKnobX, r.mixKnobY, r.mixKnobR, r.mixReadY, &r.mixHidden, &r.mixCol);
-    readKnob("master_out_knob", r.outKnobX, r.outKnobY, r.outKnobR, r.outReadY, &r.outHidden, &r.outCol);
+    readRect("ceil_btn",     r.ceilBtn,   &r.ceilHidden, &r.ceilLbl);
+    readRect("dc_btn",       r.dcBtn,     &r.dcHidden,   &r.dcLbl);
+    readKnob("master_mix_knob", r.mixKnobX, r.mixKnobY, r.mixKnobR, r.mixReadY, &r.mixHidden, &r.mixCol, nullptr, &r.mixLbl, &r.mixLblOffY, &r.mixLblFs, &r.mixLblCol);
+    readKnob("master_out_knob", r.outKnobX, r.outKnobY, r.outKnobR, r.outReadY, &r.outHidden, &r.outCol, nullptr, &r.outLbl, &r.outLblOffY, &r.outLblFs, &r.outLblCol);
     readRect("stereo_meter", r.meterRect, &r.meterHidden);
 
     m_rl = std::move(r);
@@ -1118,25 +1247,25 @@ float FruityPhaseRotatorPlugin::plotYToAmountStages(float py) const noexcept {
 
 void FruityPhaseRotatorPlugin::drawStaticBackdrop(ui::VectorCanvas& c, const dsp::PhaseRotatorParams& ep) {
     c.clear(m_rl.panelToolbar);
-    c.fillRect(0, 0, kEditorWidth, 32, m_rl.tabStripBg);
-    c.fillRect(0, 32, kEditorWidth, 1, m_rl.grooveDark);
+    c.fillRect(0, 0, m_canvasW, 32, m_rl.tabStripBg);
+    c.fillRect(0, 32, m_canvasW, 1, m_rl.grooveDark);
 
     // Main panels
     if (!m_rl.graphPanelHidden)
         c.drawFLFlatPanel(m_rl.graphPanel.x, m_rl.graphPanel.y,
-                          m_rl.graphPanel.w, m_rl.graphPanel.h, m_rl.panelMain, true);
+                          m_rl.graphPanel.w, m_rl.graphPanel.h, m_rl.graphPanelCol, m_rl.graphPanelBevel);
     if (!m_rl.rackPanelHidden)
         c.drawFLFlatPanel(m_rl.rackPanel.x, m_rl.rackPanel.y,
-                          m_rl.rackPanel.w, m_rl.rackPanel.h, m_rl.panelMain, true);
+                          m_rl.rackPanel.w, m_rl.rackPanel.h, m_rl.rackPanelCol, m_rl.rackPanelBevel);
     if (!m_rl.bandPanelHidden)
         c.drawFLFlatPanel(m_rl.bandPanel.x, m_rl.bandPanel.y,
-                          m_rl.bandPanel.w, m_rl.bandPanel.h, m_rl.panelMain, true);
+                          m_rl.bandPanel.w, m_rl.bandPanel.h, m_rl.bandPanelCol, m_rl.bandPanelBevel);
     if (!m_rl.modPanelHidden)
         c.drawFLFlatPanel(m_rl.modPanel.x, m_rl.modPanel.y,
-                          m_rl.modPanel.w, m_rl.modPanel.h, m_rl.panelMain, true);
+                          m_rl.modPanel.w, m_rl.modPanel.h, m_rl.modPanelCol, m_rl.modPanelBevel);
     if (!m_rl.masterPanelHidden)
         c.drawFLFlatPanel(m_rl.masterPanel.x, m_rl.masterPanel.y,
-                          m_rl.masterPanel.w, m_rl.masterPanel.h, m_rl.panelMain, true);
+                          m_rl.masterPanel.w, m_rl.masterPanel.h, m_rl.masterPanelCol, m_rl.masterPanelBevel);
 
     // Subtle divider inside Mod panel between Sub-Safe/Pitch & Env/LFO
     if (!m_rl.modDividerHidden) {
@@ -1205,17 +1334,20 @@ void FruityPhaseRotatorPlugin::drawGraph(ui::VectorCanvas& c, const dsp::PhaseRo
     // 2. Log-Frequency Grid Lines & Region Labels
     static constexpr float kGridFreqs[10] = {20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f};
     static const char* const kFreqLabels[10] = {"20", "50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k"};
-    ui::QuickFontStyle axisSt{ui::QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.35f, 0.0f, 0.2f};
+    const ui::QuickFontStyle& axisSt = m_rl.axisFont;
 
-    for (int i = 0; i < 4; ++i) {
-        int gy = pr.y + (pr.h * (i + 1)) / 5;
-        c.fillRect(pr.x, gy, pr.w, 1, 0xFF28303Au);
+    if (m_rl.showGrid) {
+        for (int i = 0; i < 4; ++i) {
+            int gy = pr.y + (pr.h * (i + 1)) / 5;
+            c.fillRect(pr.x, gy, pr.w, 1, 0xFF28303Au);
+        }
     }
 
     if (m_viewMode != PhaseRotatorViewMode::Impulse) {
         for (int i = 0; i < 10; ++i) {
             int gx = static_cast<int>(std::lround(freqHzToPlotX(kGridFreqs[i])));
-            c.fillRect(gx, pr.y, 1, pr.h, (i == 0 || i == 9) ? 0xFF394452u : 0xFF29323Cu);
+            if (m_rl.showGrid)
+                c.fillRect(gx, pr.y, 1, pr.h, (i == 0 || i == 9) ? 0xFF394452u : 0xFF29323Cu);
             if (i > 0 && i < 9) {
                 c.drawQuickText(static_cast<float>(gx), static_cast<float>(pr.y + 8), kFreqLabels[i],
                                 0xFF687584u, axisSt, ui::TextAlign::Center);
@@ -1326,7 +1458,7 @@ void FruityPhaseRotatorPlugin::drawGraph(ui::VectorCanvas& c, const dsp::PhaseRo
             pts[i].x = static_cast<float>(pr.x) + (static_cast<float>(i) / static_cast<float>(kCurvePts - 1)) * static_cast<float>(pr.w);
             pts[i].y = yBot - std::clamp(sumVals[i] / maxVal, 0.0f, 1.0f) * ySpan;
         }
-        c.drawPolylineAA(pts.data(), kCurvePts, 2.0f, m_rl.curveMaster);
+        c.drawPolylineAA(pts.data(), kCurvePts, m_rl.curveWidth, m_rl.curveMaster);
 
         // Y-axis labels in left gutter (after resetting clip)
         c.resetClip();
@@ -1343,7 +1475,7 @@ void FruityPhaseRotatorPlugin::drawGraph(ui::VectorCanvas& c, const dsp::PhaseRo
         }
 
         // 4. PEQ2 Numbered Color-Coded Interactive Tokens (1..6)
-        ui::QuickFontStyle tokSt{ui::QuickFontFace::Arial, 10.5f, 1.0f, 0.65f, 0.0f, 0.0f};
+        const ui::QuickFontStyle& tokSt = m_rl.tokenFont;
         for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
             const auto& bp = ep.bands[b];
             const float tx = freqHzToPlotX(bp.freqHz);
@@ -1351,7 +1483,7 @@ void FruityPhaseRotatorPlugin::drawGraph(ui::VectorCanvas& c, const dsp::PhaseRo
             const bool active = anySolo ? ((ep.soloMask & (1u << b)) != 0) : bp.enabled;
             const bool isSel = (b == m_selectedBand);
             const bool isHov = (b == m_hoveredTokenBand || b == m_draggingTokenBand);
-            const float rad = (isSel || isHov) ? 10.5f : 9.0f;
+            const float rad = (isSel || isHov) ? (m_rl.tokenRadius + 1.5f) : m_rl.tokenRadius;
             const ui::Color bc = m_rl.bandColors[b];
 
             if (active && (isSel || isHov)) {
@@ -1360,9 +1492,8 @@ void FruityPhaseRotatorPlugin::drawGraph(ui::VectorCanvas& c, const dsp::PhaseRo
             c.fillCircle(tx, ty, rad, active ? bc : ui::LerpColor(0xFF282E34u, bc, 0.30f));
             c.strokeCircle(tx, ty, rad, isSel ? 1.8f : 1.0f, isSel ? m_rl.curveMaster : (active ? 0xFF1A1E22u : bc));
 
-            char numBuf[4]{};
-            std::snprintf(numBuf, sizeof(numBuf), "%d", b + 1);
-            c.drawQuickText(tx, ty + 0.5f, numBuf, active ? 0xFF15181Cu : ui::FLTheme::kTextBright, tokSt, ui::TextAlign::Center);
+            std::string tokTxt = m_rl.rackBandLabels[b].empty() ? std::to_string(b + 1) : m_rl.rackBandLabels[b];
+            c.drawQuickText(tx, ty + m_rl.tokenTextOffsetY, tokTxt, active ? 0xFF15181Cu : ui::FLTheme::kTextBright, tokSt, ui::TextAlign::Center);
         }
 
         // Hover / drag readout pill inside top-right corner of plot
@@ -1373,7 +1504,7 @@ void FruityPhaseRotatorPlugin::drawGraph(ui::VectorCanvas& c, const dsp::PhaseRo
         std::snprintf(info, sizeof(info), "B%d  %.0f Hz (%s)  |  %.0f stg  |  Q %.2f  |  %s",
                       readoutBand + 1, rb.freqHz, freqToNoteName(rb.freqHz).c_str(),
                       rb.amountStages, dsp::Pinch01ToQ(rb.pinch01), dsp::BandTopologyShortName(rb.topology));
-        c.drawQuickText(static_cast<float>(pr.x + pr.w - 6), static_cast<float>(pr.y + 10), info,
+        c.drawQuickText(static_cast<float>(pr.x + pr.w - 6), static_cast<float>(pr.y + 22), info,
                         m_rl.bandColors[readoutBand], axisSt, ui::TextAlign::Right);
     }
 
@@ -1384,20 +1515,20 @@ void FruityPhaseRotatorPlugin::drawGraph(ui::VectorCanvas& c, const dsp::PhaseRo
     const auto& rb = m_rl.regionBar;
     c.fillRect(rb.x, rb.y, rb.w, rb.h, m_rl.regionBarBg);
     c.strokeRect1px(rb.x, rb.y, rb.w, rb.h, m_rl.grooveDark);
-    ui::QuickFontStyle regSt{ui::QuickFontFace::OpenSansCondLight, 9.0f, 1.0f, 0.35f, 0.0f, 0.2f};
+    const ui::QuickFontStyle& regSt = m_rl.regionFont;
     for (int i = 0; i < 7; ++i) {
         const float x0 = freqHzToPlotX(kFreqRegionEdgesHz[i]);
         const float x1 = freqHzToPlotX(kFreqRegionEdgesHz[i + 1]);
         if (i > 0) c.fillRect(static_cast<int>(x0), rb.y + 2, 1, rb.h - 4, 0xFF39424Cu);
-        c.drawQuickText((x0 + x1) * 0.5f, static_cast<float>(rb.y + rb.h / 2) + 0.5f,
-                        kFreqRegionLabels[i], 0xFF7D8A98u, regSt, ui::TextAlign::Center);
+        c.drawQuickText((x0 + x1) * 0.5f, static_cast<float>(rb.y) + m_rl.regionTextOffsetY,
+                        m_rl.regionLabels[i], 0xFF7D8A98u, regSt, ui::TextAlign::Center);
     }
 }
 
 void FruityPhaseRotatorPlugin::drawRightRack(ui::VectorCanvas& c, const dsp::PhaseRotatorParams& ep) {
     if (m_rl.bandRackHidden) return;
-    ui::QuickFontStyle numSt{ui::QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.2f};
-    ui::QuickFontStyle tinySt{ui::QuickFontFace::OpenSansCondLight, 9.0f, 1.0f, 0.4f, 0.0f, 0.1f};
+    const ui::QuickFontStyle& numSt = m_rl.rackNumFont;
+    const ui::QuickFontStyle& tinySt = m_rl.rackTinyFont;
     const bool anySolo = (ep.soloMask != 0);
 
     for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
@@ -1415,10 +1546,10 @@ void FruityPhaseRotatorPlugin::drawRightRack(ui::VectorCanvas& c, const dsp::Pha
                                   hbg, ui::LerpColor(hbg, 0xFF181C20u, 0.25f),
                                   isSel ? bc : ui::FLTheme::kDropdownBorder, 1.0f);
         // Top LED bar
-        c.fillRect(hr.x + 2, hr.y + 2, hr.w - 4, 2, active ? bc : 0xFF394048u);
-        char hb[8]{};
-        std::snprintf(hb, sizeof(hb), isSolo ? "S%d" : "%d", b + 1);
-        c.drawQuickText(static_cast<float>(hr.x + hr.w / 2), static_cast<float>(hr.y + 12), hb,
+        if (m_rl.headerLedH > 0)
+            c.fillRect(hr.x + 2, hr.y + 2, hr.w - 4, m_rl.headerLedH, active ? bc : 0xFF394048u);
+        std::string hdrStr = isSolo ? ("S" + m_rl.rackBandLabels[b]) : m_rl.rackBandLabels[b];
+        c.drawQuickText(static_cast<float>(hr.x + hr.w / 2), static_cast<float>(hr.y) + m_rl.headerTextOffsetY, hdrStr,
                         active ? ui::FLTheme::kTextBright : ui::FLTheme::kTextMuted, numSt, ui::TextAlign::Center);
 
         // 2. Vertical Amount Fader (0..32 stages)
@@ -1444,7 +1575,7 @@ void FruityPhaseRotatorPlugin::drawRightRack(ui::VectorCanvas& c, const dsp::Pha
         // Stage count numeric readout
         char ab[8]{};
         std::snprintf(ab, sizeof(ab), "%.0f", bp.amountStages);
-        c.drawQuickText(static_cast<float>(fr.x + fr.w / 2), static_cast<float>(fr.y + fr.h + 8), ab,
+        c.drawQuickText(static_cast<float>(fr.x + fr.w / 2), static_cast<float>(fr.y + fr.h) + m_rl.stageTextOffsetY, ab,
                         active ? ui::FLTheme::kTextBright : ui::FLTheme::kTextMuted, tinySt, ui::TextAlign::Center);
 
         // 3. Micro FREQ & PINCH knobs (dynamic overlays over cached static bodies)
@@ -1461,14 +1592,13 @@ void FruityPhaseRotatorPlugin::drawRightRack(ui::VectorCanvas& c, const dsp::Pha
 
         const ui::RectI ol = stripOrderLeftRect(b);
         const ui::RectI orr = stripOrderRightRect(b);
-        ui::FLWidgets::DrawFLStepButton(c, ol, "<", false);
-        ui::FLWidgets::DrawFLStepButton(c, orr, ">", false);
+        ui::FLWidgets::DrawFLStepButton(c, ol, m_rl.orderLeftSym, false);
+        ui::FLWidgets::DrawFLStepButton(c, orr, m_rl.orderRightSym, false);
     }
 }
 
 void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::PhaseRotatorParams& ep) {
-    ui::QuickFontStyle hdrSt{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.6f, 0.0f, 0.3f};
-    ui::QuickFontStyle valSt{ui::QuickFontFace::OpenSansCondLight, 9.2f, 1.0f, 0.4f, 0.0f, 0.1f};
+    const ui::QuickFontStyle& valSt = m_rl.readoutFont;
 
     // --- 1. Selected Band Modular Inspector ---
     const int b = m_selectedBand;
@@ -1476,16 +1606,21 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
     const ui::Color bc = m_rl.bandColors[b];
     const bool isSolo = ((ep.soloMask & (1u << b)) != 0);
 
-    char bTitle[24]{};
-    std::snprintf(bTitle, sizeof(bTitle), "BAND %d", b + 1);
+    char bTitle[32]{};
+    if (m_rl.bandTitlePrefix.find("%d") != std::string::npos) {
+        std::snprintf(bTitle, sizeof(bTitle), m_rl.bandTitlePrefix.c_str(), b + 1);
+    } else {
+        std::snprintf(bTitle, sizeof(bTitle), "%s%d", m_rl.bandTitlePrefix.c_str(), b + 1);
+    }
     if (!m_rl.bandAccentHidden)
         c.fillRect(m_rl.bandAccentBar.x, m_rl.bandAccentBar.y, m_rl.bandAccentBar.w, m_rl.bandAccentBar.h, bc);
     if (!m_rl.bandTitleHidden)
-        c.drawQuickText(m_rl.bandTitleX, m_rl.bandTitleY, bTitle, bc, hdrSt, ui::TextAlign::Left);
+        c.drawQuickText(m_rl.bandTitleX, m_rl.bandTitleY, bTitle,
+                        m_rl.bandTitleCol ? m_rl.bandTitleCol : bc, m_rl.bandTitleStyle, ui::TextAlign::Left);
 
-    if (!m_rl.bandOnHidden)   drawSmallTogglePill(c, m_rl.bandOnBtn, "ON", bp.enabled, false, bc);
-    if (!m_rl.bandSoloHidden) drawSmallTogglePill(c, m_rl.bandSoloBtn, "SOLO", isSolo, false, m_rl.soloYellow);
-    if (!m_rl.bandSnapHidden) drawSmallTogglePill(c, m_rl.bandSnapBtn, "SNAP", ep.noteSnap, false, m_rl.accent);
+    if (!m_rl.bandOnHidden)   drawSmallTogglePill(c, m_rl.bandOnBtn, m_rl.bandOnLbl.c_str(), bp.enabled, false, bc);
+    if (!m_rl.bandSoloHidden) drawSmallTogglePill(c, m_rl.bandSoloBtn, m_rl.bandSoloLbl.c_str(), isSolo, false, m_rl.soloYellow);
+    if (!m_rl.bandSnapHidden) drawSmallTogglePill(c, m_rl.bandSnapBtn, m_rl.bandSnapLbl.c_str(), ep.noteSnap, false, m_rl.accent);
     if (!m_rl.bandPolHidden)  drawSmallTogglePill(c, m_rl.bandPolBtn, bp.invertPolarity ? "Ø" : "+", bp.invertPolarity, false, bc);
     if (!m_rl.topoDropHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.topoDrop, dsp::BandTopologyName(bp.topology), false, false, true);
 
@@ -1499,7 +1634,8 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
         const float norm = core::NormalizeParam(raw, kPRSpecs[pid].minVal, kPRSpecs[pid].maxVal);
         const ui::Color kc = m_rl.bandKnobUseSelected[i] ? bc : m_rl.bandKnobColor[i];
         ui::FLWidgets::DrawFLKnobDynamicOverlay(c, m_rl.bandKnobX[i], m_rl.bandKnobY[i], m_rl.bandKnobR[i],
-                                                norm, kPRSpecs[pid].bipolar, true, m_rl.bandKnobLabels[i], false, kc);
+                                                norm, kPRSpecs[pid].bipolar, true, m_rl.bandKnobLabels[i], false, kc,
+                                                nullptr, nullptr, false, m_rl.bandLabelOffY[i], m_rl.bandLabelFs[i], m_rl.bandLabelCol[i]);
         char vb[24]{};
         formatParamValue(pid, raw, vb, sizeof(vb), true);
         c.drawQuickText(m_rl.bandKnobX[i], m_rl.bandReadoutY[i], vb, ui::FLTheme::kTextBright, valSt, ui::TextAlign::Center);
@@ -1507,8 +1643,8 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
 
     // --- 2. Routing, Sub-Safe & Dynamic Mod Bay ---
     if (!m_rl.routingHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.routingDrop, dsp::RoutingModeName(ep.routing), false, false, true);
-    if (!m_rl.envTabHidden)  drawSmallTogglePill(c, m_rl.envTab, "ENV", m_modTab == 0, false, m_rl.accent);
-    if (!m_rl.lfoTabHidden)  drawSmallTogglePill(c, m_rl.lfoTab, "LFO", m_modTab == 1, false, m_rl.accent);
+    if (!m_rl.envTabHidden)  drawSmallTogglePill(c, m_rl.envTab, m_rl.envTabLbl.c_str(), m_modTab == 0, false, m_rl.accent);
+    if (!m_rl.lfoTabHidden)  drawSmallTogglePill(c, m_rl.lfoTab, m_rl.lfoTabLbl.c_str(), m_modTab == 1, false, m_rl.accent);
     if (!m_rl.modOptHidden) {
         if (m_modTab == 0) {
             drawSmallTogglePill(c, m_rl.modOptBtn, ep.envUseSidechain ? "SRC: SC" : "SRC: MAIN", ep.envUseSidechain, false, m_rl.accent);
@@ -1517,41 +1653,43 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
         }
     }
 
-    auto drawParamKnob = [&](int pid, float cx, float cy, float r, float readY, const char* lbl, ui::Color col) {
+    auto drawParamKnob = [&](int pid, float cx, float cy, float r, float readY, const std::string& lbl, ui::Color col,
+                             float loffY = 0.0f, float lfs = 0.0f, ui::Color lcol = 0) {
         const int raw = m_params[pid].load(std::memory_order_relaxed);
         const float norm = core::NormalizeParam(raw, kPRSpecs[pid].minVal, kPRSpecs[pid].maxVal);
-        ui::FLWidgets::DrawFLKnobDynamicOverlay(c, cx, cy, r, norm, kPRSpecs[pid].bipolar, true, lbl, false, col);
+        ui::FLWidgets::DrawFLKnobDynamicOverlay(c, cx, cy, r, norm, kPRSpecs[pid].bipolar, true, lbl, false, col,
+                                                nullptr, nullptr, false, loffY, lfs, lcol);
         char vb[24]{};
         formatParamValue(pid, raw, vb, sizeof(vb), true);
         c.drawQuickText(cx, readY, vb, ui::FLTheme::kTextBright, valSt, ui::TextAlign::Center);
     };
 
     if (!m_rl.subSafeHidden)
-        drawParamKnob(kPRParam_SubSafeHz, m_rl.subSafeX, m_rl.subSafeY, m_rl.subSafeR, m_rl.subSafeReadY, "SUBSAFE", m_rl.subSafeCol);
+        drawParamKnob(kPRParam_SubSafeHz, m_rl.subSafeX, m_rl.subSafeY, m_rl.subSafeR, m_rl.subSafeReadY, m_rl.subSafeLbl, m_rl.subSafeCol, m_rl.subSafeLblOffY, m_rl.subSafeLblFs, m_rl.subSafeLblCol);
     if (!m_rl.pitchHidden)
-        drawParamKnob(kPRParam_PitchFollow, m_rl.pitchX, m_rl.pitchY, m_rl.pitchR, m_rl.pitchReadY, "PITCH", m_rl.pitchCol);
+        drawParamKnob(kPRParam_PitchFollow, m_rl.pitchX, m_rl.pitchY, m_rl.pitchR, m_rl.pitchReadY, m_rl.pitchLbl, m_rl.pitchCol, m_rl.pitchLblOffY, m_rl.pitchLblFs, m_rl.pitchLblCol);
 
     if (m_modTab == 0) {
-        if (!m_rl.envKnobHidden[0]) drawParamKnob(kPRParam_EnvDepth,     m_rl.envKnobX[0], m_rl.envKnobY[0], m_rl.envKnobR[0], m_rl.envReadY[0], "DEPTH", m_rl.envCol[0]);
-        if (!m_rl.envKnobHidden[1]) drawParamKnob(kPRParam_EnvAttackMs,  m_rl.envKnobX[1], m_rl.envKnobY[1], m_rl.envKnobR[1], m_rl.envReadY[1], "ATT",   m_rl.envCol[1]);
-        if (!m_rl.envKnobHidden[2]) drawParamKnob(kPRParam_EnvReleaseMs, m_rl.envKnobX[2], m_rl.envKnobY[2], m_rl.envKnobR[2], m_rl.envReadY[2], "REL",   m_rl.envCol[2]);
+        if (!m_rl.envKnobHidden[0]) drawParamKnob(kPRParam_EnvDepth,     m_rl.envKnobX[0], m_rl.envKnobY[0], m_rl.envKnobR[0], m_rl.envReadY[0], m_rl.envKnobLbl[0], m_rl.envCol[0], m_rl.envLblOffY[0], m_rl.envLblFs[0], m_rl.envLblCol[0]);
+        if (!m_rl.envKnobHidden[1]) drawParamKnob(kPRParam_EnvAttackMs,  m_rl.envKnobX[1], m_rl.envKnobY[1], m_rl.envKnobR[1], m_rl.envReadY[1], m_rl.envKnobLbl[1], m_rl.envCol[1], m_rl.envLblOffY[1], m_rl.envLblFs[1], m_rl.envLblCol[1]);
+        if (!m_rl.envKnobHidden[2]) drawParamKnob(kPRParam_EnvReleaseMs, m_rl.envKnobX[2], m_rl.envKnobY[2], m_rl.envKnobR[2], m_rl.envReadY[2], m_rl.envKnobLbl[2], m_rl.envCol[2], m_rl.envLblOffY[2], m_rl.envLblFs[2], m_rl.envLblCol[2]);
     } else {
-        if (!m_rl.lfoKnobHidden[0]) drawParamKnob(kPRParam_LfoDepth,  m_rl.lfoKnobX[0], m_rl.lfoKnobY[0], m_rl.lfoKnobR[0], m_rl.lfoReadY[0], "DEPTH", m_rl.lfoCol[0]);
-        if (!m_rl.lfoKnobHidden[1]) drawParamKnob(kPRParam_LfoRateHz, m_rl.lfoKnobX[1], m_rl.lfoKnobY[1], m_rl.lfoKnobR[1], m_rl.lfoReadY[1], "RATE",  m_rl.lfoCol[1]);
+        if (!m_rl.lfoKnobHidden[0]) drawParamKnob(kPRParam_LfoDepth,  m_rl.lfoKnobX[0], m_rl.lfoKnobY[0], m_rl.lfoKnobR[0], m_rl.lfoReadY[0], m_rl.lfoKnobLbl[0], m_rl.lfoCol[0], m_rl.lfoLblOffY[0], m_rl.lfoLblFs[0], m_rl.lfoLblCol[0]);
+        if (!m_rl.lfoKnobHidden[1]) drawParamKnob(kPRParam_LfoRateHz, m_rl.lfoKnobX[1], m_rl.lfoKnobY[1], m_rl.lfoKnobR[1], m_rl.lfoReadY[1], m_rl.lfoKnobLbl[1], m_rl.lfoCol[1], m_rl.lfoLblOffY[1], m_rl.lfoLblFs[1], m_rl.lfoLblCol[1]);
         if (!m_rl.modDstHidden) {
             ui::FLWidgets::DrawFLDropdown(c, m_rl.modDstDrop, dsp::ModTargetName(ep.lfoTarget), false, false, true);
             c.drawQuickText(static_cast<float>(m_rl.modDstDrop.x + m_rl.modDstDrop.w / 2), m_rl.modDstCaptionY,
-                            "TARGET", ui::FLTheme::kTextLabel, valSt, ui::TextAlign::Center);
+                            m_rl.modDstCaption, ui::FLTheme::kTextLabel, valSt, ui::TextAlign::Center);
         }
     }
 
     // --- 3. Master Bay ---
     if (!m_rl.masterTitleHidden)
-        c.drawQuickText(m_rl.masterTitleX, m_rl.masterTitleY, "MASTER", ui::FLTheme::kTextSection, hdrSt, ui::TextAlign::Left);
-    if (!m_rl.ceilHidden) drawSmallTogglePill(c, m_rl.ceilBtn, "CEIL", ep.softCeiling, false, m_rl.accent);
-    if (!m_rl.dcHidden)   drawSmallTogglePill(c, m_rl.dcBtn, "DC", ep.dcBlock, false, m_rl.accent);
-    if (!m_rl.mixHidden)  drawParamKnob(kPRParam_GlobalMix, m_rl.mixKnobX, m_rl.mixKnobY, m_rl.mixKnobR, m_rl.mixReadY, "MIX", m_rl.mixCol);
-    if (!m_rl.outHidden)  drawParamKnob(kPRParam_OutGain,   m_rl.outKnobX, m_rl.outKnobY, m_rl.outKnobR, m_rl.outReadY, "OUT", m_rl.outCol);
+        c.drawQuickText(m_rl.masterTitleX, m_rl.masterTitleY, m_rl.masterTitleLbl, m_rl.masterTitleCol, m_rl.masterTitleStyle, ui::TextAlign::Left);
+    if (!m_rl.ceilHidden) drawSmallTogglePill(c, m_rl.ceilBtn, m_rl.ceilLbl.c_str(), ep.softCeiling, false, m_rl.accent);
+    if (!m_rl.dcHidden)   drawSmallTogglePill(c, m_rl.dcBtn, m_rl.dcLbl.c_str(), ep.dcBlock, false, m_rl.accent);
+    if (!m_rl.mixHidden)  drawParamKnob(kPRParam_GlobalMix, m_rl.mixKnobX, m_rl.mixKnobY, m_rl.mixKnobR, m_rl.mixReadY, m_rl.mixLbl, m_rl.mixCol, m_rl.mixLblOffY, m_rl.mixLblFs, m_rl.mixLblCol);
+    if (!m_rl.outHidden)  drawParamKnob(kPRParam_OutGain,   m_rl.outKnobX, m_rl.outKnobY, m_rl.outKnobR, m_rl.outReadY, m_rl.outLbl, m_rl.outCol, m_rl.outLblOffY, m_rl.outLblFs, m_rl.outLblCol);
 
     // Live Stereo Peak Meter
     if (!m_rl.meterHidden) {
@@ -1593,13 +1731,13 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
 
     // Top Toolbar dynamic controls
     const auto presets = dsp::GetPhaseRotatorFactoryPresets();
-    if (!m_rl.topHidden[0]) ui::FLWidgets::DrawFLStepButton(canvas, m_rl.prevPresetBtn, "<", false);
+    if (!m_rl.topHidden[0]) ui::FLWidgets::DrawFLStepButton(canvas, m_rl.prevPresetBtn, m_rl.prevLbl, false);
     if (!m_rl.topHidden[1]) ui::FLWidgets::DrawFLDropdown(canvas, m_rl.presetDrop, presets[m_currentPresetIdx].name, false, false, true);
-    if (!m_rl.topHidden[2]) ui::FLWidgets::DrawFLStepButton(canvas, m_rl.nextPresetBtn, ">", false);
+    if (!m_rl.topHidden[2]) ui::FLWidgets::DrawFLStepButton(canvas, m_rl.nextPresetBtn, m_rl.nextLbl, false);
 
-    if (!m_rl.topHidden[3]) ui::FLWidgets::DrawFLTab(canvas, m_rl.tabDelay,   "DELAY",   m_viewMode == PhaseRotatorViewMode::GroupDelay);
-    if (!m_rl.topHidden[4]) ui::FLWidgets::DrawFLTab(canvas, m_rl.tabPhase,   "PHASE",   m_viewMode == PhaseRotatorViewMode::Phase);
-    if (!m_rl.topHidden[5]) ui::FLWidgets::DrawFLTab(canvas, m_rl.tabImpulse, "IMPULSE", m_viewMode == PhaseRotatorViewMode::Impulse);
+    if (!m_rl.topHidden[3]) ui::FLWidgets::DrawFLTab(canvas, m_rl.tabDelay,   m_rl.tabDelayLbl,   m_viewMode == PhaseRotatorViewMode::GroupDelay);
+    if (!m_rl.topHidden[4]) ui::FLWidgets::DrawFLTab(canvas, m_rl.tabPhase,   m_rl.tabPhaseLbl,   m_viewMode == PhaseRotatorViewMode::Phase);
+    if (!m_rl.topHidden[5]) ui::FLWidgets::DrawFLTab(canvas, m_rl.tabImpulse, m_rl.tabImpulseLbl, m_viewMode == PhaseRotatorViewMode::Impulse);
 
     if (!m_rl.topHidden[6]) {
         const char* heatLabel = (m_heatmapMode == PhaseRotatorHeatmapMode::Post) ? "SPEC: POST"
@@ -1613,7 +1751,8 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
     }
 
     if (!m_rl.versionHidden)
-        ui::FLWidgets::DrawFLVersionCorner(canvas, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionText);
+        ui::FLWidgets::DrawFLVersionCorner(canvas, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionText,
+                                           m_rl.versionTextOverride, &m_rl.versionStyle);
     if (!m_rl.topHidden[8] && !m_rl.topHidden[9]) {
         ui::FLWidgets::DrawFLTopEnableAndZoom(canvas, m_rl.zoomPill, m_window.userScale(), false,
                                               m_rl.enableHit, ep.enabled, false);
@@ -1623,6 +1762,20 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
     drawGraph(canvas, ep);
     drawRightRack(canvas, ep);
     drawBottomDeck(canvas, ep);
+
+    static const std::unordered_set<std::string> kBuiltinIds = {
+        "prev_preset_btn", "preset_drop", "next_preset_btn", "tab_delay", "tab_phase", "tab_impulse",
+        "heatmap_btn", "sc_pill", "zoom_pill", "enable_led", "version_corner",
+        "graph_panel", "peq_graph", "rack_panel", "band_rack",
+        "band_panel", "band_header_accent", "band_header_title", "band_on_btn", "band_solo_btn",
+        "band_snap_btn", "band_pol_btn", "band_topo_drop",
+        "band_freq_knob", "band_amount_knob", "band_pinch_knob", "band_spread_knob", "band_stereo_knob", "band_mix_knob",
+        "mod_panel", "mod_divider", "routing_drop", "env_tab", "lfo_tab", "mod_opt_btn",
+        "subsafe_knob", "pitch_knob", "env_depth_knob", "env_att_knob", "env_rel_knob",
+        "lfo_depth_knob", "lfo_rate_knob", "lfo_dst_drop",
+        "master_panel", "master_title", "ceil_btn", "dc_btn", "master_mix_knob", "master_out_knob", "stereo_meter"
+    };
+    ui::layout::LayoutRenderer::renderExtraCustomWidgets(canvas, m_layoutDoc, m_themeSpec, kBuiltinIds, m_selectedBand);
 
     canvas.drawResizeCornerGrip(false, m_rl.accent);
 }

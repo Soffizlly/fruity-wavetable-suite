@@ -197,7 +197,16 @@
       "rect": [234, 170, 308, 192],
       "cursor": "SizeNS",
       "z": 10,
-      "group": "dynamics"
+      "group": "dynamics",
+      "props": {
+        "colHeaders": ["BELOW", "UPWARD  /  DOWNWARD", "ABOVE", "ATT / REL"],
+        "headerFontSize": 10.0,
+        "valueFontSize": 11.0,
+        "subFontSize": 10.5,
+        "upwardColor": "#00CAF4",
+        "downwardColor": "#E54E87",
+        "gainBarColor": "#E688EC3C"
+      }
     },
     {
       "id": "opt_menu_btn",
@@ -325,7 +334,10 @@
       "label": "UI 100%",
       "cursor": "Hand",
       "z": 20,
-      "group": "sidechain"
+      "group": "sidechain",
+      "props": {
+        "prefix": "UI "
+      }
     },
     {
       "id": "high_state_tile",
@@ -446,7 +458,10 @@
       "bind": { "param": "Soft Knee", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "split_input"
+      "group": "split_input",
+      "props": {
+        "labels": ["SOFT", "HARD"]
+      }
     },
     {
       "id": "rms_switch",
@@ -456,7 +471,10 @@
       "bind": { "param": "Detector Mode", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "split_input"
+      "group": "split_input",
+      "props": {
+        "labels": ["RMS", "PEAK"]
+      }
     },
     {
       "id": "slope_tabs",
@@ -466,7 +484,10 @@
       "bind": { "param": "Crossover Slope", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "dynamics"
+      "group": "dynamics",
+      "props": {
+        "labels": ["12dB", "24dB", "48dB"]
+      }
     },
     {
       "id": "lin_circle_btn",
