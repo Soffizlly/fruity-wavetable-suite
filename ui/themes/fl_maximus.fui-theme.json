@@ -1,0 +1,88 @@
+{
+  "schema": "fui-theme/1",
+  "name": "fl_maximus",
+  "colors": {
+    "visualBevel": "#2B3136",
+    "synthPanel": "#566065",
+    "darkRight": "#3E4546",
+    "centerIsland": "#424C52",
+    "macroSubIsland": "#353C3E",
+    "activeBevel": "#33393B",
+    "capsuleBg": "#212528",
+    "dividerDark": "#2B3136",
+    "headerTopLine": "#1F2428",
+    "headerBotLine": "#21262A",
+    "headerColDiv": "#566065",
+    "presetBadgeBg": "#333B40",
+    "digiWheelBg": "#6A787B",
+    "bandCellSel": "#3E464A",
+    "graphBg": "#262F31",
+    "bandLowLed": "#C05B54",
+    "bandMidLed": "#C09354",
+    "bandHighLed": "#B8C354",
+    "bandMasterTrace": "#88EC3C",
+    "soloLedOn": "#BD4EC7",
+    "arcPre": "#6543AA",
+    "arcPreHover": "#8758C4",
+    "arcPost": "#23889D",
+    "arcPostHover": "#00CAF4",
+    "arcCompCyan": "#00AEC1",
+    "arcCompHover": "#00CAF4",
+    "arcSatRose": "#CE4679",
+    "arcSatHover": "#E54E87",
+    "arcLimitGreen": "#52952E",
+    "arcLimitHover": "#7AF400",
+    "arcSteel": "#677576",
+    "arcSteelHover": "#829293",
+    "arcSageSteel": "#7D908C",
+    "arcSageHover": "#A7C1BC",
+    "arcGateGold": "#CEA245",
+    "arcGateHover": "#E2B554",
+    "sectionHeaderText": "#CED8DA",
+    "labelText": "#C9D5D4",
+    "versionText": "#8D9C9F",
+    "accent": "#88EC3C"
+  },
+  "fonts": {
+    "sectionHdr": {
+      "face": "Arial",
+      "heightPx": 11.5,
+      "aspect": 0.94,
+      "weight": 0.45,
+      "italic": 0.0,
+      "xSpacing": 0.65
+    },
+    "subHdr": {
+      "face": "OpenSansCondLight",
+      "heightPx": 10.5,
+      "aspect": 1.0,
+      "weight": 0.5,
+      "italic": 0.0,
+      "xSpacing": 0.45
+    },
+    "zoomPill": {
+      "face": "OpenSansCondLight",
+      "heightPx": 10.5,
+      "aspect": 1.0,
+      "weight": 0.55,
+      "italic": 0.0,
+      "xSpacing": 0.35
+    },
+    "bandTile": {
+      "face": "Arial",
+      "heightPx": 11.0,
+      "aspect": 0.96,
+      "weight": 0.3,
+      "italic": 0.0,
+      "xSpacing": 0.25
+    },
+    "presetPill": {
+      "face": "OpenSansCondLight",
+      "heightPx": 11.0,
+      "aspect": 1.0,
+      "weight": 0.5,
+      "italic": 0.0,
+      "xSpacing": 0.45
+    }
+  }
+}

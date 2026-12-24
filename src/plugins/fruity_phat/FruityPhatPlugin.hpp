@@ -13,6 +13,7 @@
 #include "../../dsp/PhatPresets.hpp"
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
+#include "../../ui/layout/LayoutModel.hpp"
 
 namespace fwt::plugins {
 
@@ -115,11 +116,138 @@ public:
     int sidechainInputIndex() const noexcept { return m_scInputIndex.load(std::memory_order_relaxed); }
     int reportedLatencySamples() const noexcept { return m_reportedLatency; }
     void applyFactoryPreset(int presetIdx);
+    int currentPresetIdx() const noexcept { return m_currentPresetIdx; }
     void storeSpareState() noexcept;
     void flipSpareState() noexcept;
     bool hasSpareState() const noexcept { return m_hasSpareState; }
 
+    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPhatLayout{}; ++m_layoutRevision; }
+    const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
+    const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
+    static const std::array<core::ParamSpec, kPhatParam_Count>& paramSpecs() noexcept;
+
 private:
+    struct ResolvedPhatLayout {
+        ui::RectI visualBevel{0, 0, 740, 142};
+        ui::RectI leftToolbarCapsule{4, 4, 20, 88};
+        ui::RectI optMenuBtn{5, 6, 18, 14};
+        ui::RectI freezeBtn{5, 20, 18, 14};
+        ui::RectI visInBtn{5, 34, 18, 14};
+        ui::RectI visOutBtn{5, 48, 18, 14};
+        ui::RectI visAnaBtn{5, 62, 18, 14};
+        ui::RectI visAllBtn{5, 76, 18, 14};
+        ui::RectI speedTrack{4, 95, 20, 43};
+        ui::RectI monitorBounds{28, 4, 708, 134};
+        int headerY = 142, headerH = 18, deckY = 160, deckH = 240;
+        int col1Right = 88, col2Right = 224, col3Right = 552, col4Right = 616;
+
+        ui::RectI extScCheck{9, 166, 48, 18};
+        ui::RectI scListenBtn{59, 163, 22, 22};
+        ui::RectI scDigiWheel{10, 200, 68, 20};
+        float scKnobX = 44.0f, scGainY = 244.0f, scMixY = 298.0f, scGainR = 17.5f, scMixR = 17.5f;
+        float scMixX = 44.0f;
+        ui::RectI activeBevel{8, 337, 72, 46};
+        ui::RectI enableCheck{13, 341, 62, 18};
+        ui::RectI zoomPill{14, 363, 60, 17};
+
+        ui::RectI highStateTile{94, 181, 48, 22}, highSoloTile{143, 181, 18, 22};
+        ui::RectI highSplitDigi{94, 214, 67, 20};
+        ui::RectI midStateTile{94, 245, 48, 22}, midSoloTile{143, 245, 18, 22};
+        ui::RectI lowSplitDigi{94, 278, 67, 20};
+        ui::RectI lowStateTile{94, 310, 48, 22}, lowSoloTile{143, 310, 18, 22};
+        float bandInKnobX[3]{194.0f, 194.0f, 194.0f}; // idx 0=HIGH, 1=MID, 2=LOW
+        float bandInKnobY[3]{194.0f, 256.0f, 318.0f};
+        float bandInKnobR[3]{18.5f, 18.5f, 18.5f};
+        ui::RectI kneeSwitch{95, 364, 58, 28};
+        ui::RectI rmsSwitch{162, 364, 56, 28};
+
+        ui::RectI centerIsland{229, 165, 318, 229};
+        ui::RectI ottMatrix{234, 170, 308, 192};
+        ui::RectI slopeTabs{229, 374, 120, 20};
+        ui::RectI linCircleBtn{358, 367, 24, 24};
+        ui::RectI ceilCheck{390, 370, 68, 18};
+        ui::RectI presetBadge{464, 371, 76, 17};
+
+        float bandOutKnobX[3]{584.0f, 584.0f, 584.0f}; // idx 0=HIGH, 1=MID, 2=LOW
+        float bandOutKnobY[3]{194.0f, 256.0f, 318.0f};
+        float bandOutKnobR[3]{18.5f, 18.5f, 18.5f};
+        ui::RectI linkCheck{557, 370, 54, 18};
+
+        ui::RectI macroSubIsland{622, 229, 112, 65};
+        float masterKnobX[6]{648.0f, 708.0f, 648.0f, 708.0f, 648.0f, 708.0f};
+        float masterKnobY[6]{191.0f, 191.0f, 253.0f, 253.0f, 321.0f, 321.0f};
+        float masterKnobR[6]{18.5f, 18.5f, 18.5f, 18.5f, 18.5f, 18.5f};
+        ui::RectI mixDigiWheel{640, 370, 42, 21};
+        ui::RectI storeCircleBtn{686, 368, 24, 24};
+        ui::RectI flipCircleBtn{712, 368, 24, 24};
+
+        // Headers & static texts
+        float hdrX[5]{44.0f, 156.0f, 388.0f, 584.0f, 678.0f};
+        float hdrY[5]{144.5f, 144.5f, 144.5f, 144.5f, 144.5f};
+        std::string hdrText[5]{"SIDECHAIN", "SPLIT & INPUT", "DYNAMICS", "OUTPUT", "MASTER"};
+        float sourceLblX = 44.0f, sourceLblY = 188.0f;
+        std::string sourceLbl = "SOURCE";
+        float mixLblX = 620.0f, mixLblY = 374.5f;
+        std::string mixLbl = "MIX";
+        float versionX = 44.0f, versionY = 385.5f;
+        bool versionHidden = false;
+        std::string scGainLbl = "SC GAIN", scMixLbl = "SC MIX";
+        std::string masterLbl[6]{"AMOUNT", "TIME", "UPWARD", "DOWN", "OUTPUT", "FLOOR"};
+        std::string extLbl = "EXT", enableLbl = "ENABLE", ceilLbl = "0dB CEIL", linkLbl = "LINK";
+        std::string bandLbl[3]{"HIGH", "MID", "LOW"};
+        std::string linLbl = "LIN";
+
+        // Visibility flags
+        bool visualBevelHidden = false, centerIslandHidden = false, macroSubIslandHidden = false, activeBevelHidden = false, capsuleHidden = false;
+        bool monitorHidden = false, ottMatrixHidden = false, speedHidden = false;
+        bool hdrHidden[5]{}, sourceLblHidden = false, mixLblHidden = false;
+        bool toolbarBtnHidden[6]{};
+        bool extScHidden = false, scListenHidden = false, scDigiHidden = false, scGainHidden = false, scMixHidden = false, enableHidden = false, zoomHidden = false;
+        bool bandStateHidden[3]{}, bandSoloHidden[3]{}, bandInHidden[3]{}, bandOutHidden[3]{};
+        bool highSplitHidden = false, lowSplitHidden = false, kneeHidden = false, rmsHidden = false;
+        bool slopeHidden = false, linHidden = false, ceilHidden = false, presetHidden = false, linkHidden = false;
+        bool masterHidden[6]{}, mixDigiHidden = false, storeHidden = false, flipHidden = false;
+
+        // Theme colors
+        ui::Color visualBevelCol = ui::MaximusTheme::kVisualBevel;
+        ui::Color synthPanelCol = ui::MaximusTheme::kSynthPanel;
+        ui::Color darkRightCol = ui::MaximusTheme::kDarkRight;
+        ui::Color centerIslandCol = 0xFF424C52u;
+        ui::Color macroSubIslandCol = 0xFF353C3Eu;
+        ui::Color activeBevelCol = 0xFF33393Bu;
+        ui::Color capsuleBgCol = 0xFF212528u;
+        ui::Color dividerDarkCol = ui::MaximusTheme::kDividerDark;
+        ui::Color headerTopLineCol = 0xFF1F2428u;
+        ui::Color headerBotLineCol = 0xFF21262Au;
+        ui::Color headerColDivCol = ui::MaximusTheme::kSynthPanel;
+        ui::Color presetBadgeBgCol = 0xFF333B40u;
+        ui::Color bandCellSelCol = ui::MaximusTheme::kBandCellSel;
+        ui::Color bandLedCol[3]{ui::MaximusTheme::kBandHighLed, ui::MaximusTheme::kBandMidLed, ui::MaximusTheme::kBandLowLed};
+        ui::Color bandMasterTraceCol = ui::MaximusTheme::kBandMasterTrace;
+        ui::Color soloLedOnCol = ui::MaximusTheme::kSoloLedOn;
+        ui::Color scGainArc = ui::MaximusTheme::kArcPre, scMixArc = ui::MaximusTheme::kArcSteel;
+        ui::Color bandInArc[3]{ui::MaximusTheme::kArcPre, ui::MaximusTheme::kArcPre, ui::MaximusTheme::kArcPre};
+        ui::Color bandOutArc[3]{ui::MaximusTheme::kArcPost, ui::MaximusTheme::kArcPost, ui::MaximusTheme::kArcPost};
+        ui::Color masterArc[6]{ui::MaximusTheme::kArcLimitGreen, ui::MaximusTheme::kArcSageSteel,
+                               ui::MaximusTheme::kArcCompCyan, ui::MaximusTheme::kArcSatRose,
+                               ui::MaximusTheme::kArcPost, ui::MaximusTheme::kArcGateGold};
+        ui::Color extLedCol = ui::MaximusTheme::kArcCompHover;
+        ui::Color enableLedCol = ui::MaximusTheme::kBandMasterTrace;
+        ui::Color ceilLedCol = ui::MaximusTheme::kArcLimitHover;
+        ui::Color linkLedCol = ui::MaximusTheme::kArcPostHover;
+        ui::Color secHdrTextCol = 0xFFCED8DAu;
+        ui::Color labelTextCol = ui::MaximusTheme::kLabelText;
+        ui::Color versionTextCol = 0xFF8D9C9Fu;
+    };
+
+    ResolvedPhatLayout m_rl;
+    ui::layout::LayoutDoc m_layoutDoc;
+    ui::layout::ThemeSpec m_themeSpec;
+    uint64_t m_layoutRevision = 1;
+    void resolveLayoutFromDoc() noexcept;
+
     TFruityPlugHost* m_host = nullptr;
     dsp::PhatDynamicsEngine m_engine;
     std::array<std::atomic<int>, kPhatParam_Count> m_params{};

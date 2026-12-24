@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.17 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.18 LANGUAGES CXX)
 
 option(FWT_BUILD_PLUGINS "Build native FL Studio shared plugin libraries" ON)
 option(FWT_BUILD_TESTS "Build Fruity Wavetable Suite test executable" ON)
@@ -72,7 +72,12 @@ endif()
 set(FWT_EMBEDDED_LAYOUTS_HDR "${CMAKE_CURRENT_BINARY_DIR}/generated_layouts/EmbeddedLayouts.hpp")
 set(FWT_LAYOUT_INPUTS
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/themes/fl_default.fui-theme.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/themes/fl_maximus.fui-theme.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_phase_rotator.fui.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_phat.fui.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_wrap.fui.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_unison.fui.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_wavetable.fui.json"
 )
 add_custom_command(
     OUTPUT "${FWT_EMBEDDED_LAYOUTS_HDR}"

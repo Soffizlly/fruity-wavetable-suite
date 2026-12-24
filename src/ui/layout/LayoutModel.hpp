@@ -40,6 +40,7 @@ struct ThemeSpec {
     bool hasColorToken(std::string_view tokenOrHex) const noexcept;
 
     static ThemeSpec makeDefaultFLTheme();
+    static ThemeSpec makeMaximusTheme();
 };
 
 struct WidgetSpec {

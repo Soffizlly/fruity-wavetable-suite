@@ -13,6 +13,7 @@
 #include "../../link/FruityLinkHub.hpp"
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
+#include "../../ui/layout/LayoutModel.hpp"
 
 namespace fwt::plugins {
 
@@ -81,7 +82,69 @@ public:
     bool isCableAutoLinked() const noexcept { return m_cableAutoLinked.load(std::memory_order_relaxed); }
     void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_patcherWindowId = wndId; ensureAutoLink(); }
 
+    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedUnisonLayout{}; ++m_layoutRevision; }
+    const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
+    const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
+    static const std::array<core::ParamSpec, kUnisonParam_Count>& paramSpecs() noexcept;
+
 private:
+    struct ResolvedUnisonLayout {
+        ui::RectI targetDrop{38, 7, 114, 22};
+        ui::RectI stackDrop{186, 7, 86, 22};
+        ui::RectI modeDrop{306, 7, 76, 22};
+        ui::RectI zoomPill{390, 7, 44, 22};
+        ui::RectI enableHit{440, 7, 72, 22};
+
+        ui::RectI corePanel{8, 42, 206, 156};
+        ui::RectI voicesBox{16, 74, 54, 22};
+        ui::RectI rangeBox{84, 74, 54, 22};
+        ui::RectI mixBox{152, 74, 54, 22};
+        float detuneX = 64.0f, detuneY = 150.0f, detuneR = 13.5f;
+        float blendX = 152.0f, blendY = 150.0f, blendR = 13.5f;
+        ui::RectI voiceGraph{218, 42, 294, 156};
+
+        ui::RectI stereoPanel{8, 204, 250, 110};
+        ui::RectI motionPanel{262, 204, 250, 110};
+        float bottomKnobX[6]{50.0f, 133.0f, 216.0f, 304.0f, 387.0f, 470.0f};
+        float bottomKnobY[6]{260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f};
+        float bottomKnobR[6]{13.2f, 13.2f, 13.2f, 13.2f, 13.2f, 13.2f};
+        ui::Color bottomKnobArc[6]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber,
+                                   ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
+        std::string bottomKnobLbl[6]{"WIDTH", "PAN FAN", "RAND", "DRIFT", "WARP", "WT POS"};
+        bool bottomKnobHidden[6]{};
+
+        ui::Color detuneArc = ui::FLTheme::kFLAmber, blendArc = ui::FLTheme::kFLAmber;
+        std::string detuneLbl = "DETUNE", blendLbl = "UNI BLEND";
+        std::string voicesLbl = "VOICES", rangeLbl = "RANGE", mixLbl = "MIX";
+        float lblCableX = 8.0f, lblCableY = 10.5f, lblStackX = 158.0f, lblStackY = 10.5f, lblModeX = 278.0f, lblModeY = 10.5f;
+        std::string lblCable = "Cable", lblStack = "Stack", lblMode = "Mode";
+        float titleUnisonX = 18.0f, titleUnisonY = 47.0f; std::string titleUnison = "UNISON )(";
+        float titleStereoX = 18.0f, titleStereoY = 209.0f; std::string titleStereo = "STEREO & PHASE";
+        float titleMotionX = 272.0f, titleMotionY = 209.0f; std::string titleMotion = "DRIFT & SPREAD";
+        float versionX = 506.0f, versionY = 300.0f;
+        bool versionHidden = false;
+        bool panelHidden[3]{}; // core, stereo, motion
+        bool topHidden[5]{};   // target, stack, mode, zoom, enable
+        bool boxHidden[3]{};   // voices, range, mix
+        bool detuneHidden = false, blendHidden = false, graphHidden = false;
+        bool lblHidden[3]{}, titleHidden[3]{};
+
+        ui::Color panelMainCol = ui::FLTheme::kPanelMain;
+        ui::Color panelToolbarCol = ui::FLTheme::kPanelToolbar;
+        ui::Color grooveDarkCol = ui::FLTheme::kGrooveDark;
+        ui::Color accentCol = ui::FLTheme::kFLAmber;
+        ui::Color textLabelCol = ui::FLTheme::kTextLabel;
+        ui::Color versionTextCol = 0xFF8C8E92u;
+    };
+
+    ResolvedUnisonLayout m_rl;
+    ui::layout::LayoutDoc m_layoutDoc;
+    ui::layout::ThemeSpec m_themeSpec;
+    uint64_t m_layoutRevision = 1;
+    void resolveLayoutFromDoc() noexcept;
+
     TFruityPlugHost* m_host = nullptr;
     bool m_inPatcher = false;
     uint64_t m_patcherWindowId = 0;

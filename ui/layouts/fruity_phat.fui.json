@@ -1,0 +1,641 @@
+{
+  "schema": "fui-layout/1",
+  "plugin": "fruity_phat",
+  "canvas": { "w": 740, "h": 400 },
+  "theme": "fl_maximus",
+  "widgets": [
+    {
+      "id": "visual_bevel",
+      "type": "fl.panel",
+      "rect": [0, 0, 740, 142],
+      "color": "@visualBevel",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "headerY": 142,
+        "headerH": 18,
+        "deckY": 160,
+        "deckH": 240,
+        "col1Right": 88,
+        "col2Right": 224,
+        "col3Right": 552,
+        "col4Right": 616
+      }
+    },
+    {
+      "id": "center_island",
+      "type": "fl.panel",
+      "rect": [229, 165, 318, 229],
+      "color": "@centerIsland",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "rounding": 5
+      }
+    },
+    {
+      "id": "macro_sub_island",
+      "type": "fl.panel",
+      "rect": [622, 229, 112, 65],
+      "color": "@macroSubIsland",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "rounding": 4.5
+      }
+    },
+    {
+      "id": "active_bevel",
+      "type": "fl.panel",
+      "rect": [8, 337, 72, 46],
+      "color": "@activeBevel",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "rounding": 4
+      }
+    },
+    {
+      "id": "left_toolbar_capsule",
+      "type": "fl.panel",
+      "rect": [4, 4, 20, 88],
+      "color": "@capsuleBg",
+      "cursor": "Arrow",
+      "z": 3,
+      "group": "topbar",
+      "props": {
+        "rounding": 3.5
+      }
+    },
+    {
+      "id": "hdr_sidechain",
+      "type": "fl.sectionTitle",
+      "pos": [44, 144.5],
+      "label": "SIDECHAIN",
+      "color": "@sectionHeaderText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "headers",
+      "props": {
+        "align": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "hdr_split_input",
+      "type": "fl.sectionTitle",
+      "pos": [156, 144.5],
+      "label": "SPLIT & INPUT",
+      "color": "@sectionHeaderText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "headers",
+      "props": {
+        "align": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "hdr_dynamics",
+      "type": "fl.sectionTitle",
+      "pos": [388, 144.5],
+      "label": "DYNAMICS",
+      "color": "@sectionHeaderText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "headers",
+      "props": {
+        "align": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "hdr_output",
+      "type": "fl.sectionTitle",
+      "pos": [584, 144.5],
+      "label": "OUTPUT",
+      "color": "@sectionHeaderText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "headers",
+      "props": {
+        "align": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "hdr_master",
+      "type": "fl.sectionTitle",
+      "pos": [678, 144.5],
+      "label": "MASTER",
+      "color": "@sectionHeaderText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "headers",
+      "props": {
+        "align": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "lbl_source",
+      "type": "fl.text",
+      "pos": [44, 188],
+      "label": "SOURCE",
+      "color": "@labelText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "sidechain",
+      "props": {
+        "align": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "lbl_mix",
+      "type": "fl.text",
+      "pos": [620, 374.5],
+      "label": "MIX",
+      "color": "@labelText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "master",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "version_corner",
+      "type": "fl.versionCorner",
+      "pos": [44, 385.5],
+      "color": "@versionText",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "sidechain",
+      "props": {
+        "align": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "panoramic_monitor",
+      "type": "mbd.panoramicMonitor",
+      "rect": [28, 4, 708, 134],
+      "cursor": "Arrow",
+      "z": 10,
+      "group": "monitor"
+    },
+    {
+      "id": "dynamics_matrix",
+      "type": "mbd.ottMatrix",
+      "rect": [234, 170, 308, 192],
+      "cursor": "SizeNS",
+      "z": 10,
+      "group": "dynamics"
+    },
+    {
+      "id": "opt_menu_btn",
+      "type": "fl.toolbarIconBtn",
+      "rect": [5, 6, 18, 14],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "freeze_btn",
+      "type": "fl.toolbarIconBtn",
+      "rect": [5, 20, 18, 14],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "vis_in_btn",
+      "type": "fl.toolbarIconBtn",
+      "rect": [5, 34, 18, 14],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "vis_out_btn",
+      "type": "fl.toolbarIconBtn",
+      "rect": [5, 48, 18, 14],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "vis_ana_btn",
+      "type": "fl.toolbarIconBtn",
+      "rect": [5, 62, 18, 14],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "vis_all_btn",
+      "type": "fl.toolbarIconBtn",
+      "rect": [5, 76, 18, 14],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "speed_slider",
+      "type": "mbd.speedSlider",
+      "rect": [4, 95, 20, 43],
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "ext_sc_check",
+      "type": "fl.checkbox",
+      "rect": [9, 166, 48, 18],
+      "label": "EXT",
+      "arcColor": "@arcCompHover",
+      "bind": { "param": "External Sidechain", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "sidechain"
+    },
+    {
+      "id": "sc_listen_btn",
+      "type": "fl.circleBtn",
+      "rect": [59, 163, 22, 22],
+      "bind": { "param": "Sidechain Listen", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "sidechain"
+    },
+    {
+      "id": "sc_digi_wheel",
+      "type": "fl.digiWheel",
+      "rect": [10, 200, 68, 20],
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "sidechain"
+    },
+    {
+      "id": "sc_gain_knob",
+      "type": "fl.knob.maximus",
+      "center": [44, 244],
+      "radius": 17.5,
+      "label": "SC GAIN",
+      "arcColor": "@arcPre",
+      "bind": { "param": "Sidechain Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "sidechain"
+    },
+    {
+      "id": "sc_mix_knob",
+      "type": "fl.knob.maximus",
+      "center": [44, 298],
+      "radius": 17.5,
+      "label": "SC MIX",
+      "arcColor": "@arcSteel",
+      "bind": { "param": "Sidechain Mix", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "sidechain"
+    },
+    {
+      "id": "enable_check",
+      "type": "fl.checkbox",
+      "rect": [13, 341, 62, 18],
+      "label": "ENABLE",
+      "arcColor": "@bandMasterTrace",
+      "bind": { "param": "Enable Multiband Dynamics", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "sidechain"
+    },
+    {
+      "id": "zoom_pill",
+      "type": "fl.pill",
+      "rect": [14, 363, 60, 17],
+      "label": "UI 100%",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "sidechain"
+    },
+    {
+      "id": "high_state_tile",
+      "type": "mbd.bandTile",
+      "rect": [94, 181, 48, 22],
+      "label": "HIGH",
+      "color": "@bandHighLed",
+      "bind": { "param": "High Band State", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "high_solo_tile",
+      "type": "mbd.soloTile",
+      "rect": [143, 181, 18, 22],
+      "bind": { "param": "High Solo", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "high_split_digi",
+      "type": "fl.digiWheel",
+      "rect": [94, 214, 67, 20],
+      "bind": { "param": "High Crossover Freq", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "mid_state_tile",
+      "type": "mbd.bandTile",
+      "rect": [94, 245, 48, 22],
+      "label": "MID",
+      "color": "@bandMidLed",
+      "bind": { "param": "Mid Band State", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "mid_solo_tile",
+      "type": "mbd.soloTile",
+      "rect": [143, 245, 18, 22],
+      "bind": { "param": "Mid Solo", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "low_split_digi",
+      "type": "fl.digiWheel",
+      "rect": [94, 278, 67, 20],
+      "bind": { "param": "Low Crossover Freq", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "low_state_tile",
+      "type": "mbd.bandTile",
+      "rect": [94, 310, 48, 22],
+      "label": "LOW",
+      "color": "@bandLowLed",
+      "bind": { "param": "Low Band State", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "low_solo_tile",
+      "type": "mbd.soloTile",
+      "rect": [143, 310, 18, 22],
+      "bind": { "param": "Low Solo", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "high_in_knob",
+      "type": "fl.knob.maximus",
+      "center": [194, 194],
+      "radius": 18.5,
+      "arcColor": "@arcPre",
+      "bind": { "param": "High Input Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "mid_in_knob",
+      "type": "fl.knob.maximus",
+      "center": [194, 256],
+      "radius": 18.5,
+      "arcColor": "@arcPre",
+      "bind": { "param": "Mid Input Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "low_in_knob",
+      "type": "fl.knob.maximus",
+      "center": [194, 318],
+      "radius": 18.5,
+      "arcColor": "@arcPre",
+      "bind": { "param": "Low Input Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "knee_switch",
+      "type": "fl.switchSelector",
+      "rect": [95, 364, 58, 28],
+      "label": "SOFT|HARD",
+      "bind": { "param": "Soft Knee", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "rms_switch",
+      "type": "fl.switchSelector",
+      "rect": [162, 364, 56, 28],
+      "label": "RMS|PEAK",
+      "bind": { "param": "Detector Mode", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "split_input"
+    },
+    {
+      "id": "slope_tabs",
+      "type": "fl.panelTabs",
+      "rect": [229, 374, 120, 20],
+      "label": "12dB|24dB|48dB",
+      "bind": { "param": "Crossover Slope", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "dynamics"
+    },
+    {
+      "id": "lin_circle_btn",
+      "type": "fl.circleBtn",
+      "rect": [358, 367, 24, 24],
+      "label": "LIN",
+      "bind": { "param": "Linear Phase", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "dynamics"
+    },
+    {
+      "id": "ceil_check",
+      "type": "fl.checkbox",
+      "rect": [390, 370, 68, 18],
+      "label": "0dB CEIL",
+      "arcColor": "@arcLimitHover",
+      "bind": { "param": "0dB Soft Ceiling", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "dynamics"
+    },
+    {
+      "id": "preset_badge",
+      "type": "fl.dropdown",
+      "rect": [464, 371, 76, 17],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "dynamics"
+    },
+    {
+      "id": "high_out_knob",
+      "type": "fl.knob.maximus",
+      "center": [584, 194],
+      "radius": 18.5,
+      "arcColor": "@arcPost",
+      "bind": { "param": "High Output Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "output"
+    },
+    {
+      "id": "mid_out_knob",
+      "type": "fl.knob.maximus",
+      "center": [584, 256],
+      "radius": 18.5,
+      "arcColor": "@arcPost",
+      "bind": { "param": "Mid Output Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "output"
+    },
+    {
+      "id": "low_out_knob",
+      "type": "fl.knob.maximus",
+      "center": [584, 318],
+      "radius": 18.5,
+      "arcColor": "@arcPost",
+      "bind": { "param": "Low Output Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "output"
+    },
+    {
+      "id": "link_check",
+      "type": "fl.checkbox",
+      "rect": [557, 370, 54, 18],
+      "label": "LINK",
+      "arcColor": "@arcPostHover",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "output"
+    },
+    {
+      "id": "amount_knob",
+      "type": "fl.knob.maximus",
+      "center": [648, 191],
+      "radius": 18.5,
+      "label": "AMOUNT",
+      "arcColor": "@arcLimitGreen",
+      "bind": { "param": "Dynamics Amount", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "time_knob",
+      "type": "fl.knob.maximus",
+      "center": [708, 191],
+      "radius": 18.5,
+      "label": "TIME",
+      "arcColor": "@arcSageSteel",
+      "bind": { "param": "Global Time", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "upward_knob",
+      "type": "fl.knob.maximus",
+      "center": [648, 253],
+      "radius": 18.5,
+      "label": "UPWARD",
+      "arcColor": "@arcCompCyan",
+      "bind": { "param": "Upward Macro", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "down_knob",
+      "type": "fl.knob.maximus",
+      "center": [708, 253],
+      "radius": 18.5,
+      "label": "DOWN",
+      "arcColor": "@arcSatRose",
+      "bind": { "param": "Downward Macro", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "master_out_knob",
+      "type": "fl.knob.maximus",
+      "center": [648, 321],
+      "radius": 18.5,
+      "label": "OUTPUT",
+      "arcColor": "@arcPost",
+      "bind": { "param": "Master Output", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "floor_knob",
+      "type": "fl.knob.maximus",
+      "center": [708, 321],
+      "radius": 18.5,
+      "label": "FLOOR",
+      "arcColor": "@arcGateGold",
+      "bind": { "param": "Noise Floor Gate", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "mix_digi_wheel",
+      "type": "fl.digiWheel",
+      "rect": [640, 370, 42, 21],
+      "bind": { "param": "Parallel LMH Mix", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "store_circle_btn",
+      "type": "fl.circleBtn",
+      "rect": [686, 368, 24, 24],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "master"
+    },
+    {
+      "id": "flip_circle_btn",
+      "type": "fl.circleBtn",
+      "rect": [712, 368, 24, 24],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "master"
+    }
+  ]
+}

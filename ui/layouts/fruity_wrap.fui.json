@@ -1,0 +1,526 @@
+{
+  "schema": "fui-layout/1",
+  "plugin": "fruity_wrap",
+  "canvas": { "w": 680, "h": 348 },
+  "theme": "fl_default",
+  "widgets": [
+    {
+      "id": "phase_panel",
+      "type": "fl.panel",
+      "rect": [8, 42, 396, 174],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "fm_panel",
+      "type": "fl.panel",
+      "rect": [8, 222, 128, 118],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "am_panel",
+      "type": "fl.panel",
+      "rect": [142, 222, 128, 118],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "rm_panel",
+      "type": "fl.panel",
+      "rect": [276, 222, 128, 118],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "dist_panel",
+      "type": "fl.panel",
+      "rect": [410, 42, 262, 298],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "lbl_link",
+      "type": "fl.text",
+      "pos": [8, 10.5],
+      "label": "Link",
+      "color": "@textLabel",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "topbar",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "lbl_from",
+      "type": "fl.text",
+      "pos": [172, 10.5],
+      "label": "From",
+      "color": "@textLabel",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "topbar",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "lbl_range",
+      "type": "fl.text",
+      "pos": [336, 10.5],
+      "label": "Range",
+      "color": "@textLabel",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "topbar",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_phase",
+      "type": "fl.sectionTitle",
+      "pos": [18, 47],
+      "label": "PHASE WARP",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "phase",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_fm",
+      "type": "fl.sectionTitle",
+      "pos": [18, 227],
+      "label": "FM MOD",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "mod",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_am",
+      "type": "fl.sectionTitle",
+      "pos": [152, 227],
+      "label": "AM MOD",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "mod",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_rm",
+      "type": "fl.sectionTitle",
+      "pos": [286, 227],
+      "label": "RM MOD",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "mod",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_dist",
+      "type": "fl.sectionTitle",
+      "pos": [420, 47],
+      "label": "DISTORTION",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "distortion",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "version_corner",
+      "type": "fl.versionCorner",
+      "pos": [666, 326],
+      "color": "#8C8E92",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "distortion",
+      "props": {
+        "align": "right",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "dist_scope",
+      "type": "wrap.transferScope",
+      "rect": [420, 72, 242, 90],
+      "cursor": "Arrow",
+      "z": 10,
+      "group": "distortion"
+    },
+    {
+      "id": "target_drop",
+      "type": "fl.dropdown",
+      "rect": [34, 7, 130, 22],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "from_drop",
+      "type": "fl.dropdown",
+      "rect": [202, 7, 126, 22],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "global_polarity_box",
+      "type": "wrap.polarityRange",
+      "rect": [370, 7, 96, 22],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "reset_btn",
+      "type": "fl.stepButton",
+      "rect": [474, 7, 46, 22],
+      "label": "Reset",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "zoom_pill",
+      "type": "fl.pill",
+      "rect": [528, 7, 46, 22],
+      "label": "100%",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "enable_hit",
+      "type": "fl.checkbox",
+      "rect": [582, 7, 90, 22],
+      "label": "Enable",
+      "bind": { "param": "Enable", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "dist_mode_drop",
+      "type": "fl.dropdown",
+      "rect": [544, 46, 120, 20],
+      "bind": { "param": "Distortion Mode", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "sync_knob",
+      "type": "fl.knob",
+      "center": [56, 96],
+      "radius": 13,
+      "label": "SYNC",
+      "arcColor": "@accent",
+      "bind": { "param": "Sync", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "bend_knob",
+      "type": "fl.knob",
+      "center": [156, 96],
+      "radius": 13,
+      "label": "BEND",
+      "arcColor": "@accent",
+      "bind": { "param": "Bend", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "formant_knob",
+      "type": "fl.knob",
+      "center": [256, 96],
+      "radius": 13,
+      "label": "FORMANT",
+      "arcColor": "@accent",
+      "bind": { "param": "Formant", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "pwm_knob",
+      "type": "fl.knob",
+      "center": [356, 96],
+      "radius": 13,
+      "label": "PWM",
+      "arcColor": "@accent",
+      "bind": { "param": "PWM", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "asym_knob",
+      "type": "fl.knob",
+      "center": [56, 168],
+      "radius": 13,
+      "label": "ASYM",
+      "arcColor": "@accent",
+      "bind": { "param": "Asym", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "flip_knob",
+      "type": "fl.knob",
+      "center": [156, 168],
+      "radius": 13,
+      "label": "FLIP",
+      "arcColor": "@accent",
+      "bind": { "param": "Flip", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "mirror_knob",
+      "type": "fl.knob",
+      "center": [256, 168],
+      "radius": 13,
+      "label": "MIRROR",
+      "arcColor": "@accent",
+      "bind": { "param": "Mirror", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "quantize_knob",
+      "type": "fl.knob",
+      "center": [356, 168],
+      "radius": 13,
+      "label": "QUANTIZE",
+      "arcColor": "@accent",
+      "bind": { "param": "Quantize", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "fm_from_knob",
+      "type": "fl.knob",
+      "center": [42, 280],
+      "radius": 12.5,
+      "label": "FROM",
+      "arcColor": "@accent",
+      "bind": { "param": "FM From", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "mod"
+    },
+    {
+      "id": "fm_self_knob",
+      "type": "fl.knob",
+      "center": [102, 280],
+      "radius": 12.5,
+      "label": "SELF",
+      "arcColor": "@accent",
+      "bind": { "param": "FM Self", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "mod"
+    },
+    {
+      "id": "am_from_knob",
+      "type": "fl.knob",
+      "center": [176, 280],
+      "radius": 12.5,
+      "label": "FROM",
+      "arcColor": "@accent",
+      "bind": { "param": "AM From", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "mod"
+    },
+    {
+      "id": "am_self_knob",
+      "type": "fl.knob",
+      "center": [236, 280],
+      "radius": 12.5,
+      "label": "SELF",
+      "arcColor": "@accent",
+      "bind": { "param": "AM Self", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "mod"
+    },
+    {
+      "id": "rm_from_knob",
+      "type": "fl.knob",
+      "center": [310, 280],
+      "radius": 12.5,
+      "label": "FROM",
+      "arcColor": "@accent",
+      "bind": { "param": "RM From", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "mod"
+    },
+    {
+      "id": "rm_self_knob",
+      "type": "fl.knob",
+      "center": [370, 280],
+      "radius": 12.5,
+      "label": "SELF",
+      "arcColor": "@accent",
+      "bind": { "param": "RM Self", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "mod"
+    },
+    {
+      "id": "drive_knob",
+      "type": "fl.knob",
+      "center": [442, 198],
+      "radius": 12,
+      "label": "DRIVE",
+      "arcColor": "@accent",
+      "bind": { "param": "Distortion Drive", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "shape_knob",
+      "type": "fl.knob",
+      "center": [504, 198],
+      "radius": 12,
+      "label": "SHAPE",
+      "arcColor": "@accent",
+      "bind": { "param": "Distortion Shape", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "bias_knob",
+      "type": "fl.knob",
+      "center": [566, 198],
+      "radius": 12,
+      "label": "BIAS",
+      "arcColor": "@accent",
+      "bind": { "param": "Distortion Bias", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "tone_knob",
+      "type": "fl.knob",
+      "center": [628, 198],
+      "radius": 12,
+      "label": "TONE",
+      "arcColor": "@accent",
+      "bind": { "param": "Post Tone Tilt", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "crush_knob",
+      "type": "fl.knob",
+      "center": [442, 282],
+      "radius": 12,
+      "label": "CRUSH",
+      "arcColor": "@accent",
+      "bind": { "param": "Bit Crush", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "decimate_knob",
+      "type": "fl.knob",
+      "center": [504, 282],
+      "radius": 12,
+      "label": "DECIM",
+      "arcColor": "@accent",
+      "bind": { "param": "Sample Decimate", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "mix_knob",
+      "type": "fl.knob",
+      "center": [566, 282],
+      "radius": 12,
+      "label": "MIX",
+      "arcColor": "@accent",
+      "bind": { "param": "Dry / Wet Mix", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    },
+    {
+      "id": "out_gain_knob",
+      "type": "fl.knob",
+      "center": [628, 282],
+      "radius": 12,
+      "label": "OUT",
+      "arcColor": "@accent",
+      "bind": { "param": "Output Gain", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "distortion"
+    }
+  ]
+}

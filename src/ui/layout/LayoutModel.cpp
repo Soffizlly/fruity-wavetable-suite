@@ -140,6 +140,72 @@ ThemeSpec ThemeSpec::makeDefaultFLTheme() {
     return t;
 }
 
+ThemeSpec ThemeSpec::makeMaximusTheme() {
+    ThemeSpec t;
+    t.schema = "fui-theme/1";
+    t.name = "fl_maximus";
+
+    auto addC = [&](const char* k, Color col) {
+        std::string ks(k);
+        t.colorOrder.emplace_back(ks, formatHexColor(col, ((col >> 24) & 0xFFu) != 0xFFu));
+        t.colors[ks] = col;
+    };
+
+    addC("visualBevel",       MaximusTheme::kVisualBevel);
+    addC("synthPanel",        MaximusTheme::kSynthPanel);
+    addC("darkRight",         MaximusTheme::kDarkRight);
+    addC("centerIsland",      0xFF424C52u);
+    addC("macroSubIsland",    0xFF353C3Eu);
+    addC("activeBevel",       0xFF33393Bu);
+    addC("capsuleBg",         0xFF212528u);
+    addC("dividerDark",       MaximusTheme::kDividerDark);
+    addC("headerTopLine",     0xFF1F2428u);
+    addC("headerBotLine",     0xFF21262Au);
+    addC("headerColDiv",      MaximusTheme::kSynthPanel);
+    addC("presetBadgeBg",     0xFF333B40u);
+    addC("digiWheelBg",       MaximusTheme::kDigiWheelBg);
+    addC("bandCellSel",       MaximusTheme::kBandCellSel);
+    addC("graphBg",           MaximusTheme::kGraphBg);
+    addC("bandLowLed",        MaximusTheme::kBandLowLed);
+    addC("bandMidLed",        MaximusTheme::kBandMidLed);
+    addC("bandHighLed",       MaximusTheme::kBandHighLed);
+    addC("bandMasterTrace",   MaximusTheme::kBandMasterTrace);
+    addC("soloLedOn",         MaximusTheme::kSoloLedOn);
+    addC("arcPre",            MaximusTheme::kArcPre);
+    addC("arcPreHover",       MaximusTheme::kArcPreHover);
+    addC("arcPost",           MaximusTheme::kArcPost);
+    addC("arcPostHover",      MaximusTheme::kArcPostHover);
+    addC("arcCompCyan",       MaximusTheme::kArcCompCyan);
+    addC("arcCompHover",      MaximusTheme::kArcCompHover);
+    addC("arcSatRose",        MaximusTheme::kArcSatRose);
+    addC("arcSatHover",       MaximusTheme::kArcSatHover);
+    addC("arcLimitGreen",     MaximusTheme::kArcLimitGreen);
+    addC("arcLimitHover",     MaximusTheme::kArcLimitHover);
+    addC("arcSteel",          MaximusTheme::kArcSteel);
+    addC("arcSteelHover",     MaximusTheme::kArcSteelHover);
+    addC("arcSageSteel",      MaximusTheme::kArcSageSteel);
+    addC("arcSageHover",      MaximusTheme::kArcSageHover);
+    addC("arcGateGold",       MaximusTheme::kArcGateGold);
+    addC("arcGateHover",      MaximusTheme::kArcGateHover);
+    addC("sectionHeaderText", 0xFFCED8DAu);
+    addC("labelText",         MaximusTheme::kLabelText);
+    addC("versionText",       0xFF8D9C9Fu);
+    addC("accent",            MaximusTheme::kBandMasterTrace);
+
+    auto addF = [&](const char* k, const QuickFontStyle& st) {
+        std::string ks(k);
+        t.fontOrder.emplace_back(ks, st);
+        t.fonts[ks] = st;
+    };
+    addF("sectionHdr", {QuickFontFace::Arial,             11.5f, 0.94f, 0.45f, 0.0f, 0.65f});
+    addF("subHdr",     {QuickFontFace::OpenSansCondLight, 10.5f, 1.0f,  0.50f, 0.0f, 0.45f});
+    addF("zoomPill",   {QuickFontFace::OpenSansCondLight, 10.5f, 1.0f,  0.55f, 0.0f, 0.35f});
+    addF("bandTile",   {QuickFontFace::Arial,             11.0f, 0.96f, 0.30f, 0.0f, 0.25f});
+    addF("presetPill", {QuickFontFace::OpenSansCondLight, 11.0f, 1.0f,  0.50f, 0.0f, 0.45f});
+
+    return t;
+}
+
 RectI WidgetSpec::boundingRect() const noexcept {
     if (geomKind == WidgetGeometryKind::Circle) {
         const int x = static_cast<int>(std::lround(cx - radius));
@@ -149,12 +215,15 @@ RectI WidgetSpec::boundingRect() const noexcept {
     }
     if (geomKind == WidgetGeometryKind::Point) {
         const int estW = std::max(44, static_cast<int>(label.size()) * 7 + 8);
-        const int estH = 16;
+        const int estH = (type == "fl.versionCorner") ? 12 : 16;
         int x = static_cast<int>(std::lround(posX));
         std::string align = propString("align", "left");
         if (align == "right") x -= estW;
         else if (align == "center") x -= estW / 2;
-        return {x, static_cast<int>(std::lround(posY)) - estH / 2, estW, estH};
+        int y = static_cast<int>(std::lround(posY));
+        std::string valign = propString("valign", "center");
+        if (valign != "top") y -= estH / 2;
+        return {x, y, estW, estH};
     }
     return rect;
 }

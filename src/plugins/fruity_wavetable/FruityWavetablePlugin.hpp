@@ -15,6 +15,7 @@
 #include "../../link/FruityLinkHub.hpp"
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
+#include "../../ui/layout/LayoutModel.hpp"
 
 namespace fwt::plugins {
 
@@ -90,8 +91,85 @@ public:
     void setHostedInPatcherForTest(bool inPatcher) noexcept { m_inPatcher = inPatcher; }
     bool isHostedInPatcher() const noexcept { return m_inPatcher; }
     void setView3D(bool v3d) noexcept { m_view3D = v3d; }
+    bool isView3D() const noexcept { return m_view3D; }
+    int factoryPresetIdx() const noexcept { return m_factoryPresetIdx; }
+    void applyFactoryWavetablePreset(int idx);
+
+    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedWTLayout{}; ++m_layoutRevision; }
+    const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
+    const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
+    static const std::array<core::ParamSpec, kWTParam_Count>& paramSpecs() noexcept;
 
 private:
+    struct ResolvedWTLayout {
+        ui::RectI slotBadge{42, 5, 46, 19};
+        ui::RectI wrapPill{94, 5, 46, 19};
+        ui::RectI unisonPill{144, 5, 52, 19};
+        ui::RectI zoomPill{216, 5, 44, 19};
+        ui::RectI enableHit{268, 4, 72, 20};
+        ui::RectI tab2D{358, 4, 82, 24};
+        ui::RectI tab3D{432, 4, 82, 24};
+
+        ui::RectI openBtn{8, 35, 24, 22};
+        ui::RectI wtDropdown{34, 35, 162, 22};
+        ui::RectI prevBtn{198, 35, 20, 22};
+        ui::RectI nextBtn{219, 35, 20, 22};
+        ui::RectI octBox{272, 35, 38, 22};
+        ui::RectI semBox{338, 35, 38, 22};
+        ui::RectI finBox{402, 35, 42, 22};
+        ui::RectI crsBox{472, 35, 40, 22};
+
+        ui::RectI graph{8, 66, 504, 202};
+
+        ui::RectI panelPhase{8, 274, 204, 80};
+        ui::RectI panelVfx{216, 274, 172, 80};
+        ui::RectI panelOut{392, 274, 120, 80};
+
+        float knobX[5]{44.0f, 110.0f, 176.0f, 426.0f, 480.0f};
+        float knobY[5]{309.0f, 309.0f, 309.0f, 309.0f, 309.0f};
+        float knobR[5]{12.5f, 12.5f, 12.5f, 12.5f, 12.5f};
+        ui::Color knobArc[5]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber,
+                             ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
+        std::string knobLbl[5]{"WT POS", "PHASE", "RAND", "PAN", "LEVEL"};
+        bool knobHidden[5]{};
+
+        ui::RectI modXDrop{266, 298, 114, 20};
+        ui::RectI modYDrop{266, 324, 114, 20};
+
+        float lblLinkX = 10.0f, lblLinkY = 7.0f; std::string lblLink = "Link";
+        float titlePhaseX = 16.0f, titlePhaseY = 278.0f; std::string titlePhase = "PHASE & TABLE";
+        float titleModX = 224.0f, titleModY = 278.0f; std::string titleMod = "MODULATION";
+        float titleOutX = 400.0f, titleOutY = 278.0f; std::string titleOut = "OUTPUT";
+        float lblModXX = 225.0f, lblModXY = 301.0f; std::string lblModX = "Mod X";
+        float lblModYX = 225.0f, lblModYY = 327.0f; std::string lblModY = "Mod Y";
+        float versionX = 506.0f, versionY = 340.5f;
+        bool versionHidden = false;
+        std::string wrapPillLbl = "Warp", unisonPillLbl = "Unison", tab2DLbl = "2D Wave", tab3DLbl = "3D Table";
+        std::string openLbl = "...", prevLbl = "<", nextLbl = ">";
+        std::string pitchLbl[4]{"Oct", "Sem", "Fin", "Crs"};
+        bool panelHidden[3]{};
+        bool topHidden[7]{}; // slot, wrap, uni, zoom, enable, tab2d, tab3d
+        bool barHidden[8]{}; // open, wtDrop, prev, next, oct, sem, fin, crs
+        bool graphHidden = false, modXHidden = false, modYHidden = false;
+        bool lblHidden[3]{}, titleHidden[3]{};
+
+        ui::Color tabStripBgCol = ui::FLTheme::kTabStripBg;
+        ui::Color panelMainCol = ui::FLTheme::kPanelMain;
+        ui::Color panelToolbarCol = ui::FLTheme::kPanelToolbar;
+        ui::Color grooveDarkCol = ui::FLTheme::kGrooveDark;
+        ui::Color accentCol = ui::FLTheme::kFLAmber;
+        ui::Color textLabelCol = ui::FLTheme::kTextLabel;
+        ui::Color versionTextCol = 0xFF8C8E92u;
+    };
+
+    ResolvedWTLayout m_rl;
+    ui::layout::LayoutDoc m_layoutDoc;
+    ui::layout::ThemeSpec m_themeSpec;
+    uint64_t m_layoutRevision = 1;
+    void resolveLayoutFromDoc() noexcept;
+
     TFruityPlugHost* m_host = nullptr;
     bool m_inPatcher = false;
     uint64_t m_patcherWindowId = 0;

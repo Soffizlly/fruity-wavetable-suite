@@ -112,17 +112,26 @@ std::vector<LayoutIssue> validateLayout(
     auto modTabOf = [](const WidgetSpec& w) -> int {
         return w.propInt("modTab", -1);
     };
+    auto skipOverlap = [](const WidgetSpec& w) -> bool {
+        if (w.propBool("allowOverlap", false)) return true;
+        return w.type == "pr.peqGraph" ||
+               w.type == "pr.bandRack" ||
+               w.type == "mbd.panoramicMonitor" ||
+               w.type == "mbd.ottMatrix" ||
+               w.type == "wrap.transferScope" ||
+               w.type == "uni.voiceGraph" ||
+               w.type == "wt.waveGraph";
+    };
     for (size_t i = 0; i < doc.widgets.size(); ++i) {
         const auto& a = doc.widgets[i];
-        if (a.hidden || !a.isInteractive()) continue;
-        // Skip composite containers from overlapping their child knobs/buttons if intentionally grouped
-        if (a.type == "pr.peqGraph" || a.type == "pr.bandRack") continue;
+        if (a.hidden || !a.isInteractive() || skipOverlap(a)) continue;
         const RectI ra = a.boundingRect();
         const int ta = modTabOf(a);
         for (size_t j = i + 1; j < doc.widgets.size(); ++j) {
             const auto& b = doc.widgets[j];
-            if (b.hidden || !b.isInteractive()) continue;
-            if (b.type == "pr.peqGraph" || b.type == "pr.bandRack") continue;
+            if (b.hidden || !b.isInteractive() || skipOverlap(b)) continue;
+            // Adjacent FL Studio chamfered tabs intentionally overlap by a few pixels (e.g. BtnGap=-8 bevel).
+            if (a.type == "fl.tab" && b.type == "fl.tab") continue;
             const int tb = modTabOf(b);
             // Mutually exclusive tabs (e.g. ENV vs LFO mod bay controls) do not overlap at runtime
             if (ta >= 0 && tb >= 0 && ta != tb) continue;

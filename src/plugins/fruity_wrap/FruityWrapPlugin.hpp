@@ -15,6 +15,7 @@
 #include "../../link/FruityLinkHub.hpp"
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
+#include "../../ui/layout/LayoutModel.hpp"
 
 namespace fwt::plugins {
 
@@ -113,7 +114,71 @@ public:
     bool isHostedInPatcher() const noexcept { return m_inPatcher; }
     bool isFromModAvailable() const noexcept;
 
+    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
+    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedWrapLayout{}; recomputePolarityBadgeRects(); ++m_layoutRevision; }
+    const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
+    const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
+    static const std::array<core::ParamSpec, kWrapParam_Count>& paramSpecs() noexcept;
+
 private:
+    struct ResolvedWrapLayout {
+        ui::RectI targetDrop{34, 7, 130, 22};
+        ui::RectI fromDrop{202, 7, 126, 22};
+        ui::RectI globalPolarityBox{370, 7, 96, 22};
+        ui::RectI resetBtn{474, 7, 46, 22};
+        ui::RectI zoomPill{528, 7, 46, 22};
+        ui::RectI enableHit{582, 7, 90, 22};
+        ui::RectI phasePanel{8, 42, 396, 174};
+        ui::RectI fmPanel{8, 222, 128, 118};
+        ui::RectI amPanel{142, 222, 128, 118};
+        ui::RectI rmPanel{276, 222, 128, 118};
+        ui::RectI distPanel{410, 42, 262, 298};
+        ui::RectI distModeDrop{544, 46, 120, 20};
+        ui::RectI distScope{420, 72, 242, 90};
+
+        float knobX[kWrapParam_Count]{};
+        float knobY[kWrapParam_Count]{};
+        float knobR[kWrapParam_Count]{};
+        bool knobHidden[kWrapParam_Count]{};
+        ui::Color knobArc[kWrapParam_Count]{};
+        std::string knobLabel[kWrapParam_Count]{};
+
+        float lblLinkX = 8.0f, lblLinkY = 10.5f, lblFromX = 172.0f, lblFromY = 10.5f, lblRangeX = 336.0f, lblRangeY = 10.5f;
+        std::string lblLink = "Link", lblFrom = "From", lblRange = "Range", resetLbl = "Reset";
+        float titlePhaseX = 18.0f, titlePhaseY = 47.0f; std::string titlePhase = "PHASE WARP";
+        float titleFmX = 18.0f, titleFmY = 227.0f; std::string titleFm = "FM MOD";
+        float titleAmX = 152.0f, titleAmY = 227.0f; std::string titleAm = "AM MOD";
+        float titleRmX = 286.0f, titleRmY = 227.0f; std::string titleRm = "RM MOD";
+        float titleDistX = 420.0f, titleDistY = 47.0f; std::string titleDist = "DISTORTION";
+        float versionX = 666.0f, versionY = 326.0f;
+        bool versionHidden = false;
+        bool panelHidden[5]{}; // phase, fm, am, rm, dist
+        bool lblHidden[3]{};   // link, from, range
+        bool titleHidden[5]{}; // phase, fm, am, rm, dist
+        bool topHidden[6]{};   // target, from, pol, reset, zoom, enable
+        bool distModeHidden = false, distScopeHidden = false;
+
+        ui::Color panelMainCol = ui::FLTheme::kPanelMain;
+        ui::Color panelToolbarCol = ui::FLTheme::kPanelToolbar;
+        ui::Color grooveDarkCol = ui::FLTheme::kGrooveDark;
+        ui::Color graphBgCol = ui::FLTheme::kGraphBg;
+        ui::Color accentCol = ui::FLTheme::kFLAmber;
+        ui::Color textLabelCol = ui::FLTheme::kTextLabel;
+        ui::Color versionTextCol = 0xFF8C8E92u;
+
+        ResolvedWrapLayout() noexcept;
+    };
+
+    ResolvedWrapLayout m_rl;
+    ui::layout::LayoutDoc m_layoutDoc;
+    ui::layout::ThemeSpec m_themeSpec;
+    uint64_t m_layoutRevision = 1;
+    void resolveLayoutFromDoc() noexcept;
+    void recomputePolarityBadgeRects() noexcept;
+    bool getKnobInfo(int paramIdx, float& outX, float& outY, float& outR, bool* outHidden = nullptr,
+                     ui::Color* outArc = nullptr, const std::string** outLbl = nullptr) const noexcept;
+
     TFruityPlugHost* m_host = nullptr;
     bool m_inPatcher = false;
     uint64_t m_patcherWindowId = 0;

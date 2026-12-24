@@ -2018,8 +2018,217 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
     CHECK(cppPrev.find("band_freq_knob") != std::string::npos && cppPrev.find("kCanvasWidth  = 780") != std::string::npos,
           "Generated C++ preview must include resolved geometry and bindings!");
 
-    std::cout << "  -> Round-trip OK, error-line OK, issues=" << issues.size() << " (errors=" << errorCount
+    std::cout << "  -> Phase Rotator: round-trip OK, issues=" << issues.size() << " (errors=" << errorCount
               << "), 72-frame diff=" << totalDiffPixels << " px, live-mutation diff=" << mutDiff << " px." << std::endl;
+
+    // 8. Validate & prove true 0-px parity for ALL 4 remaining plugins (Multiband Dynamics, Warp Distortion, Unison, Wavetable)
+    auto maxThemeRes = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_maximus);
+    CHECK(maxThemeRes.ok, "Embedded fl_maximus theme must parse cleanly!");
+    if (!maxThemeRes.ok) return;
+
+    auto validatePluginLayout = [&](const char* label, const char* jsonText,
+                                    const fwt::ui::layout::ThemeSpec& theme,
+                                    const std::vector<std::string>& pnames,
+                                    fwt::ui::layout::LayoutDoc& outDoc) -> bool {
+        auto lr = fwt::ui::layout::parseLayoutJson(jsonText);
+        CHECK(lr.ok, std::string("Embedded layout must parse: ") + label);
+        if (!lr.ok) return false;
+        auto s1 = fwt::ui::layout::serializeLayoutJson(lr.value);
+        auto rp = fwt::ui::layout::parseLayoutJson(s1.jsonText);
+        CHECK(rp.ok, std::string("Re-parsed layout must succeed: ") + label);
+        auto s2 = fwt::ui::layout::serializeLayoutJson(rp.value);
+        CHECK(s1.jsonText == s2.jsonText, std::string("JSON round-trip must be deterministic: ") + label);
+        auto iss = fwt::ui::layout::validateLayout(rp.value, theme, pnames);
+        int errs = 0;
+        int warns = 0;
+        for (const auto& x : iss) {
+            if (x.severity == fwt::ui::layout::IssueSeverity::Error) {
+                ++errs;
+                std::cerr << "  [" << label << " ERROR] " << x.messageEn << std::endl;
+            } else {
+                ++warns;
+                std::cerr << "  [" << label << " WARN]  " << x.messageEn << std::endl;
+            }
+        }
+        CHECK(errs == 0, std::string(label) + " must have 0 validation errors!");
+        CHECK(warns == 0, std::string(label) + " must have 0 validation warnings!");
+        outDoc = std::move(rp.value);
+        return true;
+    };
+
+    auto countDiff = [](const fwt::ui::VectorCanvas& a, const fwt::ui::VectorCanvas& b) -> size_t {
+        if (a.physWidth() != b.physWidth() || a.physHeight() != b.physHeight()) return 999999999ull;
+        const size_t n = static_cast<size_t>(a.physWidth()) * static_cast<size_t>(a.physHeight());
+        size_t d = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (a.pixels()[i] != b.pixels()[i]) ++d;
+        }
+        return d;
+    };
+
+    // 8a. Multiband Dynamics (fruity_phat)
+    {
+        std::vector<std::string> pnames;
+        for (const auto& sp : fwt::plugins::FruityPhatPlugin::paramSpecs()) pnames.emplace_back(sp.name);
+        fwt::ui::layout::LayoutDoc doc;
+        if (validatePluginLayout("fruity_phat", fwt::ui::layout::embedded::kLayout_fruity_phat, maxThemeRes.value, pnames, doc)) {
+            MockFruityHost h(18);
+            fwt::plugins::FruityPhatPlugin a(1801, &h), b(1802, &h);
+            a.resetToHardcodedReferenceLayout();
+            b.applyLayoutDoc(doc, maxThemeRes.value);
+            fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
+            size_t diff = 0;
+            for (float sc : scales) {
+                ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), sc);
+                cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), sc);
+                for (int pre = 0; pre < fwt::dsp::kNumPhatPresets; ++pre) {
+                    a.applyFactoryPreset(pre);
+                    b.applyFactoryPreset(pre);
+                    a.onRender(ca);
+                    b.onRender(cb);
+                    diff += countDiff(ca, cb);
+                }
+            }
+            CHECK(diff == 0, "Multiband Dynamics 21-frame JSON parity must have 0 differing pixels!");
+            auto md = doc;
+            md.findWidgetMut("amount_knob")->cx += 10.0f;
+            b.applyLayoutDoc(md, maxThemeRes.value);
+            ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), 1.0f);
+            cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), 1.0f);
+            a.applyFactoryPreset(0);
+            b.applyFactoryPreset(0);
+            a.onRender(ca);
+            b.onRender(cb);
+            size_t mdDiff = countDiff(ca, cb);
+            CHECK(mdDiff > 100, "Moving amount_knob in Multiband Dynamics LayoutDoc must visually move it!");
+            std::cout << "  -> Multiband Dynamics: 21-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
+        }
+    }
+
+    // 8b. Fruity Warp Distortion (fruity_wrap)
+    {
+        std::vector<std::string> pnames;
+        for (const auto& sp : fwt::plugins::FruityWrapPlugin::paramSpecs()) pnames.emplace_back(sp.name);
+        fwt::ui::layout::LayoutDoc doc;
+        if (validatePluginLayout("fruity_wrap", fwt::ui::layout::embedded::kLayout_fruity_wrap, themeRes.value, pnames, doc)) {
+            MockFruityHost h(19);
+            fwt::plugins::FruityWrapPlugin a(1901, &h), b(1902, &h);
+            a.resetToHardcodedReferenceLayout();
+            b.applyLayoutDoc(doc, themeRes.value);
+            fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
+            size_t diff = 0;
+            for (float sc : scales) {
+                ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), sc);
+                cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), sc);
+                for (int pol = 0; pol < 3; ++pol) {
+                    a.setGlobalPolarityMode(static_cast<fwt::dsp::KnobPolarityMode>(pol));
+                    b.setGlobalPolarityMode(static_cast<fwt::dsp::KnobPolarityMode>(pol));
+                    for (int dm = 0; dm < 3; ++dm) {
+                        a.ProcessParam(fwt::plugins::kWrapParam_DistMode, dm * 3, REC_UpdateValue);
+                        b.ProcessParam(fwt::plugins::kWrapParam_DistMode, dm * 3, REC_UpdateValue);
+                        a.onRender(ca);
+                        b.onRender(cb);
+                        diff += countDiff(ca, cb);
+                    }
+                }
+            }
+            CHECK(diff == 0, "Fruity Warp Distortion 27-frame JSON parity must have 0 differing pixels!");
+            auto md = doc;
+            md.findWidgetMut("bend_knob")->cx += 10.0f;
+            b.applyLayoutDoc(md, themeRes.value);
+            ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), 1.0f);
+            cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), 1.0f);
+            a.onRender(ca);
+            b.onRender(cb);
+            size_t mdDiff = countDiff(ca, cb);
+            CHECK(mdDiff > 100, "Moving bend_knob in Fruity Warp Distortion LayoutDoc must visually move it!");
+            std::cout << "  -> Fruity Warp Distortion: 27-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
+        }
+    }
+
+    // 8c. Fruity Unison (fruity_unison)
+    {
+        std::vector<std::string> pnames;
+        for (const auto& sp : fwt::plugins::FruityUnisonPlugin::paramSpecs()) pnames.emplace_back(sp.name);
+        fwt::ui::layout::LayoutDoc doc;
+        if (validatePluginLayout("fruity_unison", fwt::ui::layout::embedded::kLayout_fruity_unison, themeRes.value, pnames, doc)) {
+            MockFruityHost h(20);
+            fwt::plugins::FruityUnisonPlugin a(2001, &h), b(2002, &h);
+            a.resetToHardcodedReferenceLayout();
+            b.applyLayoutDoc(doc, themeRes.value);
+            fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
+            size_t diff = 0;
+            for (float sc : scales) {
+                ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), sc);
+                cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), sc);
+                for (int st = 0; st < 3; ++st) {
+                    a.ProcessParam(fwt::plugins::kUnisonParam_Voices, 1 + st * 7, REC_UpdateValue);
+                    b.ProcessParam(fwt::plugins::kUnisonParam_Voices, 1 + st * 7, REC_UpdateValue);
+                    a.ProcessParam(fwt::plugins::kUnisonParam_Stack, st * 2, REC_UpdateValue);
+                    b.ProcessParam(fwt::plugins::kUnisonParam_Stack, st * 2, REC_UpdateValue);
+                    a.ProcessParam(fwt::plugins::kUnisonParam_Mode, st, REC_UpdateValue);
+                    b.ProcessParam(fwt::plugins::kUnisonParam_Mode, st, REC_UpdateValue);
+                    a.onRender(ca);
+                    b.onRender(cb);
+                    diff += countDiff(ca, cb);
+                }
+            }
+            CHECK(diff == 0, "Fruity Unison 9-frame JSON parity must have 0 differing pixels!");
+            auto md = doc;
+            md.findWidgetMut("detune_knob")->cx += 10.0f;
+            b.applyLayoutDoc(md, themeRes.value);
+            ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), 1.0f);
+            cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), 1.0f);
+            a.onRender(ca);
+            b.onRender(cb);
+            size_t mdDiff = countDiff(ca, cb);
+            CHECK(mdDiff > 100, "Moving detune_knob in Fruity Unison LayoutDoc must visually move it!");
+            std::cout << "  -> Fruity Unison: 9-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
+        }
+    }
+
+    // 8d. Fruity Wavetable (fruity_wavetable) — render reference & JSON on SAME instance so slot label "WT 1" matches identically!
+    {
+        std::vector<std::string> pnames;
+        for (const auto& sp : fwt::plugins::FruityWavetablePlugin::paramSpecs()) pnames.emplace_back(sp.name);
+        fwt::ui::layout::LayoutDoc doc;
+        if (validatePluginLayout("fruity_wavetable", fwt::ui::layout::embedded::kLayout_fruity_wavetable, themeRes.value, pnames, doc)) {
+            MockFruityHost h(21);
+            fwt::plugins::FruityWavetablePlugin wt(2101, &h);
+            wt.setHostedInPatcherForTest(true);
+            fwt::ui::VectorCanvas ca(wt.preferredWidth(), wt.preferredHeight()), cb(wt.preferredWidth(), wt.preferredHeight());
+            size_t diff = 0;
+            for (float sc : scales) {
+                ca.resizeLogical(wt.preferredWidth(), wt.preferredHeight(), sc);
+                cb.resizeLogical(wt.preferredWidth(), wt.preferredHeight(), sc);
+                for (int v3d = 0; v3d < 2; ++v3d) {
+                    for (int pre = 0; pre < 2; ++pre) {
+                        wt.setView3D(v3d != 0);
+                        wt.applyFactoryWavetablePreset(pre);
+                        wt.resetToHardcodedReferenceLayout();
+                        wt.onRender(ca);
+                        wt.applyLayoutDoc(doc, themeRes.value);
+                        wt.onRender(cb);
+                        diff += countDiff(ca, cb);
+                    }
+                }
+            }
+            CHECK(diff == 0, "Fruity Wavetable 12-frame JSON parity must have 0 differing pixels!");
+            wt.setView3D(false);
+            wt.applyFactoryWavetablePreset(0);
+            ca.resizeLogical(wt.preferredWidth(), wt.preferredHeight(), 1.0f);
+            cb.resizeLogical(wt.preferredWidth(), wt.preferredHeight(), 1.0f);
+            wt.resetToHardcodedReferenceLayout();
+            wt.onRender(ca);
+            auto md = doc;
+            md.findWidgetMut("wt_pos_knob")->cx += 10.0f;
+            wt.applyLayoutDoc(md, themeRes.value);
+            wt.onRender(cb);
+            size_t mdDiff = countDiff(ca, cb);
+            CHECK(mdDiff > 100, "Moving wt_pos_knob in Fruity Wavetable LayoutDoc must visually move it!");
+            std::cout << "  -> Fruity Wavetable: 12-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
+        }
+    }
 }
 
 } // namespace
@@ -2037,7 +2246,7 @@ int main() {
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.17 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.18 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

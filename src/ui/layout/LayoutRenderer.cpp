@@ -98,10 +98,43 @@ void LayoutRenderer::renderStandaloneLayout(
                                  w.label, active ? accent : FLTheme::kTextLabel, pillSt, TextAlign::Center);
         } else if (w.type == "fl.digiWheel") {
             FLWidgets::DrawFLDigiWheel(canvas, w.rect, w.label.empty() ? "0" : w.label, hovered, true);
+        } else if (w.type == "fl.burgundyReadout") {
+            FLWidgets::DrawFLBurgundyReadout(canvas, w.rect, w.label, "0", hovered);
+        } else if (w.type == "fl.ogunReadout") {
+            FLWidgets::DrawFLOgunReadout(canvas, w.rect, w.label, "0", hovered, true);
+        } else if (w.type == "fl.switchSelector") {
+            static const char* kDefOpts[2] = {"A", "B"};
+            FLWidgets::DrawFLSwitchSelector(canvas, w.rect, kDefOpts, 2, 0, hovered);
+        } else if (w.type == "fl.panelTabs") {
+            static const char* kDefTabs[3] = {"12dB", "24dB", "48dB"};
+            FLWidgets::DrawFLMaximusPanelTabs(canvas, w.rect, kDefTabs, 3, 1, hovered ? 1 : -1);
+        } else if (w.type == "fl.toolbarIconBtn") {
+            FLWidgets::DrawFLToolbarIconBtn(canvas, w.rect, w.label.empty() ? "*" : w.label, false, accent, false, hovered);
+        } else if (w.type == "fl.slotBadge") {
+            FLWidgets::DrawFLSageSlotBadge(canvas, w.rect, w.label.empty() ? "WT 1" : w.label, true);
         } else if (w.type == "fl.checkbox") {
             FLWidgets::DrawFLMaximusCheckBox(canvas, w.rect, w.label, state.enabled, hovered, accent, true);
         } else if (w.type == "fl.circleBtn") {
             FLWidgets::DrawFLCircleBtn(canvas, w.rect, w.label, false, false, hovered);
+        } else if (w.type == "wrap.polarityRange") {
+            canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
+                                   static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 2.5f, 0xFF1F2327u);
+            canvas.strokeRect1px(w.rect.x, w.rect.y, w.rect.w, w.rect.h, FLTheme::kGrooveDark);
+            canvas.drawQuickText(w.rect.centerX(), w.rect.centerY() - 5.0f, "-/+ | + | -", FLTheme::kTextLabel, pillSt, TextAlign::Center);
+        } else if (w.type == "mbd.bandTile") {
+            canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
+                                   static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 1.8f, MaximusTheme::kBandCellSel);
+            canvas.fillRect(w.rect.x, w.rect.y, 5, w.rect.h, baseCol);
+            canvas.drawQuickText(w.rect.centerX() + 2.0f, w.rect.centerY() - 5.0f, w.label, 0xFFFFFFFFu, pillSt, TextAlign::Center);
+        } else if (w.type == "mbd.soloTile") {
+            canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
+                                   static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 1.8f, MaximusTheme::kBandCellSel);
+            canvas.fillCircle(w.rect.centerX(), w.rect.centerY(), 4.2f, 0xFF21272Au);
+            canvas.strokeCircle(w.rect.centerX(), w.rect.centerY(), 3.4f, 1.0f, 0xFF6A767Au);
+        } else if (w.type == "mbd.speedSlider") {
+            canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
+                                   static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 3.5f, 0xFF212528u);
+            canvas.fillRect(w.rect.x + 9, w.rect.y + 5, 2, std::max(1, w.rect.h - 10), 0xFF14181Au);
         } else if (w.type == "fl.sectionTitle") {
             canvas.drawQuickText(w.posX, w.posY, w.label,
                                  theme.resolveColor(w.color, FLTheme::kTextSection, state.selectedBand),

@@ -1,0 +1,373 @@
+{
+  "schema": "fui-layout/1",
+  "plugin": "fruity_wavetable",
+  "canvas": { "w": 520, "h": 360 },
+  "theme": "fl_default",
+  "widgets": [
+    {
+      "id": "panel_phase",
+      "type": "fl.panel",
+      "rect": [8, 274, 204, 80],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "panel_vfx",
+      "type": "fl.panel",
+      "rect": [216, 274, 172, 80],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "panel_out",
+      "type": "fl.panel",
+      "rect": [392, 274, 120, 80],
+      "color": "@panelMain",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "innerBevel": true
+      }
+    },
+    {
+      "id": "lbl_link",
+      "type": "fl.text",
+      "pos": [10, 7],
+      "label": "Link",
+      "color": "@textLabel",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "topbar",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_phase",
+      "type": "fl.sectionTitle",
+      "pos": [16, 278],
+      "label": "PHASE & TABLE",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "phase",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_mod",
+      "type": "fl.sectionTitle",
+      "pos": [224, 278],
+      "label": "MODULATION",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "modulation",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "title_out",
+      "type": "fl.sectionTitle",
+      "pos": [400, 278],
+      "label": "OUTPUT",
+      "color": "@textSection",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "output",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "lbl_mod_x",
+      "type": "fl.text",
+      "pos": [225, 301],
+      "label": "Mod X",
+      "color": "@textLabel",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "modulation",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "lbl_mod_y",
+      "type": "fl.text",
+      "pos": [225, 327],
+      "label": "Mod Y",
+      "color": "@textLabel",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "modulation",
+      "props": {
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "version_corner",
+      "type": "fl.versionCorner",
+      "pos": [506, 340.5],
+      "color": "#8C8E92",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "output",
+      "props": {
+        "align": "right",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "wave_graph",
+      "type": "wt.waveGraph",
+      "rect": [8, 66, 504, 202],
+      "bind": { "param": "Wavetable Position", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 10,
+      "group": "viewer"
+    },
+    {
+      "id": "slot_badge",
+      "type": "fl.slotBadge",
+      "rect": [42, 5, 46, 19],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "wrap_pill",
+      "type": "fl.pill",
+      "rect": [94, 5, 46, 19],
+      "label": "Warp",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "unison_pill",
+      "type": "fl.pill",
+      "rect": [144, 5, 52, 19],
+      "label": "Unison",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "zoom_pill",
+      "type": "fl.pill",
+      "rect": [216, 5, 44, 19],
+      "label": "100%",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "enable_hit",
+      "type": "fl.checkbox",
+      "rect": [268, 4, 72, 20],
+      "label": "Enable",
+      "bind": { "param": "Enable", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar"
+    },
+    {
+      "id": "tab_2d",
+      "type": "fl.tab",
+      "rect": [358, 4, 82, 24],
+      "label": "2D Wave",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar",
+      "props": {
+        "allowOverlap": true
+      }
+    },
+    {
+      "id": "tab_3d",
+      "type": "fl.tab",
+      "rect": [432, 4, 82, 24],
+      "label": "3D Table",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar",
+      "props": {
+        "allowOverlap": true
+      }
+    },
+    {
+      "id": "open_btn",
+      "type": "fl.stepButton",
+      "rect": [8, 35, 24, 22],
+      "label": "...",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "wt_dropdown",
+      "type": "fl.dropdown",
+      "rect": [34, 35, 162, 22],
+      "label": "Basic Shapes",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "prev_btn",
+      "type": "fl.stepButton",
+      "rect": [198, 35, 20, 22],
+      "label": "<",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "next_btn",
+      "type": "fl.stepButton",
+      "rect": [219, 35, 20, 22],
+      "label": ">",
+      "cursor": "Hand",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "oct_box",
+      "type": "fl.burgundyReadout",
+      "rect": [272, 35, 38, 22],
+      "label": "Oct",
+      "bind": { "param": "Octave", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "sem_box",
+      "type": "fl.burgundyReadout",
+      "rect": [338, 35, 38, 22],
+      "label": "Sem",
+      "bind": { "param": "Semitones", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "fin_box",
+      "type": "fl.burgundyReadout",
+      "rect": [402, 35, 42, 22],
+      "label": "Fin",
+      "bind": { "param": "Fine Tuning", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "crs_box",
+      "type": "fl.burgundyReadout",
+      "rect": [472, 35, 40, 22],
+      "label": "Crs",
+      "bind": { "param": "Coarse Pitch", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "toolbar"
+    },
+    {
+      "id": "wt_pos_knob",
+      "type": "fl.knob",
+      "center": [44, 309],
+      "radius": 12.5,
+      "label": "WT POS",
+      "arcColor": "@accent",
+      "bind": { "param": "Wavetable Position", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "phase_knob",
+      "type": "fl.knob",
+      "center": [110, 309],
+      "radius": 12.5,
+      "label": "PHASE",
+      "arcColor": "@accent",
+      "bind": { "param": "Phase", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "rand_phase_knob",
+      "type": "fl.knob",
+      "center": [176, 309],
+      "radius": 12.5,
+      "label": "RAND",
+      "arcColor": "@accent",
+      "bind": { "param": "Random Phase", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "phase"
+    },
+    {
+      "id": "mod_x_drop",
+      "type": "fl.dropdown",
+      "rect": [266, 298, 114, 20],
+      "bind": { "param": "VFX Mod X Target", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "modulation"
+    },
+    {
+      "id": "mod_y_drop",
+      "type": "fl.dropdown",
+      "rect": [266, 324, 114, 20],
+      "bind": { "param": "VFX Mod Y Target", "bipolar": false },
+      "cursor": "Hand",
+      "z": 20,
+      "group": "modulation"
+    },
+    {
+      "id": "pan_knob",
+      "type": "fl.knob",
+      "center": [426, 309],
+      "radius": 12.5,
+      "label": "PAN",
+      "arcColor": "@accent",
+      "bind": { "param": "Panning", "bipolar": true },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "output"
+    },
+    {
+      "id": "level_knob",
+      "type": "fl.knob",
+      "center": [480, 309],
+      "radius": 12.5,
+      "label": "LEVEL",
+      "arcColor": "@accent",
+      "bind": { "param": "Output Level", "bipolar": false },
+      "cursor": "SizeNS",
+      "z": 20,
+      "group": "output"
+    }
+  ]
+}

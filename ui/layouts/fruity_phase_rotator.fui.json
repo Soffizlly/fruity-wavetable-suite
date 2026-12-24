@@ -191,7 +191,7 @@
       "id": "version_corner",
       "type": "fl.versionCorner",
       "pos": [614, 16],
-      "label": "v0.1.17 beta",
+      "label": "v0.1.18 beta",
       "color": "@versionText",
       "cursor": "Arrow",
       "z": 20,
