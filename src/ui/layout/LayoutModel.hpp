@@ -8,6 +8,7 @@
 
 #include "json.hpp"
 #include "../FLTheme.hpp"
+#include "../KnobStyle.hpp"
 #include "../PlatformWindow.hpp"
 
 namespace fwt::ui::layout {
@@ -39,6 +40,15 @@ struct ThemeSpec {
     QuickFontStyle resolveFont(std::string_view name, const QuickFontStyle& fallback) const noexcept;
     bool hasColorToken(std::string_view tokenOrHex) const noexcept;
 
+    // Named knob styles stored with the theme (JSON objects, see knobStyleFromJson).
+    nlohmann::ordered_json knobStyles = nlohmann::ordered_json::object();
+    // Looks name up in knobStyles first, then in the built-in presets.
+    bool resolveKnobStyle(std::string_view name, KnobStyle& out) const;
+    // The theme-wide style ("default" entry, or built-in FL Default).
+    KnobStyle defaultKnobStyle() const;
+    static KnobStyle knobStyleFromJson(const nlohmann::ordered_json& j, const KnobStyle& base = KnobStyle{});
+    static nlohmann::ordered_json knobStyleToJson(const KnobStyle& ks);
+
     static ThemeSpec makeDefaultFLTheme();
     static ThemeSpec makeMaximusTheme();
 };
@@ -59,6 +69,7 @@ struct WidgetSpec {
     bool locked = false;
     std::string group;
     std::string label;
+    std::string style;     // optional style reference (e.g. "Chrome Ticks" or "@style.knob.Notched Gear")
     std::string color;
     std::string arcColor;
     CursorKind cursor = CursorKind::Arrow;
@@ -74,6 +85,7 @@ struct WidgetSpec {
     bool propBool(std::string_view key, bool fallback) const noexcept;
     RectI propRect(std::string_view key, const RectI& fallback) const noexcept;
     std::string propString(std::string_view key, std::string_view fallback) const;
+    std::string effectiveStyle(std::string_view propFallback = "knobStyle") const;
 };
 
 struct LayoutDoc {

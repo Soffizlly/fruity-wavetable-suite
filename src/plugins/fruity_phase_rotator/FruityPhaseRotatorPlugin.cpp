@@ -1711,6 +1711,8 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
 }
 
 void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
+    const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
+    ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
     const dsp::PhaseRotatorParams ep = buildEngineParams();
 
     // Backdrop cache key covers static chassis, knob rings & live layout revision
@@ -1720,6 +1722,7 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
     key = key * 1315423911ull + static_cast<uint64_t>(canvas.physHeight());
     key = key * 1315423911ull + static_cast<uint64_t>(m_selectedBand);
     key = key * 1315423911ull + static_cast<uint64_t>(m_modTab);
+    key = key * 1315423911ull + fwtKnobStyle.hash();
     for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
         key = key * 31ull + (ep.bands[b].enabled ? 1u : 0u);
     }

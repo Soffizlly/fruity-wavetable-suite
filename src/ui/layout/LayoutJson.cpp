@@ -160,6 +160,24 @@ ParseResult<ThemeSpec> parseThemeJson(std::string_view text) {
         }
     }
 
+    if (j.contains("knobStyles")) {
+        if (!j["knobStyles"].is_object()) {
+            res.errorLine = findKeyLine(text, "\"knobStyles\"", 1);
+            res.errorMsgEn = "\"knobStyles\" must be an object.";
+            res.errorMsgEs = "\"knobStyles\" debe ser un objeto.";
+            return res;
+        }
+        for (auto it = j["knobStyles"].begin(); it != j["knobStyles"].end(); ++it) {
+            if (!it->is_object()) {
+                res.errorLine = findKeyLine(text, "\"knobStyles\"", 1);
+                res.errorMsgEn = "Knob style \"" + it.key() + "\" must be an object.";
+                res.errorMsgEs = "El estilo de perilla \"" + it.key() + "\" debe ser un objeto.";
+                return res;
+            }
+        }
+        t.knobStyles = j["knobStyles"];
+    }
+
     res.ok = true;
     res.value = std::move(t);
     return res;
@@ -183,15 +201,22 @@ ParseResult<LayoutDoc> parseLayoutJson(std::string_view text) {
         return res;
     }
 
-    if (!j.contains("schema") || !j["schema"].is_string() || j["schema"].get<std::string>() != "fui-layout/1") {
+    if (!j.contains("schema") || !j["schema"].is_string()) {
         res.errorLine = findKeyLine(text, "\"schema\"", 1);
-        res.errorMsgEn = "Field \"schema\" must be \"fui-layout/1\".";
-        res.errorMsgEs = "El campo \"schema\" debe ser \"fui-layout/1\".";
+        res.errorMsgEn = "Field \"schema\" must be \"fui-layout/1\" or \"fui-layout/2\".";
+        res.errorMsgEs = "El campo \"schema\" debe ser \"fui-layout/1\" o \"fui-layout/2\".";
+        return res;
+    }
+    const std::string parsedSchema = j["schema"].get<std::string>();
+    if (parsedSchema != "fui-layout/1" && parsedSchema != "fui-layout/2") {
+        res.errorLine = findKeyLine(text, "\"schema\"", 1);
+        res.errorMsgEn = "Field \"schema\" must be \"fui-layout/1\" or \"fui-layout/2\".";
+        res.errorMsgEs = "El campo \"schema\" debe ser \"fui-layout/1\" o \"fui-layout/2\".";
         return res;
     }
 
     LayoutDoc doc;
-    doc.schema = "fui-layout/1";
+    doc.schema = parsedSchema;
     doc.plugin = j.value("plugin", "");
     doc.theme  = j.value("theme", "fl_default");
 
@@ -305,6 +330,7 @@ ParseResult<LayoutDoc> parseLayoutJson(std::string_view text) {
         }
 
         if (wj.contains("label") && wj["label"].is_string()) w.label = wj["label"].get<std::string>();
+        if (wj.contains("style") && wj["style"].is_string()) w.style = wj["style"].get<std::string>();
         if (wj.contains("color") && wj["color"].is_string()) {
             w.color = wj["color"].get<std::string>();
             if (!isValidColorString(w.color)) {
@@ -385,6 +411,7 @@ SerializeOutput serializeThemeJson(const ThemeSpec& theme) {
         }
     }
     j["fonts"] = std::move(fonts);
+    if (theme.knobStyles.is_object() && !theme.knobStyles.empty()) j["knobStyles"] = theme.knobStyles;
 
     SerializeOutput out;
     out.jsonText = j.dump(2) + "\n";
@@ -438,6 +465,9 @@ SerializeOutput serializeLayoutJson(const LayoutDoc& doc) {
 
         if (!w.label.empty()) {
             fields.push_back("      \"label\": " + escapeJson(w.label));
+        }
+        if (!w.style.empty()) {
+            fields.push_back("      \"style\": " + escapeJson(w.style));
         }
         if (!w.color.empty()) {
             fields.push_back("      \"color\": " + escapeJson(w.color));

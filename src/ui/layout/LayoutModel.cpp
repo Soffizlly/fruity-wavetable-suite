@@ -229,7 +229,7 @@ RectI WidgetSpec::boundingRect() const noexcept {
 }
 
 bool WidgetSpec::isInteractive() const noexcept {
-    if (type == "fl.panel" || type == "fl.accentBar" || type == "fl.divider" ||
+    if (type == "fl.panel" || type == "fl.native.panel" || type == "fl.accentBar" || type == "fl.divider" ||
         type == "fl.text" || type == "fl.sectionTitle" || type == "fl.versionCorner" ||
         type == "pr.stereoMeter") {
         return false;
@@ -278,6 +278,11 @@ std::string WidgetSpec::propString(std::string_view key, std::string_view fallba
     auto it = props.find(std::string(key));
     if (it == props.end() || !it->is_string()) return std::string(fallback);
     return it->get<std::string>();
+}
+
+std::string WidgetSpec::effectiveStyle(std::string_view propFallback) const {
+    if (!style.empty()) return style;
+    return propString(propFallback, "");
 }
 
 void LayoutDoc::rebuildIndex() {
@@ -344,6 +349,97 @@ bool parseQuickFontFace(std::string_view s, QuickFontFace& out) noexcept {
     if (s == "SegoeUI")           { out = QuickFontFace::SegoeUI; return true; }
     if (s == "KhandLight")        { out = QuickFontFace::KhandLight; return true; }
     return false;
+}
+
+// ---------------------------------------------------------------------------------------
+// Knob styles
+// ---------------------------------------------------------------------------------------
+namespace {
+
+struct KsFloat { const char* key; float KnobStyle::*m; float lo, hi; };
+struct KsInt   { const char* key; int KnobStyle::*m; int lo, hi; };
+struct KsColor { const char* key; std::uint32_t KnobStyle::*m; };
+
+const KsFloat kKsFloats[] = {
+    {"startDeg", &KnobStyle::startDeg, -360.0f, 360.0f}, {"sweepDeg", &KnobStyle::sweepDeg, 30.0f, 360.0f},
+    {"rimExtra", &KnobStyle::rimExtra, 0.0f, 12.0f},     {"railInset", &KnobStyle::railInset, 0.0f, 10.0f},
+    {"railThickness", &KnobStyle::railThickness, 0.5f, 8.0f}, {"capScale", &KnobStyle::capScale, 0.3f, 1.4f},
+    {"pointerInner", &KnobStyle::pointerInner, 0.0f, 1.0f},   {"pointerOuter", &KnobStyle::pointerOuter, 0.1f, 1.2f},
+    {"pointerWidth", &KnobStyle::pointerWidth, 0.5f, 6.0f},   {"tickLength", &KnobStyle::tickLength, 0.5f, 10.0f},
+    {"tickGap", &KnobStyle::tickGap, 0.0f, 10.0f},            {"arcTintTop", &KnobStyle::arcTintTop, 0.0f, 1.0f},
+    {"arcTintBot", &KnobStyle::arcTintBot, 0.0f, 1.0f},
+};
+const KsInt kKsInts[] = {
+    {"gearStyle", &KnobStyle::gearStyle, 0, 1},
+    {"capStyle", &KnobStyle::capStyle, 0, 2},
+    {"railStyle", &KnobStyle::railStyle, 0, 2},
+    {"pointerStyle", &KnobStyle::pointerStyle, 0, 3},
+    {"tickCount", &KnobStyle::tickCount, 0, 41},
+};
+const KsColor kKsColors[] = {
+    {"rimShadow", &KnobStyle::rimShadow}, {"rim", &KnobStyle::rim}, {"rail", &KnobStyle::rail},
+    {"railDisabled", &KnobStyle::railDisabled}, {"moatShadow", &KnobStyle::moatShadow}, {"moat", &KnobStyle::moat},
+    {"bevTop", &KnobStyle::bevTop}, {"bevBot", &KnobStyle::bevBot}, {"faceTop", &KnobStyle::faceTop},
+    {"faceBot", &KnobStyle::faceBot}, {"capEdge", &KnobStyle::capEdge}, {"capHighlight", &KnobStyle::capHighlight},
+    {"pointer", &KnobStyle::pointer}, {"pointerHover", &KnobStyle::pointerHover},
+    {"pointerDisabled", &KnobStyle::pointerDisabled}, {"tickColor", &KnobStyle::tickColor},
+    {"accentOverride", &KnobStyle::accentOverride},
+};
+
+} // namespace
+
+KnobStyle ThemeSpec::knobStyleFromJson(const nlohmann::ordered_json& j, const KnobStyle& base) {
+    KnobStyle ks = base;
+    if (!j.is_object()) return ks;
+    for (const auto& f : kKsFloats) {
+        auto it = j.find(f.key);
+        if (it != j.end() && it->is_number()) ks.*(f.m) = std::clamp(it->get<float>(), f.lo, f.hi);
+    }
+    for (const auto& f : kKsInts) {
+        auto it = j.find(f.key);
+        if (it != j.end() && it->is_number()) ks.*(f.m) = std::clamp(it->get<int>(), f.lo, f.hi);
+    }
+    for (const auto& f : kKsColors) {
+        auto it = j.find(f.key);
+        if (it != j.end() && it->is_string()) {
+            Color c = 0;
+            if (parseHexColor(it->get<std::string>(), c)) ks.*(f.m) = c;
+        }
+    }
+    auto sr = j.find("showRail");
+    if (sr != j.end() && sr->is_boolean()) ks.showRail = sr->get<bool>();
+    return ks;
+}
+
+nlohmann::ordered_json ThemeSpec::knobStyleToJson(const KnobStyle& ks) {
+    nlohmann::ordered_json j = nlohmann::ordered_json::object();
+    for (const auto& f : kKsFloats) j[f.key] = ks.*(f.m);
+    for (const auto& f : kKsInts) j[f.key] = ks.*(f.m);
+    j["showRail"] = ks.showRail;
+    for (const auto& f : kKsColors) j[f.key] = formatHexColor(ks.*(f.m), true);
+    return j;
+}
+
+bool ThemeSpec::resolveKnobStyle(std::string_view name, KnobStyle& out) const {
+    if (name.empty()) return false;
+    if (name.rfind("@style.knob.", 0) == 0) name.remove_prefix(12);
+    else if (name.rfind("@style.", 0) == 0) name.remove_prefix(7);
+    const std::string key(name);
+    auto it = knobStyles.find(key);
+    if (it != knobStyles.end() && it->is_object()) {
+        out = knobStyleFromJson(*it);
+        return true;
+    }
+    for (const auto& [n, st] : BuiltinKnobStyles()) {
+        if (n == name) { out = st; return true; }
+    }
+    return false;
+}
+
+KnobStyle ThemeSpec::defaultKnobStyle() const {
+    auto it = knobStyles.find("default");
+    if (it != knobStyles.end() && it->is_object()) return knobStyleFromJson(*it);
+    return KnobStyle{};
 }
 
 } // namespace fwt::ui::layout

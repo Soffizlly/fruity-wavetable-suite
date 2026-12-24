@@ -759,7 +759,9 @@ int FruityUnisonPlugin::hitTestParam(int x, int y) const noexcept {
 }
 
 void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
-    const uint64_t kBackdropKey = 0x554E495F42473130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL);
+    const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
+    ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
+    const uint64_t kBackdropKey = 0x554E495F42473130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 

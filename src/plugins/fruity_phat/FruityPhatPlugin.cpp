@@ -1144,8 +1144,10 @@ int FruityPhatPlugin::hitTestKnobOrControl(int x, int y) const noexcept {
 }
 
 void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
+    const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
+    ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
     using namespace ui;
-    const uint64_t kBackdropKey = 0x4D42445F42473133ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL);
+    const uint64_t kBackdropKey = 0x4D42445F42473133ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
     if (!c.restoreBackdrop(kBackdropKey)) {
         // 1. Static Base Maximus SynthPanel (#566065) + Fruity Limiter / Maximus Recessed Bevel Surfaces
         c.clear(m_rl.synthPanelCol);

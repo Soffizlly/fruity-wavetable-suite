@@ -14,6 +14,7 @@ struct PreviewState {
     std::string hoveredWidgetId;
     int selectedBand = 0;
     float userScale = 1.0f;
+    float animPhase = 0.0f;
     bool enabled = true;
 
     float getNorm(std::string_view param, float fallback = 0.5f) const noexcept;

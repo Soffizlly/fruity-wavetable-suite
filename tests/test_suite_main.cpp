@@ -2378,6 +2378,160 @@ void testDevHotReloaderAndDevBinaries() {
 
 } // namespace
 
+void testKnobStylesCustomization() {
+    std::cout << "\n[TEST] Knob styles: default parity, presets, theme JSON round-trip, per-widget style..." << std::endl;
+    using namespace fwt::ui;
+
+    auto renderKnob = [](const KnobStyle* ks, float val, bool enabled, bool bipolar) {
+        VectorCanvas cv;
+        cv.resizeLogical(90, 90, 2.0f);
+        cv.clear(0xFF343B41u);
+        KnobStyleScope scope(ks);
+        FLWidgets::DrawFLKnob(cv, 45.0f, 40.0f, 18.0f, val, bipolar, enabled, false, "TEST", "", false, 0xFFF29927u);
+        return std::vector<uint32_t>(cv.pixels(), cv.pixels() + static_cast<size_t>(cv.physWidth()) * cv.physHeight());
+    };
+    auto diff = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
+        size_t n = 0;
+        for (size_t i = 0; i < a.size() && i < b.size(); ++i) n += (a[i] != b[i]) ? 1 : 0;
+        return n;
+    };
+
+    // 1. The default style must be pixel-identical whether it is implicit or explicit.
+    const KnobStyle def{};
+    CHECK(diff(renderKnob(nullptr, 0.62f, true, false), renderKnob(&def, 0.62f, true, false)) == 0,
+          "Default KnobStyle must equal the implicit style (0 px)");
+
+    // 2. Every built-in preset must render something different from the default and be stable.
+    size_t presets = 0;
+    for (const auto& [name, st] : BuiltinKnobStyles()) {
+        ++presets;
+        const size_t d = diff(renderKnob(nullptr, 0.62f, true, false), renderKnob(&st, 0.62f, true, false));
+        if (name != "FL Default") {
+            CHECK(d > 80, ("Preset '" + name + "' must visibly differ from FL Default").c_str());
+        } else {
+            CHECK(d == 0, "Preset 'FL Default' must be identical to the default");
+        }
+        CHECK(diff(renderKnob(&st, 0.3f, false, true), renderKnob(&st, 0.3f, false, true)) == 0,
+              "Preset render must be deterministic (disabled+bipolar)");
+    }
+
+    // 3. Each editable parameter changes the output.
+    KnobStyle tweak = def;
+    tweak.pointerStyle = 1;
+    CHECK(diff(renderKnob(&def, 0.4f, true, false), renderKnob(&tweak, 0.4f, true, false)) > 5, "pointerStyle changes pixels");
+    tweak = def; tweak.tickCount = 9;
+    CHECK(diff(renderKnob(&def, 0.4f, true, false), renderKnob(&tweak, 0.4f, true, false)) > 20, "ticks change pixels");
+    tweak = def; tweak.faceTop = 0xFF884422u;
+    CHECK(diff(renderKnob(&def, 0.4f, true, false), renderKnob(&tweak, 0.4f, true, false)) > 100, "cap color changes pixels");
+    tweak = def; tweak.showRail = false;
+    CHECK(diff(renderKnob(&def, 0.8f, true, false), renderKnob(&tweak, 0.8f, true, false)) > 40, "showRail=false hides arc");
+    tweak = def; tweak.sweepDeg = 180.0f; tweak.startDeg = 180.0f;
+    CHECK(diff(renderKnob(&def, 0.8f, true, false), renderKnob(&tweak, 0.8f, true, false)) > 40, "start/sweep angles change pixels");
+
+    // 4. Style <-> JSON round trip (all fields) and clamping of absurd values.
+    KnobStyle custom = BuiltinKnobStyles()[5].second;
+    custom.tickCount = 7; custom.pointerWidth = 2.5f;
+    auto j = layout::ThemeSpec::knobStyleToJson(custom);
+    KnobStyle back = layout::ThemeSpec::knobStyleFromJson(j);
+    CHECK(back.hash() == custom.hash(), "KnobStyle JSON round trip must preserve every field");
+    nlohmann::ordered_json crazy = {{"capScale", 99.0}, {"sweepDeg", -5.0}, {"tickCount", 4000}, {"rim", "not-a-color"}};
+    KnobStyle clamped = layout::ThemeSpec::knobStyleFromJson(crazy);
+    CHECK(clamped.capScale <= 1.4f && clamped.sweepDeg >= 30.0f && clamped.tickCount <= 41 && clamped.rim == def.rim,
+          "Out-of-range knob style values must be clamped / ignored");
+
+    // 5. Theme JSON with knobStyles: parse -> serialize -> parse keeps styles; bad input is rejected.
+    auto theme = layout::ThemeSpec::makeDefaultFLTheme();
+    theme.knobStyles["mine"] = layout::ThemeSpec::knobStyleToJson(custom);
+    theme.knobStyles["default"] = layout::ThemeSpec::knobStyleToJson(BuiltinKnobStyles()[2].second);
+    auto ser = layout::serializeThemeJson(theme);
+    auto reparsed = layout::parseThemeJson(ser.jsonText);
+    CHECK(reparsed.ok, "Theme with knobStyles must re-parse");
+    KnobStyle viaTheme;
+    CHECK(reparsed.value.resolveKnobStyle("mine", viaTheme) && viaTheme.hash() == custom.hash(), "Theme keeps custom style 'mine'");
+    CHECK(reparsed.value.defaultKnobStyle().hash() == BuiltinKnobStyles()[2].second.hash(), "Theme-wide 'default' style resolves");
+    KnobStyle builtinViaName;
+    CHECK(layout::ThemeSpec::makeDefaultFLTheme().resolveKnobStyle("Chrome Ticks", builtinViaName), "Built-in preset resolves by name");
+    CHECK(!layout::parseThemeJson(R"({"schema":"fui-theme/1","name":"x","colors":{},"knobStyles":{"a":3}})").ok,
+          "Non-object knob style must be rejected");
+
+    // 6. A layout widget with props.knobStyle renders differently than without it (LayoutRenderer path).
+    layout::LayoutDoc doc;
+    doc.plugin = "style_test"; doc.canvasW = 120; doc.canvasH = 120;
+    layout::WidgetSpec k;
+    k.id = "k1"; k.type = "fl.knob"; k.geomKind = layout::WidgetGeometryKind::Circle;
+    k.cx = 60; k.cy = 60; k.radius = 18; k.label = "TEST"; k.bind.param = "p";
+    doc.widgets.push_back(k);
+    doc.rebuildIndex();
+    layout::PreviewState ps; ps.paramNormValues["p"] = 0.7f;
+    layout::LayoutRenderer lr;
+    auto renderDoc = [&](const layout::LayoutDoc& d, const layout::ThemeSpec& th) {
+        VectorCanvas cv; cv.resizeLogical(d.canvasW, d.canvasH, 1.5f);
+        lr.renderStandaloneLayout(cv, d, th, ps);
+        return std::vector<uint32_t>(cv.pixels(), cv.pixels() + static_cast<size_t>(cv.physWidth()) * cv.physHeight());
+    };
+    auto plainTheme = layout::ThemeSpec::makeDefaultFLTheme();
+    auto base = renderDoc(doc, plainTheme);
+    auto styledDoc = doc;
+    styledDoc.widgets[0].props["knobStyle"] = "Glow Dot";
+    CHECK(diff(base, renderDoc(styledDoc, plainTheme)) > 20, "Per-widget knobStyle must change the rendered knob");
+    CHECK(diff(base, renderDoc(doc, theme)) > 20, "Theme-wide default knob style must change every knob");
+    styledDoc.widgets[0].props["knobStyle"] = "does-not-exist";
+    CHECK(diff(base, renderDoc(styledDoc, plainTheme)) == 0, "Unknown knobStyle name falls back to the default look");
+
+    // 7. Extended v0.1.20: gearStyle/capStyle/railStyle, Maximus knob delegation, fui-layout/2 + fl.native.* widgets
+    KnobStyle gStyle = def; gStyle.gearStyle = 1; gStyle.capStyle = 1; gStyle.railStyle = 2;
+    CHECK(diff(renderKnob(&def, 0.5f, true, false), renderKnob(&gStyle, 0.5f, true, false)) > 100,
+          "gearStyle/capStyle/railStyle must change knob pixels");
+    KnobStyle resolvedPrefix;
+    CHECK(plainTheme.resolveKnobStyle("@style.knob.Chrome Ticks", resolvedPrefix),
+          "@style.knob.<name> prefix must resolve");
+    CHECK(plainTheme.resolveKnobStyle("Notched Gear", resolvedPrefix) && resolvedPrefix.gearStyle == 1,
+          "Notched Gear preset must resolve with gearStyle=1");
+    {
+        auto renderMax = [](const KnobStyle* ks) {
+            VectorCanvas cv; cv.resizeLogical(90, 90, 1.5f); cv.clear(0xFF566065u);
+            KnobStyleScope sc(ks);
+            FLWidgets::DrawFLMaximusKnob(cv, 45.0f, 40.0f, 20.0f, 0.65f, false, true, false, "MAX", "", 0xFF00AEC1u);
+            return std::vector<uint32_t>(cv.pixels(), cv.pixels() + static_cast<size_t>(cv.physWidth()) * cv.physHeight());
+        };
+        CHECK(diff(renderMax(nullptr), renderMax(&def)) == 0, "DrawFLMaximusKnob default parity 0 px");
+        CHECK(diff(renderMax(nullptr), renderMax(&gStyle)) > 80, "DrawFLMaximusKnob obeys custom KnobStyle");
+    }
+
+    // fui-layout/2 round trip with style + all 6 fl.native.* widgets & animated graph
+    layout::LayoutDoc v2;
+    v2.schema = "fui-layout/2"; v2.plugin = "native_demo"; v2.canvasW = 360; v2.canvasH = 240;
+    {
+        layout::WidgetSpec p; p.id = "p1"; p.type = "fl.native.panel"; p.rect = {4, 36, 352, 200}; p.z = 1;
+        v2.widgets.push_back(p);
+        layout::WidgetSpec w; w.id = "w1"; w.type = "fl.native.wheel"; w.geomKind = layout::WidgetGeometryKind::Circle;
+        w.cx = 40; w.cy = 76; w.radius = 16; w.label = "GAIN"; w.style = "@style.knob.Notched Gear"; w.z = 10;
+        v2.widgets.push_back(w);
+        layout::WidgetSpec dw; dw.id = "d1"; dw.type = "fl.native.digiwheel"; dw.rect = {78, 60, 44, 24}; dw.label = "12"; dw.z = 10;
+        v2.widgets.push_back(dw);
+        layout::WidgetSpec sl; sl.id = "s1"; sl.type = "fl.native.slider"; sl.rect = {136, 52, 18, 80}; sl.z = 10;
+        v2.widgets.push_back(sl);
+        layout::WidgetSpec cb; cb.id = "c1"; cb.type = "fl.native.checkbox"; cb.rect = {170, 62, 90, 18}; cb.label = "ACTIVE"; cb.z = 10;
+        v2.widgets.push_back(cb);
+        layout::WidgetSpec gr; gr.id = "g1"; gr.type = "fl.native.graph"; gr.rect = {12, 144, 336, 84}; gr.z = 5;
+        gr.props["visualizerMode"] = "peq2";
+        v2.widgets.push_back(gr);
+    }
+    v2.rebuildIndex();
+    auto serV2 = layout::serializeLayoutJson(v2);
+    auto repV2 = layout::parseLayoutJson(serV2.jsonText);
+    CHECK(repV2.ok && repV2.value.schema == "fui-layout/2", "fui-layout/2 parse/serialize round trip");
+    CHECK(repV2.value.findWidget("w1") && repV2.value.findWidget("w1")->style == "@style.knob.Notched Gear",
+          "fui-layout/2 preserves WidgetSpec::style");
+    ps.animPhase = 0.0f;
+    auto gFrame0 = renderDoc(repV2.value, plainTheme);
+    ps.animPhase = 1.1f;
+    auto gFrame1 = renderDoc(repV2.value, plainTheme);
+    CHECK(diff(gFrame0, gFrame1) > 100, "fl.native.graph must animate when animPhase advances");
+
+    std::cout << "  -> " << presets << " presets verified, round trip OK, fui-layout/2 + 6 fl.native.* widgets + live graph OK" << std::endl;
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -2389,10 +2543,11 @@ int main() {
     testFruityPhaseRotator();
     testFwtLayoutAndPhaseRotatorJsonParity();
     testDevHotReloaderAndDevBinaries();
+    testKnobStylesCustomization();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.19 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL v0.1.20 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

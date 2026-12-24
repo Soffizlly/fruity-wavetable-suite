@@ -125,7 +125,8 @@ std::vector<LayoutIssue> validateLayout(
                w.type == "mbd.ottMatrix" ||
                w.type == "wrap.transferScope" ||
                w.type == "uni.voiceGraph" ||
-               w.type == "wt.waveGraph";
+               w.type == "wt.waveGraph" ||
+               w.type == "fl.native.graph";
     };
     for (size_t i = 0; i < doc.widgets.size(); ++i) {
         const auto& a = doc.widgets[i];

@@ -904,12 +904,14 @@ int FruityWavetablePlugin::hitTestParam(int x, int y) const noexcept {
 }
 
 void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
+    const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
+    ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
     if (!m_inPatcher) {
         ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
         return;
     }
 
-    const uint64_t kBackdropKey = 0x57545F42475F3130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL);
+    const uint64_t kBackdropKey = 0x57545F42475F3130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 

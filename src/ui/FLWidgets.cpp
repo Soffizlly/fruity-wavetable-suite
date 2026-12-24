@@ -1,4 +1,5 @@
 #include "FLWidgets.hpp"
+#include "KnobStyle.hpp"
 #include "../core/Version.hpp"
 
 #include <algorithm>
@@ -90,39 +91,136 @@ void DrawFLTab(
     c.drawQuickText(rect.centerX(), ty, title, txtCol, st, TextAlign::Center);
 }
 
+namespace {
+
+struct KnobGeo {
+    float startDeg, sweepDeg, outerR, scale, railThick, railR, capR;
+};
+
+inline KnobGeo makeKnobGeo(const KnobStyle& ks, float radius) noexcept {
+    KnobGeo g;
+    g.startDeg  = ks.startDeg;
+    g.sweepDeg  = ks.sweepDeg;
+    g.outerR    = radius + ks.rimExtra;
+    g.scale     = g.outerR / 21.0f;
+    g.railThick = std::max(2.3f, ks.railThickness * g.scale);
+    g.railR     = g.outerR - ks.railInset * g.scale;
+    g.capR      = (radius - 0.25f) * ks.capScale;
+    return g;
+}
+
+inline void drawKnobGearNotches(VectorCanvas& c, float cx, float cy, const KnobStyle& ks, const KnobGeo& g) {
+    if (ks.gearStyle != 1) return;
+    constexpr int kLugs = 16;
+    const float r0 = g.outerR - 0.8f;
+    const float r1 = g.outerR + 1.0f;
+    const Color lugCol = LerpColor(ks.rim, 0xFF000000u, 0.25f);
+    for (int i = 0; i < kLugs; ++i) {
+        const float a = (static_cast<float>(i) * (360.0f / static_cast<float>(kLugs))) * kDegToRad;
+        const float ca = std::cos(a), sa = std::sin(a);
+        c.drawLineAA(cx + r0 * ca, cy + r0 * sa, cx + r1 * ca, cy + r1 * sa, std::max(1.2f, 1.5f * g.scale), lugCol);
+    }
+}
+
+inline void drawKnobRulerIn(VectorCanvas& c, float cx, float cy, const KnobStyle& ks, const KnobGeo& g) {
+    if (ks.railStyle != 2 || !ks.showRail) return;
+    constexpr int kSteps = 11;
+    const float r0 = g.railR - g.railThick * 0.6f;
+    const float r1 = g.railR + g.railThick * 0.6f;
+    for (int i = 0; i < kSteps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kSteps - 1);
+        const float a = (g.startDeg + g.sweepDeg * t) * kDegToRad;
+        const float ca = std::cos(a), sa = std::sin(a);
+        c.drawLineAA(cx + r0 * ca, cy + r0 * sa, cx + r1 * ca, cy + r1 * sa, 0.9f, ks.tickColor);
+    }
+}
+
+inline void drawKnobCapByStyle(VectorCanvas& c, float cx, float cy, const KnobStyle& ks, const KnobGeo& g,
+                               Color bevTop, Color bevBot, Color faceTop, Color faceBot) {
+    if (ks.capStyle == 1) {
+        // Chrome machined high-contrast sheen
+        c.drawStraightBevelKnobCap(cx, cy, g.capR,
+                                   LerpColor(bevTop, 0xFFFFFFFFu, 0.28f),
+                                   LerpColor(bevBot, 0xFF1A1E22u, 0.22f),
+                                   LerpColor(faceTop, 0xFFDCE2E8u, 0.22f),
+                                   LerpColor(faceBot, 0xFF1E2226u, 0.20f),
+                                   ks.capEdge, LerpColor(ks.capHighlight, 0xFFFFFFFFu, 0.45f));
+    } else if (ks.capStyle == 2) {
+        // Clean flat matte cap
+        c.fillCircleGradient(cx, cy, g.capR, faceTop, faceBot);
+        c.strokeCircle(cx, cy, g.capR, 1.0f, ks.capEdge);
+    } else {
+        c.drawStraightBevelKnobCap(cx, cy, g.capR, bevTop, bevBot, faceTop, faceBot, ks.capEdge, ks.capHighlight);
+    }
+}
+
+inline void drawKnobTicks(VectorCanvas& c, float cx, float cy, const KnobStyle& ks, const KnobGeo& g) {
+    if (ks.tickCount < 2) return;
+    const float r0 = g.outerR + ks.tickGap;
+    const float r1 = r0 + ks.tickLength;
+    for (int i = 0; i < ks.tickCount; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(ks.tickCount - 1);
+        const float a = (ks.startDeg + ks.sweepDeg * t) * kDegToRad;
+        const float ca = std::cos(a), sa = std::sin(a);
+        c.drawLineAA(cx + r0 * ca, cy + r0 * sa, cx + r1 * ca, cy + r1 * sa, 1.0f, ks.tickColor);
+    }
+}
+
+inline void drawKnobPointer(VectorCanvas& c, float cx, float cy, const KnobStyle& ks, const KnobGeo& g,
+                            float val, Color col) {
+    if (ks.pointerStyle == 3) return;
+    const float angRad = (g.startDeg + g.sweepDeg * val) * kDegToRad;
+    const float cosA = std::cos(angRad);
+    const float sinA = std::sin(angRad);
+    if (ks.pointerStyle == 1) {
+        const float rr = g.capR * ks.pointerOuter;
+        c.fillCircle(cx + rr * cosA, cy + rr * sinA, std::max(0.8f, ks.pointerWidth), col);
+    } else {
+        const float w = (ks.pointerStyle == 2) ? ks.pointerWidth * 1.8f : ks.pointerWidth;
+        c.drawLineAA(cx + (g.capR * ks.pointerInner) * cosA, cy + (g.capR * ks.pointerInner) * sinA,
+                     cx + (g.capR * ks.pointerOuter) * cosA, cy + (g.capR * ks.pointerOuter) * sinA, w, col);
+    }
+}
+
+} // namespace
+
 void DrawFLKnobStaticBody(
     VectorCanvas& c,
     float cx, float cy, float radius,
     bool enabled,
     Color arcColor)
 {
-    const float startDeg  = 135.0f;
-    const float sweepDeg  = 270.0f;
-    const float outerR    = radius + 3.2f;
-    const float scale     = outerR / 21.0f;
-    const float railThick = std::max(2.3f, 2.7f * scale);
-    const float railR     = outerR - 1.9f * scale;
-    const float capR      = radius - 0.25f;
+    const KnobStyle& ks = ActiveKnobStyle();
+    if (ks.accentOverride) arcColor = ks.accentOverride;
+    const KnobGeo g = makeKnobGeo(ks, radius);
 
-    c.fillCircle(cx, cy + 0.4f * scale, outerR + 0.3f, 0xFF212428);
-    c.fillCircle(cx, cy, outerR - 0.2f, 0xFF43474C);
-    c.drawFlatArc(cx, cy, railR, railThick, startDeg * kDegToRad, (startDeg + sweepDeg) * kDegToRad,
-                  enabled ? 0xFF23272B : 0xFF2A2E33);
-
-    c.fillCircle(cx, cy + 0.8f * scale, capR + 1.3f * scale, 0xFF181B1E);
-    c.fillCircle(cx, cy, capR + 0.85f * scale, 0xFF23272B);
-
-    Color bevTop  = LerpColor(0xFF5D6268, arcColor, enabled ? 0.05f : 0.0f);
-    Color bevBot  = LerpColor(0xFF4B5056, arcColor, enabled ? 0.06f : 0.0f);
-    Color faceTop = 0xFF35393F;
-    Color faceBot = 0xFF2C3035;
-    if (!enabled) {
-        bevTop  = 0xFF44484C;
-        bevBot  = 0xFF3C4044;
-        faceTop = 0xFF313438;
-        faceBot = 0xFF2A2D31;
+    c.fillCircle(cx, cy + 0.4f * g.scale, g.outerR + 0.3f, ks.rimShadow);
+    drawKnobGearNotches(c, cx, cy, ks, g);
+    c.fillCircle(cx, cy, g.outerR - 0.2f, ks.rim);
+    if (ks.showRail) {
+        c.drawFlatArc(cx, cy, g.railR, g.railThick, g.startDeg * kDegToRad, (g.startDeg + g.sweepDeg) * kDegToRad,
+                      enabled ? ks.rail : ks.railDisabled);
     }
-    c.drawStraightBevelKnobCap(cx, cy, capR, bevTop, bevBot, faceTop, faceBot, 0xFF2A2E33, 0xFF7D8288);
+    drawKnobRulerIn(c, cx, cy, ks, g);
+    drawKnobTicks(c, cx, cy, ks, g);
+
+    c.fillCircle(cx, cy + 0.8f * g.scale, g.capR + 1.3f * g.scale, ks.moatShadow);
+    c.fillCircle(cx, cy, g.capR + 0.85f * g.scale, ks.moat);
+
+    Color bevTop  = LerpColor(ks.bevTop, arcColor, enabled ? ks.arcTintTop : 0.0f);
+    Color bevBot  = LerpColor(ks.bevBot, arcColor, enabled ? ks.arcTintBot : 0.0f);
+    Color faceTop = ks.faceTop;
+    Color faceBot = ks.faceBot;
+    if (!enabled) {
+        bevTop  = LerpColor(ks.bevTop, 0xFF44484Cu, 0.55f);
+        bevBot  = LerpColor(ks.bevBot, 0xFF3C4044u, 0.55f);
+        faceTop = LerpColor(ks.faceTop, 0xFF313438u, 0.55f);
+        faceBot = LerpColor(ks.faceBot, 0xFF2A2D31u, 0.55f);
+        if (ks.hash() == DefaultKnobStyle().hash()) {
+            bevTop = 0xFF44484C; bevBot = 0xFF3C4044; faceTop = 0xFF313438; faceBot = 0xFF2A2D31;
+        }
+    }
+    drawKnobCapByStyle(c, cx, cy, ks, g, bevTop, bevBot, faceTop, faceBot);
 }
 
 void DrawFLKnobDynamicOverlay(
@@ -141,39 +239,30 @@ void DrawFLKnobDynamicOverlay(
     float labelFontSize,
     Color labelColor)
 {
-    const float val       = std::clamp(normalized01, 0.0f, 1.0f);
-    const float startDeg  = 135.0f;
-    const float sweepDeg  = 270.0f;
-    const float outerR    = radius + 3.2f;
-    const float scale     = outerR / 21.0f;
-    const float railThick = std::max(2.3f, 2.7f * scale);
-    const float railR     = outerR - 1.9f * scale;
-    const float capR      = radius - 0.25f;
+    const KnobStyle& ks = ActiveKnobStyle();
+    if (ks.accentOverride) arcColor = ks.accentOverride;
+    const KnobGeo g = makeKnobGeo(ks, radius);
+    const float val = std::clamp(normalized01, 0.0f, 1.0f);
+    const float outerR = g.outerR;
 
-    if (enabled) {
+    if (enabled && ks.showRail) {
         if (!bipolar) {
             if (val > 0.004f) {
-                c.drawFlatArc(cx, cy, railR, railThick,
-                              startDeg * kDegToRad, (startDeg + sweepDeg * val) * kDegToRad, arcColor);
+                c.drawFlatArc(cx, cy, g.railR, g.railThick,
+                              g.startDeg * kDegToRad, (g.startDeg + g.sweepDeg * val) * kDegToRad, arcColor);
             }
         } else {
-            const float centerDeg = 270.0f;
-            const float curDeg = startDeg + sweepDeg * val;
+            const float centerDeg = g.startDeg + g.sweepDeg * 0.5f;
+            const float curDeg = g.startDeg + g.sweepDeg * val;
             if (std::fabs(val - 0.5f) > 0.004f) {
-                c.drawFlatArc(cx, cy, railR, railThick, centerDeg * kDegToRad, curDeg * kDegToRad, arcColor);
+                c.drawFlatArc(cx, cy, g.railR, g.railThick, centerDeg * kDegToRad, curDeg * kDegToRad, arcColor);
             }
             c.fillCircle(cx, cy - outerR - 2.0f, 1.15f,
                          std::fabs(val - 0.5f) < 0.01f ? 0xFFB0B5BA : arcColor);
         }
     }
 
-    const float angRad = (startDeg + sweepDeg * val) * kDegToRad;
-    const float cosA = std::cos(angRad);
-    const float sinA = std::sin(angRad);
-    Color ptrCol = !enabled ? 0xFF53575C : 0xFFF7BE6D;
-    c.drawLineAA(cx + (capR * 0.26f) * cosA, cy + (capR * 0.26f) * sinA,
-                 cx + (capR * 0.92f) * cosA, cy + (capR * 0.92f) * sinA,
-                 1.60f, ptrCol);
+    drawKnobPointer(c, cx, cy, ks, g, val, !enabled ? ks.pointerDisabled : ks.pointer);
 
     if (polarityBadge && polarityBadge[0]) {
         int bx = static_cast<int>(std::lround(cx + outerR - 1.0f));
@@ -221,52 +310,50 @@ void DrawFLKnob(
     float labelFontSize,
     Color labelColor)
 {
+    const KnobStyle& ks = ActiveKnobStyle();
+    if (ks.accentOverride) arcColor = ks.accentOverride;
+    const KnobGeo g = makeKnobGeo(ks, radius);
     const float val = std::clamp(normalized01, 0.0f, 1.0f);
-    const float startDeg = 135.0f;
-    const float sweepDeg = 270.0f;
-
-    const float outerR    = radius + 3.2f;
-    const float scale     = outerR / 21.0f;
-    const float railThick = std::max(2.3f, 2.7f * scale);
-    const float railR     = outerR - 1.9f * scale;
-    const float capR      = radius - 0.25f;
+    const float outerR = g.outerR;
 
     Color effArc = hovered ? 0xFFFFB948 : arcColor;
 
-    // 1. Subtle outer dark rim + lower 90-deg gear skirt + VWR_FlatGauge flat-cut arc track
-    c.fillCircle(cx, cy + 0.4f * scale, outerR + 0.3f, 0xFF212428);
-    c.fillCircle(cx, cy, outerR - 0.2f, 0xFF43474C);
-    c.drawFlatArc(cx, cy, railR, railThick, startDeg * kDegToRad, (startDeg + sweepDeg) * kDegToRad,
-                  enabled ? 0xFF23272B : 0xFF2A2E33);
+    c.fillCircle(cx, cy + 0.4f * g.scale, outerR + 0.3f, ks.rimShadow);
+    drawKnobGearNotches(c, cx, cy, ks, g);
+    c.fillCircle(cx, cy, outerR - 0.2f, ks.rim);
+    if (ks.showRail) {
+        c.drawFlatArc(cx, cy, g.railR, g.railThick, g.startDeg * kDegToRad, (g.startDeg + g.sweepDeg) * kDegToRad,
+                      enabled ? ks.rail : ks.railDisabled);
+    }
+    drawKnobRulerIn(c, cx, cy, ks, g);
+    drawKnobTicks(c, cx, cy, ks, g);
 
-    if (enabled) {
+    if (enabled && ks.showRail) {
         if (!bipolar) {
             if (val > 0.004f) {
-                c.drawFlatArc(cx, cy, railR, railThick,
-                              startDeg * kDegToRad, (startDeg + sweepDeg * val) * kDegToRad, effArc);
+                c.drawFlatArc(cx, cy, g.railR, g.railThick,
+                              g.startDeg * kDegToRad, (g.startDeg + g.sweepDeg * val) * kDegToRad, effArc);
             }
         } else {
-            const float centerDeg = 270.0f;
-            const float curDeg = startDeg + sweepDeg * val;
+            const float centerDeg = g.startDeg + g.sweepDeg * 0.5f;
+            const float curDeg = g.startDeg + g.sweepDeg * val;
             if (std::fabs(val - 0.5f) > 0.004f) {
-                c.drawFlatArc(cx, cy, railR, railThick, centerDeg * kDegToRad, curDeg * kDegToRad, effArc);
+                c.drawFlatArc(cx, cy, g.railR, g.railThick, centerDeg * kDegToRad, curDeg * kDegToRad, effArc);
             }
             c.fillCircle(cx, cy - outerR - 2.0f, 1.15f,
                          std::fabs(val - 0.5f) < 0.01f ? 0xFFB0B5BA : effArc);
         }
     }
 
-    // 2. Dark recessed moat + drop shadow
-    c.fillCircle(cx, cy + 0.8f * scale, capR + 1.3f * scale, 0xFF181B1E);
-    c.fillCircle(cx, cy, capR + 0.85f * scale, 0xFF23272B);
+    c.fillCircle(cx, cy + 0.8f * g.scale, g.capR + 1.3f * g.scale, ks.moatShadow);
+    c.fillCircle(cx, cy, g.capR + 0.85f * g.scale, ks.moat);
 
-    // 3. Authentic Straight-Horizontal-Bevel Machined Cap (ZERO curved round dome shadow!)
     {
         const float hoverLift = (hovered && enabled) ? 0.08f : 0.0f;
-        Color bevTop  = LerpColor(0xFF5D6268, effArc, enabled ? 0.05f : 0.0f);
-        Color bevBot  = LerpColor(0xFF4B5056, effArc, enabled ? 0.06f : 0.0f);
-        Color faceTop = 0xFF35393F;
-        Color faceBot = 0xFF2C3035;
+        Color bevTop  = LerpColor(ks.bevTop, effArc, enabled ? ks.arcTintTop : 0.0f);
+        Color bevBot  = LerpColor(ks.bevBot, effArc, enabled ? ks.arcTintBot : 0.0f);
+        Color faceTop = ks.faceTop;
+        Color faceBot = ks.faceBot;
         if (hoverLift > 0.0f) {
             bevTop  = LerpColor(bevTop,  0xFFFFFFFF, hoverLift);
             bevBot  = LerpColor(bevBot,  0xFFFFFFFF, hoverLift);
@@ -274,24 +361,20 @@ void DrawFLKnob(
             faceBot = LerpColor(faceBot, 0xFFFFFFFF, hoverLift * 0.6f);
         }
         if (!enabled) {
-            bevTop  = 0xFF44484C;
-            bevBot  = 0xFF3C4044;
-            faceTop = 0xFF313438;
-            faceBot = 0xFF2A2D31;
+            if (ks.hash() == DefaultKnobStyle().hash()) {
+                bevTop = 0xFF44484C; bevBot = 0xFF3C4044; faceTop = 0xFF313438; faceBot = 0xFF2A2D31;
+            } else {
+                bevTop  = LerpColor(ks.bevTop, 0xFF44484Cu, 0.55f);
+                bevBot  = LerpColor(ks.bevBot, 0xFF3C4044u, 0.55f);
+                faceTop = LerpColor(ks.faceTop, 0xFF313438u, 0.55f);
+                faceBot = LerpColor(ks.faceBot, 0xFF2A2D31u, 0.55f);
+            }
         }
-        c.drawStraightBevelKnobCap(cx, cy, capR, bevTop, bevBot, faceTop, faceBot, 0xFF2A2E33, 0xFF7D8288);
+        drawKnobCapByStyle(c, cx, cy, ks, g, bevTop, bevBot, faceTop, faceBot);
     }
 
-    // 4. Crisp radial line pointer on cap
-    const float angRad = (startDeg + sweepDeg * val) * kDegToRad;
-    const float cosA = std::cos(angRad);
-    const float sinA = std::sin(angRad);
-    Color ptrCol = !enabled ? 0xFF53575C : (hovered ? 0xFFFFE5B8 : 0xFFF7BE6D);
-    c.drawLineAA(cx + (capR * 0.26f) * cosA, cy + (capR * 0.26f) * sinA,
-                 cx + (capR * 0.92f) * cosA, cy + (capR * 0.92f) * sinA,
-                 1.60f, ptrCol);
+    drawKnobPointer(c, cx, cy, ks, g, val, !enabled ? ks.pointerDisabled : (hovered ? ks.pointerHover : ks.pointer));
 
-    // Optional clickable Polarity Micro-Pill (+/-, +, -) at top-right shoulder of knob
     if (polarityBadge && polarityBadge[0]) {
         int bx = static_cast<int>(std::lround(cx + outerR - 1.0f));
         int by = static_cast<int>(std::lround(cy - outerR - 4.0f));
@@ -309,7 +392,6 @@ void DrawFLKnob(
         c.drawQuickText(pb.centerX(), static_cast<float>(pb.y) + 0.2f, polarityBadge, pFg, ps, TextAlign::Center);
     }
 
-    // 5. Upright OpenSans-CondLight 11 label
     if (!label.empty()) {
         const std::string& disp = (hovered && !hoverValueText.empty() && enabled) ? hoverValueText : label;
         Color lblCol = !enabled ? 0xFF595E63 : (hovered ? 0xFFF2F4F6 : 0xFFC2C7CC);
@@ -941,6 +1023,10 @@ void DrawFLMaximusKnobStaticBody(
     bool enabled,
     Color arcColor)
 {
+    if (ActiveKnobStyleHash() != DefaultKnobStyle().hash()) {
+        DrawFLKnobStaticBody(c, cx, cy, std::max(4.0f, outerRadius - ActiveKnobStyle().rimExtra), enabled, arcColor);
+        return;
+    }
     const float startDeg = 135.0f;
     const float sweepDeg = 270.0f;
     const float scale = outerRadius / 23.0f;
@@ -982,6 +1068,12 @@ void DrawFLMaximusKnobDynamicOverlay(
     float labelFontSize,
     Color labelColor)
 {
+    if (ActiveKnobStyleHash() != DefaultKnobStyle().hash()) {
+        DrawFLKnobDynamicOverlay(c, cx, cy, std::max(4.0f, outerRadius - ActiveKnobStyle().rimExtra),
+                                 normalized01, bipolar, enabled, label, false, arcColor,
+                                 nullptr, nullptr, false, labelOffsetY, labelFontSize, labelColor);
+        return;
+    }
     const float val = std::clamp(normalized01, 0.0f, 1.0f);
     const float startDeg = 135.0f;
     const float sweepDeg = 270.0f;
@@ -1042,6 +1134,12 @@ void DrawFLMaximusKnob(
     float labelFontSize,
     Color labelColor)
 {
+    if (ActiveKnobStyleHash() != DefaultKnobStyle().hash()) {
+        DrawFLKnob(c, cx, cy, std::max(4.0f, outerRadius - ActiveKnobStyle().rimExtra),
+                   normalized01, bipolar, enabled, hovered, label, "", false, arcColor,
+                   nullptr, nullptr, false, labelOffsetY, labelFontSize, labelColor);
+        return;
+    }
     // Exact 1:1 Image-Line TVectorWheel (46x46 => outerRadius=23.0f, 38x38 => outerRadius=19.0f):
     // StartAngle = 3.92699 rad (225 deg / 7:30 clock), Sweep = 270 deg to 4:30 clock
     // RailStyle = VWR_FlatGauge (crisp flat radial cuts!), CapStyle = VWC_Bevelled (curved 3D spherical crescent!),
