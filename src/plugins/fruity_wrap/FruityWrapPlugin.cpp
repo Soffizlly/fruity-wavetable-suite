@@ -432,9 +432,7 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     auto& hub = link::FruityLinkHub::Instance();
     m_instanceUid = hub.generateUid();
     m_hubSlot = hub.registerWrap(m_instanceUid);
-    if (m_inPatcher) {
-        ensureAutoLink();
-    }
+    ensureAutoLink();
     syncToLinkHub();
 
     if (m_host) {
@@ -589,7 +587,6 @@ void FruityWrapPlugin::updateSidechainRegistration() noexcept {
 }
 
 void FruityWrapPlugin::ensureAutoLink() noexcept {
-    if (!m_inPatcher) return;
     if (m_effRenderActive.load(std::memory_order_relaxed) ||
         m_manualTargetOverride.load(std::memory_order_relaxed)) {
         return;
@@ -597,7 +594,9 @@ void FruityWrapPlugin::ensureAutoLink() noexcept {
     auto& hub = link::FruityLinkHub::Instance();
     uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
     if (curTgt == 0 || !hub.isWavetableActive(curTgt)) {
-        uint64_t def = hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Wrap);
+        uint64_t def = m_inPatcher
+            ? hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Wrap)
+            : hub.findSameMixerTrackWavetable(m_mixerTrackIdx, link::LinkRole::Wrap);
         if (def != 0) {
             m_targetWtUid.store(def, std::memory_order_relaxed);
             if (m_modFromWtUid.load(std::memory_order_relaxed) == def) {
@@ -694,9 +693,9 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
                 m_window.detach();
                 EditorHandle = 0;
             } else {
-                if (m_mixerTrackIdx < 0) {
-                    m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
-                }
+                const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trk >= 0) m_mixerTrackIdx = trk;
+                ensureAutoLink();
                 updateSidechainRegistration();
                 m_window.attach(Value, this);
                 EditorHandle = (HWND)(m_window.nativeHandle());
@@ -742,6 +741,10 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
             if (Value & RCV_SideIOCleared) {
                 m_registeredScIndex = 0;
                 updateSidechainRegistration();
+            }
+            {
+                const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trk >= 0) m_mixerTrackIdx = trk;
             }
             if (m_window.isOpen()) m_window.requestRepaint();
             return 0;
@@ -808,14 +811,18 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
             return 0;
 
         case FPD_ContextInfoChanged:
-            if (m_host && (Index == CI_TrackColor || Index < 0)) {
-                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
-                if (trk != 0) {
-                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
-                    m_themeSpec.hasHostTrackColor = true;
-                    resolveLayoutFromDoc();
-                    ++m_layoutRevision;
-                    if (m_window.isOpen()) m_window.requestRepaint();
+            if (m_host) {
+                const int trkIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trkIdx >= 0) m_mixerTrackIdx = trkIdx;
+                if (Index == CI_TrackColor || Index < 0) {
+                    const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                    if (trk != 0) {
+                        m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                        m_themeSpec.hasHostTrackColor = true;
+                        resolveLayoutFromDoc();
+                        ++m_layoutRevision;
+                        if (m_window.isOpen()) m_window.requestRepaint();
+                    }
                 }
             }
             return 0;
@@ -872,9 +879,8 @@ void _stdcall FruityWrapPlugin::Idle_Public() {
         }
     }
 #endif
-    if (m_mixerTrackIdx < 0) {
-        m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
-    }
+    const int curTrk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+    if (curTrk >= 0) m_mixerTrackIdx = curTrk;
 
     auto& hub = link::FruityLinkHub::Instance();
     // Adopt external one-click claim if user clicked "Warp" pill on Fruity Wavetable
@@ -889,9 +895,7 @@ void _stdcall FruityWrapPlugin::Idle_Public() {
         }
     }
 
-    if (m_inPatcher) {
-        ensureAutoLink();
-    }
+    ensureAutoLink();
 
     uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
     if (curTgt != 0 && !hub.isWavetableActive(curTgt)) {
@@ -1103,32 +1107,29 @@ void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestB
         }
     }
 
-    // 2. Automatic Cable Tracer on Main Input 1 (Patcher yellow audio cable -> direct Wavetable coupling!)
+    // 2. Automatic Cable / Mixer Insert Tracer on Main Input 1 -> direct Wavetable coupling!
     bool inAllZero = false;
     const bool inSilentOrBeacon = link::CableTracer::IsBufferSilentOrBeacon(srcStereo, Length, &inAllZero);
-    link::CableTraceMatch trace{};
+    link::CableTraceMatch trace = hub.traceIncomingCable(
+        srcStereo, Length, m_hubSlot, -1, m_targetWtUid.load(std::memory_order_relaxed));
     bool hubNeedsSync = (prevScActive != (scStereo != nullptr));
 
-    if (m_inPatcher) {
-        trace = hub.traceIncomingCable(
-            srcStereo, Length, m_hubSlot, -1, m_targetWtUid.load(std::memory_order_relaxed));
-        if (trace.wavetableUid != 0) {
-            m_silentUnplugBlocks = 0;
-            if (!m_manualTargetOverride.load(std::memory_order_relaxed)) {
-                const uint64_t prevTgt = m_targetWtUid.exchange(trace.wavetableUid, std::memory_order_relaxed);
-                m_cableAutoLinked.store(true, std::memory_order_relaxed);
-                if (prevTgt != trace.wavetableUid) {
-                    hubNeedsSync = true;
-                }
-            }
-        } else if (!inSilentOrBeacon && !m_manualTargetOverride.load(std::memory_order_relaxed) &&
-                   m_targetWtUid.load(std::memory_order_relaxed) != 0)
-        {
-            if (++m_silentUnplugBlocks >= 4) {
-                m_targetWtUid.store(0, std::memory_order_relaxed);
-                m_cableAutoLinked.store(false, std::memory_order_relaxed);
+    if (trace.wavetableUid != 0) {
+        m_silentUnplugBlocks = 0;
+        if (!m_manualTargetOverride.load(std::memory_order_relaxed)) {
+            const uint64_t prevTgt = m_targetWtUid.exchange(trace.wavetableUid, std::memory_order_relaxed);
+            m_cableAutoLinked.store(true, std::memory_order_relaxed);
+            if (prevTgt != trace.wavetableUid) {
                 hubNeedsSync = true;
             }
+        }
+    } else if (!inSilentOrBeacon && !m_manualTargetOverride.load(std::memory_order_relaxed) &&
+               m_targetWtUid.load(std::memory_order_relaxed) != 0)
+    {
+        if (++m_silentUnplugBlocks >= 4) {
+            m_targetWtUid.store(0, std::memory_order_relaxed);
+            m_cableAutoLinked.store(false, std::memory_order_relaxed);
+            hubNeedsSync = true;
         }
     }
 
@@ -1150,6 +1151,8 @@ void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestB
             directCtx.voiceSnap = &voiceSnap;
             directCtx.wtBlob = retainedWtBlob;
             directCtx.subBlockOffset = trace.subBlockOffset;
+            directCtx.channelGainL = trace.channelGainL;
+            directCtx.channelGainR = trace.channelGainR;
             hasDirectCtx = true;
         }
     }
@@ -1733,7 +1736,7 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
         auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, curTgt);
         std::vector<std::string> items;
-        items.push_back("Auto (Detect Patcher Cable)");
+        items.push_back("Auto (Detect Cable / Mixer)");
         int curIdx = m_manualTargetOverride.load(std::memory_order_relaxed) ? -1 : 0;
         for (size_t i = 0; i < wts.size(); ++i) {
             items.push_back(wts[i].displayName);

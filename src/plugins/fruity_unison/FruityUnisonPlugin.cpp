@@ -346,7 +346,9 @@ void FruityUnisonPlugin::ensureAutoLink() noexcept {
     auto& hub = link::FruityLinkHub::Instance();
     uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
     if (curTgt == 0 || !hub.isWavetableActive(curTgt)) {
-        uint64_t def = hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Unison);
+        uint64_t def = m_inPatcher
+            ? hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Unison)
+            : hub.findSameMixerTrackWavetable(m_mixerTrackIdx, link::LinkRole::Unison);
         if (def != 0) {
             m_targetWtUid.store(def, std::memory_order_relaxed);
             syncToLinkHub();
@@ -401,9 +403,8 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
                 m_window.detach();
                 EditorHandle = 0;
             } else {
-                if (m_mixerTrackIdx < 0) {
-                    m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
-                }
+                const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trk >= 0) m_mixerTrackIdx = trk;
                 ensureAutoLink();
                 m_window.attach(Value, this);
                 EditorHandle = (HWND)(m_window.nativeHandle());
@@ -504,14 +505,18 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
             return 1;
 
         case FPD_ContextInfoChanged:
-            if (m_host && (Index == CI_TrackColor || Index < 0)) {
-                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
-                if (trk != 0) {
-                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
-                    m_themeSpec.hasHostTrackColor = true;
-                    resolveLayoutFromDoc();
-                    ++m_layoutRevision;
-                    if (m_window.isOpen()) m_window.requestRepaint();
+            if (m_host) {
+                const int trkIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trkIdx >= 0) m_mixerTrackIdx = trkIdx;
+                if (Index == CI_TrackColor || Index < 0) {
+                    const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                    if (trk != 0) {
+                        m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                        m_themeSpec.hasHostTrackColor = true;
+                        resolveLayoutFromDoc();
+                        ++m_layoutRevision;
+                        if (m_window.isOpen()) m_window.requestRepaint();
+                    }
                 }
             }
             return 0;
@@ -540,9 +545,8 @@ void _stdcall FruityUnisonPlugin::Idle_Public() {
         }
     }
 #endif
-    if (m_mixerTrackIdx < 0) {
-        m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
-    }
+    const int curTrk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+    if (curTrk >= 0) m_mixerTrackIdx = curTrk;
     auto& hub = link::FruityLinkHub::Instance();
     const uint64_t prev = m_targetWtUid.load(std::memory_order_relaxed);
     bool hubChanged = false;
@@ -740,6 +744,8 @@ void _stdcall FruityUnisonPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS Des
             directCtx.subBlockOffset = trace.subBlockOffset;
             directCtx.hasUpstreamWarp = trace.hasUpstreamWarp;
             directCtx.upstreamWarp = trace.upstreamWarp;
+            directCtx.channelGainL = trace.channelGainL;
+            directCtx.channelGainR = trace.channelGainR;
             hasDirectCtx = true;
         }
     }

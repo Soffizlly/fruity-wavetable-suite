@@ -85,7 +85,7 @@ public:
     bool isContinuousDragActive() const noexcept override { return m_draggingParam >= 0 || m_scrubbingViewer; }
     void onUserScaleChanged(float newUserScale) override;
 
-    bool canAcceptDrop() const noexcept override { return m_inPatcher; }
+    bool canAcceptDrop() const noexcept override { return true; }
     void onDragHover(bool hovering) override { m_dragHovering = hovering; }
     void onFileDropped(const std::string& utf8FilePath) override;
 

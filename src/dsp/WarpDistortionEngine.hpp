@@ -21,6 +21,8 @@ struct DirectWavetableWarpContext {
     const link::SharedWavetableBlob* wtBlob = nullptr;
     const ExternalOscillatorSource* extModOsc = nullptr;
     int subBlockOffset = 0;
+    float channelGainL = 1.0f;
+    float channelGainR = 1.0f;
 };
 
 // ============================================================================
@@ -455,8 +457,8 @@ public:
                     sumR += y * gR;
                 }
 
-                warpedL = sumL;
-                warpedR = sumR;
+                warpedL = sumL * directCtx->channelGainL;
+                warpedR = sumR * directCtx->channelGainR;
             } else if (hasPhaseOrAmpWarp) {
                 // --- PATH B: Studio-Grade Audio-Domain Stereo PSOLA Phase-Warp, Zero-Wrap FM & 8-Pole I/Q Hilbert Engine ---
                 float extModL = 0.0f;

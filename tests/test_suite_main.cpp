@@ -555,24 +555,109 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
               "Fruity Warp Distortion FWD4 state must persist per-knob polarities, distortion parameters & Mixer sidechain index");
     }
 
-    // 2. Full Default FL Studio Mixer Mode for Fruity Warp Distortion (Fruity Wavetable stays Patcher-Only!)
+    // 2. Standalone Channel Rack Fruity Wavetable + Channel-to-Mixer Coupling (NO Patcher required!)
     {
         MockFruityHost hostNonPatcher(8);
         fwt::plugins::FruityWavetablePlugin standaloneWt(90, &hostNonPatcher);
         fwt::plugins::FruityWrapPlugin      mixerWarp(91, &hostNonPatcher);
-        CHECK(!standaloneWt.isHostedInPatcher(), "Fruity Wavetable outside Patcher must detect !isHostedInPatcher()");
-        CHECK(!mixerWarp.isHostedInPatcher(), "Fruity Warp Distortion outside Patcher must run in Default FL Mixer mode!");
+        fwt::plugins::FruityUnisonPlugin    mixerUni(92, &hostNonPatcher);
+        CHECK(!standaloneWt.isHostedInPatcher(), "Fruity Wavetable outside Patcher detects !isHostedInPatcher()");
+        CHECK(!mixerWarp.isHostedInPatcher(), "Fruity Warp Distortion outside Patcher runs in Default FL Mixer mode!");
+        CHECK(standaloneWt.canAcceptDrop(), "Standalone Channel Rack Fruity Wavetable must accept .wav drag & drop!");
 
+        standaloneWt.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        mixerWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        mixerUni.Dispatcher(FPD_SetSampleRate, 0, 48000);
+
+        // Verify full vector UI renders (NOT Patcher-only notice) when !isHostedInPatcher()
+        {
+            fwt::ui::VectorCanvas wtUi(standaloneWt.preferredWidth(), standaloneWt.preferredHeight());
+            standaloneWt.onRender(wtUi);
+            uint64_t distinctColors = 0;
+            uint32_t lastCol = 0;
+            const size_t npx = static_cast<size_t>(wtUi.physWidth()) * static_cast<size_t>(wtUi.physHeight());
+            for (size_t i = 0; i < npx; ++i) {
+                if (wtUi.pixels()[i] != lastCol) { lastCol = wtUi.pixels()[i]; ++distinctColors; }
+            }
+            CHECK(distinctColors > 500, "Standalone Channel Rack Fruity Wavetable must render full vector UI!");
+        }
+
+        // Trigger a note directly in Channel Rack (non-Patcher host) and verify clean audio + gain-aware Mixer coupling
         TVoiceParams vp{};
         vp.InitLevels  = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
         vp.FinalLevels = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
-        CHECK(standaloneWt.TriggerVoice(&vp, 1) == FVH_Null, "Fruity Wavetable outside Patcher must refuse voice triggers");
-        std::vector<StereoFrame> wtBuf(128);
-        int wtLen = 128;
-        standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
-        CHECK(wtLen == 0, "Fruity Wavetable outside Patcher must output Length = 0");
+        CHECK(standaloneWt.TriggerVoice(&vp, 1) != FVH_Null, "Standalone Channel Rack Fruity Wavetable must accept voice triggers!");
 
-        // F. Neutral 0-Latency Bit-Exact Passthrough in Default FL Mixer mode
+        constexpr float kChanGainL = 0.78125f; // Default FL Channel Rack 78% volume
+        constexpr float kChanGainR = 0.62f;    // Slight Channel Rack pan
+        constexpr int kBlk = 256;
+        std::vector<StereoFrame> wtBuf(kBlk), scaledBuf(kBlk), warpOut(kBlk), uniOut(kBlk);
+
+        // Neutral Mixer Warp must auto-link to Channel Rack Wavetable across 10 blocks and preserve (gL, gR) scaling!
+        float maxCoupledErr = 0.0f;
+        for (int b = 0; b < 10; ++b) {
+            int wtLen = kBlk;
+            std::fill(wtBuf.begin(), wtBuf.end(), StereoFrame{0.0f, 0.0f});
+            standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
+            CHECK(wtLen == kBlk, "Standalone Channel Rack Fruity Wavetable must render full audio block!");
+            for (int n = 0; n < kBlk; ++n) {
+                scaledBuf[n] = {wtBuf[n].ch[0] * kChanGainL, wtBuf[n].ch[1] * kChanGainR};
+            }
+            mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(scaledBuf.data()),
+                                 reinterpret_cast<PWAV32FS>(warpOut.data()), kBlk);
+            for (int n = 0; n < kBlk; ++n) {
+                maxCoupledErr = std::max({maxCoupledErr,
+                    std::fabs(warpOut[n].ch[0] - scaledBuf[n].ch[0]),
+                    std::fabs(warpOut[n].ch[1] - scaledBuf[n].ch[1])});
+            }
+        }
+        CHECK(computeRMS(wtBuf) > 0.05f, "Standalone Channel Rack Fruity Wavetable must output audible RMS > 0.05!");
+        CHECK(mixerWarp.linkedTargetUid() == standaloneWt.instanceUid(),
+              "Mixer Warp on same track must auto-link to gain-scaled Channel Rack Fruity Wavetable!");
+        CHECK(maxCoupledErr < 1e-4f,
+              "Gain-aware coupled neutral Mixer Warp must preserve Channel Rack Volume/Pan scaling (err=" + std::to_string(maxCoupledErr) + ")");
+
+        // Non-zero Bend on Mixer Warp must warp cleanly without NaN/clipping
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 5000, REC_UpdateValue);
+        {
+            int wtLen = kBlk;
+            standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
+            for (int n = 0; n < kBlk; ++n) scaledBuf[n] = {wtBuf[n].ch[0] * kChanGainL, wtBuf[n].ch[1] * kChanGainR};
+            mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(scaledBuf.data()),
+                                 reinterpret_cast<PWAV32FS>(warpOut.data()), kBlk);
+            CHECK(computeRMS(warpOut) > 0.04f && computeRMS(warpOut) < 2.5f,
+                  "Gain-aware coupled Mixer Warp with Bend=50% must output clean finite warped audio!");
+        }
+
+        // Mixer Unison on same track with Voices=7, Detune=30%, WT Pos Spread=50% must auto-link and render wide stereo!
+        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Voices, 7, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Detune, 3000, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_WtPosSpread, 5000, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
+        double uniSideSq = 0.0;
+        for (int b = 0; b < 6; ++b) {
+            int wtLen = kBlk;
+            standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
+            for (int n = 0; n < kBlk; ++n) scaledBuf[n] = {wtBuf[n].ch[0] * kChanGainL, wtBuf[n].ch[1] * kChanGainR};
+            mixerUni.Eff_Render(reinterpret_cast<PWAV32FS>(scaledBuf.data()),
+                                reinterpret_cast<PWAV32FS>(uniOut.data()), kBlk);
+            if (b == 5) {
+                for (int n = 0; n < kBlk; ++n) {
+                    const float s = 0.5f * (uniOut[n].ch[0] - uniOut[n].ch[1]);
+                    uniSideSq += s * s;
+                }
+            }
+        }
+        const float uniSideRms = static_cast<float>(std::sqrt(uniSideSq / kBlk));
+        CHECK(mixerUni.linkedTargetUid() == standaloneWt.instanceUid(),
+              "Mixer Unison on same track must auto-link to gain-scaled Channel Rack Fruity Wavetable!");
+        CHECK(computeRMS(uniOut) > 0.04f && uniSideRms > 0.01f,
+              "Gain-aware coupled Mixer Unison must render wide stereo direct-coupled unison audio!");
+
+        // F. Neutral 0-Latency Bit-Exact Passthrough in Default FL Mixer mode (non-Wavetable audio)
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 0, REC_UpdateValue);
+        mixerWarp.setLinkedTargetUid(0, false);
+        mixerWarp.Dispatcher(FPD_Flush, 0, 0);
         mixerWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
         std::vector<StereoFrame> dryIn(256), passOut(256);
         for (int n = 0; n < 256; ++n) {
@@ -2541,8 +2626,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.28", "VersionNumber must be 0.1.28");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.28 beta", "VersionDisplay must be v0.1.28 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.29", "VersionNumber must be 0.1.29");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.29 beta", "VersionDisplay must be v0.1.29 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {

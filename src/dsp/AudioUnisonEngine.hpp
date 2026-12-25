@@ -21,6 +21,8 @@ struct DirectWavetableUnisonContext {
     WarpParams upstreamWarp{};
     bool hasUpstreamWarp = false;
     int subBlockOffset = 0;
+    float channelGainL = 1.0f;
+    float channelGainR = 1.0f;
 };
 
 // ============================================================================
@@ -387,8 +389,8 @@ public:
                     sumNotesL += vSumL * gL;
                     sumNotesR += vSumR * gR;
                 }
-                wetDirectL = sumNotesL;
-                wetDirectR = sumNotesR;
+                wetDirectL = sumNotesL * directCtx->channelGainL;
+                wetDirectR = sumNotesR * directCtx->channelGainR;
             }
 
             float wetAudioL = 0.0f;

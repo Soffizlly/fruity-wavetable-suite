@@ -389,8 +389,9 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
                 m_window.detach();
                 EditorHandle = 0;
             } else {
-                if (m_mixerTrackIdx < 0) {
-                    m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trk != m_mixerTrackIdx) {
+                    m_mixerTrackIdx = trk;
                     link::FruityLinkHub::Instance().updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
                 }
                 m_window.attach(Value, this);
@@ -418,9 +419,15 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
             m_idleBeaconBlocksRemaining.store(8, std::memory_order_relaxed);
             return 0;
 
-        case FPD_RoutingChanged:
+        case FPD_RoutingChanged: {
+            const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+            if (trk != m_mixerTrackIdx) {
+                m_mixerTrackIdx = trk;
+                link::FruityLinkHub::Instance().updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
+            }
             m_idleBeaconBlocksRemaining.store(8, std::memory_order_relaxed);
             return 0;
+        }
 
         case FPD_PreferredNumIO:
             if (!m_inPatcher) {
@@ -436,9 +443,14 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
         case FPD_PluginLoaded:
             if (m_host) {
                 m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 2);
-                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
-                if (trk != 0) {
-                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trk != m_mixerTrackIdx) {
+                    m_mixerTrackIdx = trk;
+                    link::FruityLinkHub::Instance().updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
+                }
+                const intptr_t trkCol = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                if (trkCol != 0) {
+                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trkCol);
                     m_themeSpec.hasHostTrackColor = true;
                 }
             }
@@ -503,14 +515,21 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
             return 0;
 
         case FPD_ContextInfoChanged:
-            if (m_host && (Index == CI_TrackColor || Index < 0)) {
-                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
-                if (trk != 0) {
-                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
-                    m_themeSpec.hasHostTrackColor = true;
-                    resolveLayoutFromDoc();
-                    ++m_layoutRevision;
-                    if (m_window.isOpen()) m_window.requestRepaint();
+            if (m_host) {
+                const int trkIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trkIdx != m_mixerTrackIdx) {
+                    m_mixerTrackIdx = trkIdx;
+                    link::FruityLinkHub::Instance().updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
+                }
+                if (Index == CI_TrackColor || Index < 0) {
+                    const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                    if (trk != 0) {
+                        m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                        m_themeSpec.hasHostTrackColor = true;
+                        resolveLayoutFromDoc();
+                        ++m_layoutRevision;
+                        if (m_window.isOpen()) m_window.requestRepaint();
+                    }
                 }
             }
             return 0;
@@ -557,14 +576,11 @@ void _stdcall FruityWavetablePlugin::Idle_Public() {
         }
     }
 #endif
-    if (!m_inPatcher) return;
     auto& hub = link::FruityLinkHub::Instance();
-    if (m_mixerTrackIdx < 0) {
-        int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
-        if (trk >= 0) {
-            m_mixerTrackIdx = trk;
-            hub.updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
-        }
+    const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+    if (trk != m_mixerTrackIdx) {
+        m_mixerTrackIdx = trk;
+        hub.updateWavetableScopeHints(m_hubSlot, m_patcherWindowId, m_mixerTrackIdx);
     }
 
     std::string curLbl = hub.getWavetableLabel(m_instanceUid);
@@ -761,10 +777,6 @@ void _stdcall FruityWavetablePlugin::Eff_Render(PWAV32FS, PWAV32FS, int) {}
 
 void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length) {
     if (!DestBuffer || Length <= 0) return;
-    if (!m_inPatcher) {
-        Length = 0;
-        return;
-    }
 
     auto& hub = link::FruityLinkHub::Instance();
     if (m_params[kWTParam_Enabled].load(std::memory_order_relaxed) == 0) {
@@ -853,7 +865,7 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
 }
 
 TVoiceHandle _stdcall FruityWavetablePlugin::TriggerVoice(PVoiceParams VoiceParams, intptr_t SetTag) {
-    if (!VoiceParams || !m_inPatcher) return FVH_Null;
+    if (!VoiceParams) return FVH_Null;
     dsp::UnisonParams liveUni{};
     if (!link::FruityLinkHub::Instance().queryLinkedUnison(m_instanceUid, liveUni)) {
         liveUni.enabled = false;
@@ -1049,10 +1061,6 @@ int FruityWavetablePlugin::hitTestParam(int x, int y) const noexcept {
 void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
     ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
-    if (!m_inPatcher) {
-        ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
-        return;
-    }
 
     auto drawWTLabel = [&](int i, float x, float y, const std::string& txt, float defSz) {
         const auto& st = m_rl.lblStyle[i];
@@ -1304,7 +1312,6 @@ void FruityWavetablePlugin::onTimerTick() {
 }
 
 void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
-    if (!m_inPatcher) return;
     if (m_hubSlot >= 0) {
         link::FruityLinkHub::Instance().touchWavetable(m_hubSlot);
     }
@@ -1356,7 +1363,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
             char msg[128]{};
             std::snprintf(msg, sizeof(msg), "%s",
                           claimed ? "Linked Fruity Warp Distortion to this Wavetable"
-                                  : "Connect Fruity Warp Distortion via yellow audio cable in Patcher");
+                                  : "Route to a Mixer track (or Patcher cable) with Fruity Warp Distortion to link");
             m_host->OnHint(HostTag, msg);
         }
         Idle_Public();
@@ -1368,7 +1375,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         if (m_host) {
             char msg[128]{};
             std::snprintf(msg, sizeof(msg), "%s",
-                          claimed ? "Linked Fruity Unison to this Wavetable" : "Add Fruity Unison inside Patcher to link");
+                          claimed ? "Linked Fruity Unison to this Wavetable" : "Route to a Mixer track (or Patcher cable) with Fruity Unison to link");
             m_host->OnHint(HostTag, msg);
         }
         Idle_Public();
@@ -1380,7 +1387,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         char editBuf[256]{};
         std::snprintf(editBuf, sizeof(editBuf), "%s", m_instanceLabel.c_str());
         int dummyColor = -1;
-        char caption[] = "Rename Patcher Wavetable ID";
+        char caption[] = "Rename Wavetable Link ID";
         if (m_host->PromptEdit(-1, -1, caption, editBuf, dummyColor) && editBuf[0] != '\0') {
             editBuf[24] = '\0';
             m_instanceLabel = editBuf;
@@ -1616,7 +1623,6 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
 }
 
 void FruityWavetablePlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
     if (m_scrubbingViewer) {
         float sensitivity = mods.ctrl ? 500.0f : 150.0f;
         float delta = static_cast<float>(m_dragStartY - y) / sensitivity;
@@ -1673,7 +1679,6 @@ void FruityWavetablePlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyM
 }
 
 void FruityWavetablePlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
-    if (!m_inPatcher) return;
     int pid = hitTestParam(x, y);
     if (pid < 0 && m_rl.graph.contains(x, y)) pid = kWTParam_WtPos;
     if (pid >= 0) {
@@ -1699,14 +1704,12 @@ void FruityWavetablePlugin::onMouseLeave() {
 }
 
 void FruityWavetablePlugin::onFileDropped(const std::string& utf8FilePath) {
-    if (!m_inPatcher) return;
     if (loadWavetableFromFile(utf8FilePath)) {
         m_window.requestRepaint();
     }
 }
 
 ui::CursorKind FruityWavetablePlugin::onQueryCursor(int x, int y) const noexcept {
-    if (!m_inPatcher) return ui::CursorKind::Arrow;
     if (m_draggingParam >= 0 || m_scrubbingViewer) {
         return ui::CursorKind::SizeNS;
     }

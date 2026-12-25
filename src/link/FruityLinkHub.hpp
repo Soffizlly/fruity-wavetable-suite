@@ -158,6 +158,8 @@ struct CableTraceMatch {
     int subBlockOffset = 0;            // Exact sample offset within upstream block during FL PPQ sub-block slicing!
     bool isDirectRawWavetable = false; // True when connected directly to Fruity Wavetable with no altering FX in between
     bool hasUpstreamWarp = false;      // True when chained as Wavetable -> Warp Distortion -> Unison
+    float channelGainL = 1.0f;         // Channel Rack Volume/Pan stereo scaling (1.0 in Patcher unity cables)
+    float channelGainR = 1.0f;
     dsp::WarpParams upstreamWarp{};
 };
 
@@ -237,6 +239,11 @@ public:
         int callerMixerTrackIdx,
         LinkRole role = LinkRole::Unison,
         uint64_t excludeUid = 0) const noexcept;
+
+    // Matches an active Wavetable routed to the exact same Mixer Insert (mixerTrackIdx > 0; never Master/unassigned).
+    uint64_t findSameMixerTrackWavetable(
+        int mixerTrackIdx,
+        LinkRole role = LinkRole::Unison) const noexcept;
 
     // Visual state query (used by Fruity Wavetable's 2D/3D Graph Viewer to animate cable-connected Warp Distortion & Unison!)
     void queryLinkedState(uint64_t wavetableUid, LinkedSynthesisState& outState, bool onlyLegacySynthMode = false) const noexcept;

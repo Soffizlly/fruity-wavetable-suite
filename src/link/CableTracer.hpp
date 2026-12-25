@@ -16,8 +16,8 @@ namespace fwt::link {
 namespace CableTracer {
 
 inline constexpr float kBeaconAmplitude = 1.0e-11f;
-inline constexpr float kMinBeaconAmp    = 0.35e-11f;
-inline constexpr float kMaxBeaconAmp    = 3.00e-11f;
+inline constexpr float kMinBeaconAmp    = 0.08e-11f;
+inline constexpr float kMaxBeaconAmp    = 4.00e-11f;
 inline constexpr int   kPacketFrames    = 8;
 inline constexpr int   kMaxTraceFrames  = 4096;
 
@@ -180,6 +180,86 @@ inline int FindSubBlockOffset(
             }
         }
         if (match) return off;
+    }
+    return -1;
+}
+
+// Finds exact sample offset where subBuf is a stereo gain-scaled copy of storedBuf:
+//   subBuf[k][0] ~= gL * storedBuf[off + k][0], subBuf[k][1] ~= gR * storedBuf[off + k][1]
+// Used when FL Studio Channel Rack feeds a Mixer insert scaled by Channel Volume/Pan (e.g. default 78%).
+inline int FindProportionalSubBlockOffset(
+    const float (*storedBuf)[2],
+    int storedFrames,
+    const float (*subBuf)[2],
+    int subFrames,
+    float& outGainL,
+    float& outGainR) noexcept
+{
+    outGainL = 1.0f;
+    outGainR = 1.0f;
+    if (!storedBuf || !subBuf || subFrames < 16 || storedFrames < subFrames) return -1;
+    const int cappedStored = (storedFrames < kMaxTraceFrames) ? storedFrames : kMaxTraceFrames;
+    if (cappedStored < subFrames) return -1;
+
+    float peakSubL = 0.0f, peakSubR = 0.0f;
+    int idxL = 0, idxR = 0;
+    for (int i = 0; i < subFrames; ++i) {
+        const float aL = std::fabs(subBuf[i][0]);
+        const float aR = std::fabs(subBuf[i][1]);
+        if (aL > peakSubL) { peakSubL = aL; idxL = i; }
+        if (aR > peakSubR) { peakSubR = aR; idxR = i; }
+    }
+    const float peakMax = (peakSubL >= peakSubR) ? peakSubL : peakSubR;
+    if (peakMax < 1e-5f) return -1;
+
+    const int cMain   = (peakSubL >= peakSubR) ? 0 : 1;
+    const int cOther  = 1 - cMain;
+    const int pMain   = (cMain == 0) ? idxL : idxR;
+    const int pOther  = (cOther == 0) ? idxL : idxR;
+    const float peakOther = (cOther == 0) ? peakSubL : peakSubR;
+    const float tol = 2.5e-5f * ((peakMax > 0.05f) ? peakMax : 0.05f);
+    const int maxOffset = cappedStored - subFrames;
+
+    for (int off = 0; off <= maxOffset; ++off) {
+        const float sMain = storedBuf[off + pMain][cMain];
+        if (std::fabs(sMain) < 1e-5f) continue;
+        const float dMain = subBuf[pMain][cMain];
+        if ((dMain * sMain) <= 0.0f) continue;
+        const float gMain = dMain / sMain;
+        if (gMain < 0.02f || gMain > 4.0f) continue;
+
+        float gOther = gMain;
+        if (peakOther >= 1e-5f) {
+            const float sOther = storedBuf[off + pOther][cOther];
+            if (std::fabs(sOther) < 1e-5f) continue;
+            gOther = subBuf[pOther][cOther] / sOther;
+            if (gOther < 0.0f || gOther > 4.0f) continue;
+        } else {
+            float srcOtherPeak = 0.0f;
+            for (int k = 0; k < subFrames; k += 8) {
+                const float av = std::fabs(storedBuf[off + k][cOther]);
+                if (av > srcOtherPeak) srcOtherPeak = av;
+            }
+            gOther = (srcOtherPeak < 1e-5f) ? gMain : 0.0f;
+        }
+
+        const float gL = (cMain == 0) ? gMain : gOther;
+        const float gR = (cMain == 1) ? gMain : gOther;
+
+        bool match = true;
+        for (int t = 0; t < 16; ++t) {
+            const int k = (t * (subFrames - 1)) / 15;
+            if (std::fabs(subBuf[k][0] - gL * storedBuf[off + k][0]) > tol ||
+                std::fabs(subBuf[k][1] - gR * storedBuf[off + k][1]) > tol) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            outGainL = gL;
+            outGainR = gR;
+            return off;
+        }
     }
     return -1;
 }

@@ -467,9 +467,7 @@ void FruityLinkHub::updateWavetableScopeHints(int slot, uint64_t explicitScopeId
     auto& s = m_mem->wavetables[slot];
     if (!s.active.load(std::memory_order_acquire)) return;
 
-    if (mixerTrackIdx >= 0) {
-        s.mixerTrackIndex.store(mixerTrackIdx, std::memory_order_release);
-    }
+    s.mixerTrackIndex.store(mixerTrackIdx, std::memory_order_release);
     uint64_t prevScope = s.explicitScopeId.load(std::memory_order_acquire);
     if (prevScope != explicitScopeId) {
         s.explicitScopeId.store(explicitScopeId, std::memory_order_release);
@@ -875,6 +873,19 @@ CableTraceMatch FruityLinkHub::traceIncomingCable(
                 res.wavetableSlot = i;
                 res.subBlockOffset = subOff;
                 res.isDirectRawWavetable = true;
+                res.channelGainL = 1.0f;
+                res.channelGainR = 1.0f;
+                return true;
+            }
+            float gL = 1.0f, gR = 1.0f;
+            const int propOff = CableTracer::FindProportionalSubBlockOffset(wt.lastAudioBuf, storedFrames, srcStereo, numFrames, gL, gR);
+            if (propOff >= 0) {
+                res.wavetableUid = wt.uid.load(std::memory_order_acquire);
+                res.wavetableSlot = i;
+                res.subBlockOffset = propOff;
+                res.isDirectRawWavetable = true;
+                res.channelGainL = gL;
+                res.channelGainR = gR;
                 return true;
             }
         }
@@ -1156,6 +1167,34 @@ uint64_t FruityLinkHub::findDefaultTargetWavetable(
                          (editorOpen ? (1ULL << 48) : 0ULL) |
                          (touchOrd & 0x0000FFFFFFFFFFFFULL);
 
+        if (bestUid == 0 || score > bestScore) {
+            bestUid = uid;
+            bestScore = score;
+        }
+    }
+    return bestUid;
+}
+
+uint64_t FruityLinkHub::findSameMixerTrackWavetable(
+    int mixerTrackIdx,
+    LinkRole role) const noexcept
+{
+    if (mixerTrackIdx <= 0) return 0; // Only match dedicated Mixer inserts (1..512), never Master (0) or unassigned (-1)
+    uint64_t bestUid = 0;
+    uint64_t bestScore = 0;
+    for (int i = 0; i < kMaxLinkedInstances; ++i) {
+        const auto& s = m_mem->wavetables[i];
+        if (!s.active.load(std::memory_order_acquire)) continue;
+        if (s.explicitScopeId.load(std::memory_order_acquire) != 0) continue; // Ignore Wavetables scoped inside a Patcher window
+        if (s.mixerTrackIndex.load(std::memory_order_acquire) != mixerTrackIdx) continue;
+        const uint64_t uid = s.uid.load(std::memory_order_acquire);
+        if (uid == 0) continue;
+        const bool unclaimed = !isWavetableClaimedByRole(uid, role);
+        const bool editorOpen = (s.editorHwnd.load(std::memory_order_acquire) != 0);
+        const uint64_t touchOrd = s.lastTouchOrder.load(std::memory_order_relaxed);
+        const uint64_t score = (unclaimed  ? (1ULL << 52) : 0ULL) |
+                               (editorOpen ? (1ULL << 48) : 0ULL) |
+                               (touchOrd & 0x0000FFFFFFFFFFFFULL);
         if (bestUid == 0 || score > bestScore) {
             bestUid = uid;
             bestScore = score;
