@@ -20,6 +20,7 @@
 
 #include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
+#include "../../ui/layout/WidgetParts.hpp"
 #include <unordered_set>
 
 namespace fwt::plugins {
@@ -179,6 +180,12 @@ private:
         std::string slotBadgeLblOverride;
         std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
+        ui::layout::TextWidgetStyle titleStyle[3]{}; // phase, mod, out
+        ui::layout::TextWidgetStyle lblStyle[3]{};   // link, mod_x, mod_y
+        ui::FLWidgets::ControlSurfaceStyle panelStyle[3]{}; // phase, vfx, out
+        ui::FLWidgets::ControlSurfaceStyle slotBadgeStyle{}, wrapPillStyle{}, unisonPillStyle{};
+        ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, enableStyle{}, tab2DStyle{}, tab3DStyle{};
+        ui::FLWidgets::ControlSurfaceStyle wtDropStyle{}, modXDropStyle{}, modYDropStyle{};
     };
 
     ResolvedWTLayout m_rl;

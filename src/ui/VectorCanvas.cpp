@@ -150,7 +150,7 @@ private:
             m_cache.clear();
         }
 
-        int hTenths = std::clamp(static_cast<int>(std::lround(effPixelHeight * 10.0f)), 40, 4000);
+        int hTenths = std::clamp(static_cast<int>(std::lround(effPixelHeight * 10.0f)), 15, 4000);
         int aspPct  = std::clamp(static_cast<int>(std::lround(aspect * 100.0f)), 40, 250);
         int wgtPct  = std::clamp(static_cast<int>(std::lround(weight * 20.0f)), 0, 25);
 

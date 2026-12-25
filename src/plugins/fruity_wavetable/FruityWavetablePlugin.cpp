@@ -259,9 +259,42 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     readPt("lbl_mod_y",      r.lblModYX,    r.lblModYY,    &r.lblHidden[2],   &r.lblModY);
     readPt("version_corner", r.versionX,    r.versionY,    &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
     if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
-        float fs = w->propFloat("fontSize", 0.0f);
-        if (fs > 2.0f) r.versionStyle.heightPx = fs;
+        auto vs = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, r.versionStyle, r.versionTextCol, ui::TextAlign::Right, 0, "#8C8E92");
+        if (vs.overridden) {
+            r.versionStyle = vs.font;
+            r.versionTextCol = vs.color;
+            r.versionX += vs.offsetX;
+            r.versionY += vs.offsetY;
+        }
     }
+
+    const ui::QuickFontStyle kDefTitleSt{ui::QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
+    const ui::QuickFontStyle kDefLblSt{ui::QuickFontFace::SegoeUI, 11.5f, 1.0f, 0.0f, 0.0f, 0.0f};
+    const ui::QuickFontStyle kDefLinkSt{ui::QuickFontFace::SegoeUI, 12.0f, 1.0f, 0.0f, 0.0f, 0.0f};
+    const ui::QuickFontStyle kDefPillSt{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.40f};
+    const ui::QuickFontStyle kDefTabSt{ui::QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, 0.55f, 0.0f, 0.45f};
+    const ui::QuickFontStyle kDefDropSt{ui::QuickFontFace::SegoeUI, 11.0f, 1.0f, 0.15f, 0.0f, 0.15f};
+    static const char* const kTitleIds[3] = {"title_phase", "title_mod", "title_out"};
+    static const char* const kLblIds[3]   = {"lbl_link", "lbl_mod_x", "lbl_mod_y"};
+    static const char* const kPanelIds[3] = {"panel_phase", "panel_vfx", "panel_out"};
+    for (int i = 0; i < 3; ++i) {
+        if (const auto* w = m_layoutDoc.findWidget(kTitleIds[i]))
+            r.titleStyle[i] = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, kDefTitleSt, 0xFFA8B0B8u, ui::TextAlign::Left, 0, "@textSection");
+        if (const auto* w = m_layoutDoc.findWidget(kLblIds[i]))
+            r.lblStyle[i] = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, i == 0 ? kDefLinkSt : kDefLblSt, r.textLabelCol, ui::TextAlign::Left, 0, "@textLabel");
+        if (const auto* w = m_layoutDoc.findWidget(kPanelIds[i]))
+            r.panelStyle[i] = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefTitleSt, 0, true);
+    }
+    if (const auto* w = m_layoutDoc.findWidget("slot_badge"))  r.slotBadgeStyle  = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, {ui::QuickFontFace::Arial, 11.0f, 0.94f, 0.55f, 0.0f, 0.30f}, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("wrap_pill"))   r.wrapPillStyle   = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("unison_pill")) r.unisonPillStyle = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("zoom_pill"))   r.zoomPillStyle   = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("enable_hit"))  r.enableStyle     = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("tab_2d"))      r.tab2DStyle      = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefTabSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("tab_3d"))      r.tab3DStyle      = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefTabSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("wt_dropdown")) r.wtDropStyle     = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefDropSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("mod_x_drop"))  r.modXDropStyle   = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefDropSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("mod_y_drop"))  r.modYDropStyle   = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefDropSt, 0, false);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
         {"panel_phase", 1}, {"panel_vfx", 1}, {"panel_out", 1},
@@ -1021,6 +1054,25 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         return;
     }
 
+    auto drawWTLabel = [&](int i, float x, float y, const std::string& txt, float defSz) {
+        const auto& st = m_rl.lblStyle[i];
+        if (st.overridden) {
+            c.drawQuickText(x + st.offsetX, y + st.offsetY, txt, st.color, st.font, st.align);
+        } else {
+            c.drawTextRole(x, y, txt, defSz, m_rl.textLabelCol, ui::FontRole::UIRegular, ui::TextAlign::Left);
+        }
+    };
+    auto drawWTTitle = [&](int i, float x, float y, const std::string& txt) {
+        const auto& st = m_rl.titleStyle[i];
+        if (st.overridden) {
+            ui::FLWidgets::DrawFLSectionTitle(c, x + st.offsetX, y + st.offsetY, txt,
+                                              st.hasColor ? st.color : 0xFFA8B0B8u,
+                                              st.hasFont ? &st.font : nullptr);
+        } else {
+            ui::FLWidgets::DrawFLSectionTitle(c, x, y, txt);
+        }
+    };
+
     const uint64_t kBackdropKey = 0x57545F42475F3130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
@@ -1028,24 +1080,23 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         // 1. Static Upper Tab Strip (#262B30) + Toolbar Strip (#2E343A)
         c.fillRect(0, 0, m_canvasW, 28, m_rl.tabStripBgCol);
         c.fillRect(0, 27, m_canvasW, 1, m_rl.grooveDarkCol);
-        if (!m_rl.lblHidden[0])
-            c.drawTextRole(m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f, m_rl.textLabelCol, ui::FontRole::UIRegular, ui::TextAlign::Left);
+        if (!m_rl.lblHidden[0]) drawWTLabel(0, m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f);
 
         c.fillRect(0, 28, m_canvasW, 36, m_rl.panelToolbarCol);
         c.fillRect(0, 63, m_canvasW, 1, m_rl.grooveDarkCol);
 
         // 2. Static Lower Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
-        if (!m_rl.panelHidden[0]) c.drawFLFlatPanel(m_rl.panelPhase.x, m_rl.panelPhase.y, m_rl.panelPhase.w, m_rl.panelPhase.h, m_rl.panelMainCol);
-        if (!m_rl.panelHidden[1]) c.drawFLFlatPanel(m_rl.panelVfx.x, m_rl.panelVfx.y, m_rl.panelVfx.w, m_rl.panelVfx.h, m_rl.panelMainCol);
-        if (!m_rl.panelHidden[2]) c.drawFLFlatPanel(m_rl.panelOut.x, m_rl.panelOut.y, m_rl.panelOut.w, m_rl.panelOut.h, m_rl.panelMainCol);
+        if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.panelPhase, m_rl.panelMainCol, m_rl.panelStyle[0]);
+        if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.panelVfx,   m_rl.panelMainCol, m_rl.panelStyle[1]);
+        if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.panelOut,   m_rl.panelMainCol, m_rl.panelStyle[2]);
         c.applyFLVectorGradient(ui::RectI{0, 268, m_canvasW, m_canvasH - 268}, -70.0f, 8.0f, 0.46f, 0.40f);
 
-        if (!m_rl.titleHidden[0]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
-        if (!m_rl.titleHidden[1]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleModX,   m_rl.titleModY,   m_rl.titleMod);
-        if (!m_rl.titleHidden[2]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleOutX,   m_rl.titleOutY,   m_rl.titleOut);
+        if (!m_rl.titleHidden[0]) drawWTTitle(0, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
+        if (!m_rl.titleHidden[1]) drawWTTitle(1, m_rl.titleModX,   m_rl.titleModY,   m_rl.titleMod);
+        if (!m_rl.titleHidden[2]) drawWTTitle(2, m_rl.titleOutX,   m_rl.titleOutY,   m_rl.titleOut);
 
-        if (!m_rl.lblHidden[1]) c.drawTextRole(m_rl.lblModXX, m_rl.lblModXY, m_rl.lblModX, 11.5f, m_rl.textLabelCol, ui::FontRole::UIRegular);
-        if (!m_rl.lblHidden[2]) c.drawTextRole(m_rl.lblModYX, m_rl.lblModYY, m_rl.lblModY, 11.5f, m_rl.textLabelCol, ui::FontRole::UIRegular);
+        if (!m_rl.lblHidden[1]) drawWTLabel(1, m_rl.lblModXX, m_rl.lblModXY, m_rl.lblModX, 11.5f);
+        if (!m_rl.lblHidden[2]) drawWTLabel(2, m_rl.lblModYX, m_rl.lblModYY, m_rl.lblModY, 11.5f);
         if (!m_rl.versionHidden) ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
                                                                     m_rl.versionTextOverride, &m_rl.versionStyle);
 
@@ -1065,16 +1116,24 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     const ui::RectI pBoxes[4] = {m_rl.octBox, m_rl.semBox, m_rl.finBox, m_rl.crsBox};
     const int pIds[4] = {kWTParam_Octave, kWTParam_Semitones, kWTParam_Fine, kWTParam_Coarse};
 
-    auto drawLinkPill = [&](const ui::RectI& r, const std::string& txt, bool linked) {
+    auto drawLinkPill = [&](const ui::RectI& r, const std::string& txt, bool linked, const ui::FLWidgets::ControlSurfaceStyle& ps) {
+        const bool ov = ps.overridden;
+        ui::Color onTop = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFFFFFFFFu, 0.08f) : 0xFFF5A333;
+        ui::Color onBot = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFF000000u, 0.12f) : 0xFFE4881A;
+        ui::Color offTop = (ov && ps.bgColor != 0) ? ps.bgColor : 0xFF23272C;
+        ui::Color offBot = ui::LerpColor(offTop, 0xFF000000u, 0.12f);
+        ui::Color bd = (ov && ps.borderColor != 0) ? ps.borderColor : m_rl.grooveDarkCol;
+        float rad = (ov && ps.cornerRadius >= 0.0f) ? ps.cornerRadius : 2.0f;
         c.fillRoundedRectGradient(static_cast<float>(r.x), static_cast<float>(r.y),
                                   static_cast<float>(r.w), static_cast<float>(r.h),
-                                  2.0f,
-                                  linked ? 0xFFF5A333 : 0xFF23272C,
-                                  linked ? 0xFFE4881A : 0xFF1F2327,
-                                  m_rl.grooveDarkCol, 1.0f);
-        ui::QuickFontStyle st{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, linked ? 0.65f : 0.45f, 0.0f, 0.40f};
-        c.drawQuickText(r.centerX(), static_cast<float>(r.y) + 2.5f, txt,
-                        linked ? 0xFF1A1D21 : 0xFF7D838A, st, ui::TextAlign::Center);
+                                  rad, linked ? onTop : offTop, linked ? onBot : offBot, bd, 1.0f);
+        ui::QuickFontStyle st = (ov && ps.hasFont) ? ps.font
+            : ui::QuickFontStyle{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, linked ? 0.65f : 0.45f, 0.0f, 0.40f};
+        ui::Color fg = (ov && ps.textColor != 0) ? ps.textColor : (linked ? 0xFF1A1D21 : 0xFF7D838A);
+        float ty = (ov && ps.hasFont)
+            ? (static_cast<float>(r.y) + (static_cast<float>(r.h) - (st.heightPx + 2.0f)) * 0.5f + ps.textOffsetY)
+            : (static_cast<float>(r.y) + 2.5f + (ov ? ps.textOffsetY : 0.0f));
+        c.drawQuickText(r.centerX() + (ov ? ps.textOffsetX : 0.0f), ty, txt, fg, st, ui::TextAlign::Center);
     };
 
     auto drawGraphWidget = [&]() {
@@ -1139,25 +1198,25 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         const size_t prefixCnt = ui::layout::computeStaticPrefixCount(zSorted);
         auto drawOne = [&](const ui::layout::WidgetSpec& w) {
             const std::string& id = w.id;
-            if (id == "panel_phase") c.drawFLFlatPanel(m_rl.panelPhase.x, m_rl.panelPhase.y, m_rl.panelPhase.w, m_rl.panelPhase.h, m_rl.panelMainCol);
-            else if (id == "panel_vfx") c.drawFLFlatPanel(m_rl.panelVfx.x, m_rl.panelVfx.y, m_rl.panelVfx.w, m_rl.panelVfx.h, m_rl.panelMainCol);
-            else if (id == "panel_out") c.drawFLFlatPanel(m_rl.panelOut.x, m_rl.panelOut.y, m_rl.panelOut.w, m_rl.panelOut.h, m_rl.panelMainCol);
-            else if (id == "lbl_link") c.drawTextRole(m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f, m_rl.textLabelCol, ui::FontRole::UIRegular, ui::TextAlign::Left);
-            else if (id == "title_phase") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
-            else if (id == "title_mod") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleModX, m_rl.titleModY, m_rl.titleMod);
-            else if (id == "title_out") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleOutX, m_rl.titleOutY, m_rl.titleOut);
-            else if (id == "lbl_mod_x") c.drawTextRole(m_rl.lblModXX, m_rl.lblModXY, m_rl.lblModX, 11.5f, m_rl.textLabelCol, ui::FontRole::UIRegular);
-            else if (id == "lbl_mod_y") c.drawTextRole(m_rl.lblModYX, m_rl.lblModYY, m_rl.lblModY, 11.5f, m_rl.textLabelCol, ui::FontRole::UIRegular);
+            if (id == "panel_phase") ui::layout::drawStyledFlatPanel(c, m_rl.panelPhase, m_rl.panelMainCol, m_rl.panelStyle[0]);
+            else if (id == "panel_vfx") ui::layout::drawStyledFlatPanel(c, m_rl.panelVfx, m_rl.panelMainCol, m_rl.panelStyle[1]);
+            else if (id == "panel_out") ui::layout::drawStyledFlatPanel(c, m_rl.panelOut, m_rl.panelMainCol, m_rl.panelStyle[2]);
+            else if (id == "lbl_link") drawWTLabel(0, m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f);
+            else if (id == "title_phase") drawWTTitle(0, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
+            else if (id == "title_mod") drawWTTitle(1, m_rl.titleModX, m_rl.titleModY, m_rl.titleMod);
+            else if (id == "title_out") drawWTTitle(2, m_rl.titleOutX, m_rl.titleOutY, m_rl.titleOut);
+            else if (id == "lbl_mod_x") drawWTLabel(1, m_rl.lblModXX, m_rl.lblModXY, m_rl.lblModX, 11.5f);
+            else if (id == "lbl_mod_y") drawWTLabel(2, m_rl.lblModYX, m_rl.lblModYY, m_rl.lblModY, 11.5f);
             else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
-            else if (id == "slot_badge") ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_rl.slotBadgeLblOverride.empty() ? m_instanceLabel : m_rl.slotBadgeLblOverride, true);
-            else if (id == "wrap_pill") drawLinkPill(m_rl.wrapPill, m_rl.wrapPillLbl, m_uiHasWrap.load());
-            else if (id == "unison_pill") drawLinkPill(m_rl.unisonPill, m_rl.unisonPillLbl, m_uiHasUnison.load());
-            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, enabled, false);
-            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, enabled, m_hoverEnable);
-            else if (id == "tab_2d") ui::FLWidgets::DrawFLTab(c, m_rl.tab2D, m_rl.tab2DLbl, !m_view3D, m_rl.accentCol);
-            else if (id == "tab_3d") ui::FLWidgets::DrawFLTab(c, m_rl.tab3D, m_rl.tab3DLbl, m_view3D, m_rl.accentCol);
+            else if (id == "slot_badge") ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_rl.slotBadgeLblOverride.empty() ? m_instanceLabel : m_rl.slotBadgeLblOverride, true, m_rl.slotBadgeStyle.overridden ? &m_rl.slotBadgeStyle : nullptr);
+            else if (id == "wrap_pill") drawLinkPill(m_rl.wrapPill, m_rl.wrapPillLbl, m_uiHasWrap.load(), m_rl.wrapPillStyle);
+            else if (id == "unison_pill") drawLinkPill(m_rl.unisonPill, m_rl.unisonPillLbl, m_uiHasUnison.load(), m_rl.unisonPillStyle);
+            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, enabled, false, m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr, nullptr);
+            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, enabled, m_hoverEnable, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
+            else if (id == "tab_2d") ui::FLWidgets::DrawFLTab(c, m_rl.tab2D, m_rl.tab2DLbl, !m_view3D, m_rl.accentCol, m_rl.tab2DStyle.overridden ? &m_rl.tab2DStyle : nullptr);
+            else if (id == "tab_3d") ui::FLWidgets::DrawFLTab(c, m_rl.tab3D, m_rl.tab3DLbl, m_view3D, m_rl.accentCol, m_rl.tab3DStyle.overridden ? &m_rl.tab3DStyle : nullptr);
             else if (id == "open_btn") ui::FLWidgets::DrawFLStepButton(c, m_rl.openBtn, m_rl.openLbl, false, m_rl.openBtnParts.overridden ? &m_rl.openBtnParts : nullptr);
-            else if (id == "wt_dropdown") ui::FLWidgets::DrawFLDropdown(c, m_rl.wtDropdown, wtSnap ? wtSnap->name() : "Basic Shapes", false, false, true);
+            else if (id == "wt_dropdown") ui::FLWidgets::DrawFLDropdown(c, m_rl.wtDropdown, wtSnap ? wtSnap->name() : "Basic Shapes", false, false, true, m_rl.wtDropStyle.overridden ? &m_rl.wtDropStyle : nullptr);
             else if (id == "prev_btn") ui::FLWidgets::DrawFLStepButton(c, m_rl.prevBtn, m_rl.prevLbl, false, m_rl.prevBtnParts.overridden ? &m_rl.prevBtnParts : nullptr);
             else if (id == "next_btn") ui::FLWidgets::DrawFLStepButton(c, m_rl.nextBtn, m_rl.nextLbl, false, m_rl.nextBtnParts.overridden ? &m_rl.nextBtnParts : nullptr);
             else if (id == "oct_box" || id == "sem_box" || id == "fin_box" || id == "crs_box") {
@@ -1174,8 +1233,8 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "rand_phase_knob") drawKnobAt(2);
             else if (id == "pan_knob") drawKnobAt(3);
             else if (id == "level_knob") drawKnobAt(4);
-            else if (id == "mod_x_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modXDrop, dsp::VoiceModTargetName(core.modXTarget), m_hoveredParam == kWTParam_ModXTarget);
-            else if (id == "mod_y_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget);
+            else if (id == "mod_x_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modXDrop, dsp::VoiceModTargetName(core.modXTarget), m_hoveredParam == kWTParam_ModXTarget, false, true, m_rl.modXDropStyle.overridden ? &m_rl.modXDropStyle : nullptr);
+            else if (id == "mod_y_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget, false, true, m_rl.modYDropStyle.overridden ? &m_rl.modYDropStyle : nullptr);
             else ui::layout::LayoutRenderer::renderSingleWidget(c, w, m_themeSpec, 0, false);
         };
 
@@ -1193,25 +1252,27 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         return;
     }
 
-    if (!m_rl.topHidden[0]) ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_rl.slotBadgeLblOverride.empty() ? m_instanceLabel : m_rl.slotBadgeLblOverride, true);
-    if (!m_rl.topHidden[1]) drawLinkPill(m_rl.wrapPill,   m_rl.wrapPillLbl,   m_uiHasWrap.load());
-    if (!m_rl.topHidden[2]) drawLinkPill(m_rl.unisonPill, m_rl.unisonPillLbl, m_uiHasUnison.load());
+    if (!m_rl.topHidden[0]) ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_rl.slotBadgeLblOverride.empty() ? m_instanceLabel : m_rl.slotBadgeLblOverride, true, m_rl.slotBadgeStyle.overridden ? &m_rl.slotBadgeStyle : nullptr);
+    if (!m_rl.topHidden[1]) drawLinkPill(m_rl.wrapPill,   m_rl.wrapPillLbl,   m_uiHasWrap.load(),   m_rl.wrapPillStyle);
+    if (!m_rl.topHidden[2]) drawLinkPill(m_rl.unisonPill, m_rl.unisonPillLbl, m_uiHasUnison.load(), m_rl.unisonPillStyle);
 
     if (!m_rl.topHidden[3] || !m_rl.topHidden[4])
         ui::FLWidgets::DrawFLTopEnableAndZoom(
             c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom,
-            m_rl.enableHit, enabled, m_hoverEnable);
+            m_rl.enableHit, enabled, m_hoverEnable,
+            m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
+            m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
 
     if (m_view3D) {
-        if (!m_rl.topHidden[5]) ui::FLWidgets::DrawFLTab(c, m_rl.tab2D, m_rl.tab2DLbl, false, m_rl.accentCol);
-        if (!m_rl.topHidden[6]) ui::FLWidgets::DrawFLTab(c, m_rl.tab3D, m_rl.tab3DLbl, true,  m_rl.accentCol);
+        if (!m_rl.topHidden[5]) ui::FLWidgets::DrawFLTab(c, m_rl.tab2D, m_rl.tab2DLbl, false, m_rl.accentCol, m_rl.tab2DStyle.overridden ? &m_rl.tab2DStyle : nullptr);
+        if (!m_rl.topHidden[6]) ui::FLWidgets::DrawFLTab(c, m_rl.tab3D, m_rl.tab3DLbl, true,  m_rl.accentCol, m_rl.tab3DStyle.overridden ? &m_rl.tab3DStyle : nullptr);
     } else {
-        if (!m_rl.topHidden[6]) ui::FLWidgets::DrawFLTab(c, m_rl.tab3D, m_rl.tab3DLbl, false, m_rl.accentCol);
-        if (!m_rl.topHidden[5]) ui::FLWidgets::DrawFLTab(c, m_rl.tab2D, m_rl.tab2DLbl, true,  m_rl.accentCol);
+        if (!m_rl.topHidden[6]) ui::FLWidgets::DrawFLTab(c, m_rl.tab3D, m_rl.tab3DLbl, false, m_rl.accentCol, m_rl.tab3DStyle.overridden ? &m_rl.tab3DStyle : nullptr);
+        if (!m_rl.topHidden[5]) ui::FLWidgets::DrawFLTab(c, m_rl.tab2D, m_rl.tab2DLbl, true,  m_rl.accentCol, m_rl.tab2DStyle.overridden ? &m_rl.tab2DStyle : nullptr);
     }
 
     if (!m_rl.barHidden[0]) ui::FLWidgets::DrawFLStepButton(c, m_rl.openBtn, m_rl.openLbl, false, m_rl.openBtnParts.overridden ? &m_rl.openBtnParts : nullptr);
-    if (!m_rl.barHidden[1]) ui::FLWidgets::DrawFLDropdown(c, m_rl.wtDropdown, wtSnap ? wtSnap->name() : "Basic Shapes", false, false, true);
+    if (!m_rl.barHidden[1]) ui::FLWidgets::DrawFLDropdown(c, m_rl.wtDropdown, wtSnap ? wtSnap->name() : "Basic Shapes", false, false, true, m_rl.wtDropStyle.overridden ? &m_rl.wtDropStyle : nullptr);
     if (!m_rl.barHidden[2]) ui::FLWidgets::DrawFLStepButton(c, m_rl.prevBtn, m_rl.prevLbl, false, m_rl.prevBtnParts.overridden ? &m_rl.prevBtnParts : nullptr);
     if (!m_rl.barHidden[3]) ui::FLWidgets::DrawFLStepButton(c, m_rl.nextBtn, m_rl.nextLbl, false, m_rl.nextBtnParts.overridden ? &m_rl.nextBtnParts : nullptr);
 
@@ -1232,8 +1293,8 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         if (!m_rl.knobHidden[i]) drawKnobAt(i);
     }
 
-    if (!m_rl.modXHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.modXDrop, dsp::VoiceModTargetName(core.modXTarget), m_hoveredParam == kWTParam_ModXTarget);
-    if (!m_rl.modYHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.modYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget);
+    if (!m_rl.modXHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.modXDrop, dsp::VoiceModTargetName(core.modXTarget), m_hoveredParam == kWTParam_ModXTarget, false, true, m_rl.modXDropStyle.overridden ? &m_rl.modXDropStyle : nullptr);
+    if (!m_rl.modYHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.modYDrop, dsp::VoiceModTargetName(core.modYTarget), m_hoveredParam == kWTParam_ModYTarget, false, true, m_rl.modYDropStyle.overridden ? &m_rl.modYDropStyle : nullptr);
 
     ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
 }

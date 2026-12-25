@@ -206,6 +206,10 @@ private:
         std::string tabDelayLbl = "DELAY", tabPhaseLbl = "PHASE", tabImpulseLbl = "IMPULSE";
         std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
+        ui::FLWidgets::ControlSurfaceStyle panelStyle[5]{}; // graph, rack, band, mod, master
+        ui::FLWidgets::ControlSurfaceStyle presetDropStyle{}, topoDropStyle{}, routingDropStyle{}, modDstDropStyle{};
+        ui::FLWidgets::ControlSurfaceStyle tabDelayStyle{}, tabPhaseStyle{}, tabImpulseStyle{};
+        ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, enableStyle{};
         bool topHidden[10]{}; // prev, preset, next, delay, phase, impulse, heat, sc, zoom, enable
         bool customZOrder = false;
 

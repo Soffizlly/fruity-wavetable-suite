@@ -57,11 +57,11 @@ void drawKnobLabelWithStyle(
     if (ls && ls->hidden) return;
     if (text.empty()) return;
 
-    const float effFs = (ls && ls->fontSize > 2.0f) ? ls->fontSize : ((labelFontSize > 2.0f) ? labelFontSize : 11.0f);
+    const float effFs = (ls && ls->fontSize >= 2.0f) ? ls->fontSize : ((labelFontSize >= 2.0f) ? labelFontSize : 11.0f);
     QuickFontStyle st{
         (ls && ls->hasFontFace) ? ls->fontFace : QuickFontFace::OpenSansCondLight,
         effFs,
-        1.0f,
+        (ls && ls->hasAspect) ? ls->aspect : 1.0f,
         (ls && ls->weight >= 0.0f) ? ls->weight : 0.50f,
         (ls && ls->italic > -90.0f) ? ls->italic : 0.0f,
         (ls && ls->tracking > -90.0f) ? ls->tracking : 0.50f
@@ -112,36 +112,60 @@ void DrawFLTopEnableAndZoom(
     bool zoomHovered,
     const RectI& enableRect,
     bool enabled,
-    bool enableHovered)
+    bool enableHovered,
+    const ControlSurfaceStyle* zoomStyle,
+    const ControlSurfaceStyle* enableStyle)
 {
     if (zoomRect.w > 0 && zoomRect.h > 0) {
-        Color zTop = zoomHovered ? 0xFF363C44 : 0xFF282D33;
-        Color zBot = zoomHovered ? 0xFF2D3239 : 0xFF22262B;
+        const bool zo = (zoomStyle && zoomStyle->overridden);
+        Color zTop = (zo && zoomStyle->bgColor != 0)
+            ? (zoomHovered ? LerpColor(zoomStyle->bgColor, 0xFFFFFFFFu, 0.12f) : zoomStyle->bgColor)
+            : (zoomHovered ? 0xFF363C44 : 0xFF282D33);
+        Color zBot = (zo && zoomStyle->bgColor != 0)
+            ? (zoomHovered ? LerpColor(zoomStyle->bgColor, 0xFF000000u, 0.08f) : LerpColor(zoomStyle->bgColor, 0xFF000000u, 0.16f))
+            : (zoomHovered ? 0xFF2D3239 : 0xFF22262B);
+        Color zBd  = (zo && zoomStyle->borderColor != 0) ? zoomStyle->borderColor : 0xFF171A1E;
+        float zRad = (zo && zoomStyle->cornerRadius >= 0.0f) ? zoomStyle->cornerRadius : 2.5f;
         c.fillRoundedRectGradient(
             static_cast<float>(zoomRect.x), static_cast<float>(zoomRect.y),
             static_cast<float>(zoomRect.w), static_cast<float>(zoomRect.h),
-            2.5f, zTop, zBot, 0xFF171A1E, 1.0f);
+            zRad, zTop, zBot, zBd, 1.0f);
         char zTxt[16]{};
         std::snprintf(zTxt, sizeof(zTxt), "%d%%", static_cast<int>(std::lround(currentUserScale * 100.0f)));
-        QuickFontStyle zSt{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.55f, 0.0f, 0.30f};
-        float zy = static_cast<float>(zoomRect.y) + (static_cast<float>(zoomRect.h) - 13.0f) * 0.5f;
-        c.drawQuickText(zoomRect.centerX(), zy, zTxt, zoomHovered ? 0xFFF0F4F8 : 0xFFC2C8CE, zSt, TextAlign::Center);
+        QuickFontStyle zSt = (zo && zoomStyle->hasFont)
+            ? zoomStyle->font
+            : QuickFontStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.55f, 0.0f, 0.30f};
+        float zy = (zo && zoomStyle->hasFont)
+            ? (static_cast<float>(zoomRect.y) + (static_cast<float>(zoomRect.h) - (zSt.heightPx + 2.0f)) * 0.5f + zoomStyle->textOffsetY)
+            : (static_cast<float>(zoomRect.y) + (static_cast<float>(zoomRect.h) - 13.0f) * 0.5f + (zo ? zoomStyle->textOffsetY : 0.0f));
+        Color zFg = zoomHovered ? 0xFFF0F4F8 : ((zo && zoomStyle->textColor != 0) ? zoomStyle->textColor : 0xFFC2C8CE);
+        c.drawQuickText(zoomRect.centerX() + (zo ? zoomStyle->textOffsetX : 0.0f), zy, zTxt, zFg, zSt, TextAlign::Center);
     }
 
     if (enableRect.w > 0 && enableRect.h > 0) {
+        const bool eo = (enableStyle && enableStyle->overridden);
         const float ledCx = static_cast<float>(enableRect.right()) - 9.0f;
         const float ledCy = enableRect.centerY();
-        QuickFontStyle enStyle{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.52f, 0.0f, 0.35f};
-        Color txtCol = enableHovered ? 0xFFF2F5F8 : (enabled ? 0xFFD4DAE0 : 0xFF8E959C);
-        c.drawQuickText(ledCx - 10.5f, ledCy - 6.5f, "Enable", txtCol, enStyle, TextAlign::Right);
+        QuickFontStyle enStyle = (eo && enableStyle->hasFont)
+            ? enableStyle->font
+            : QuickFontStyle{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.52f, 0.0f, 0.35f};
+        Color baseTxt = (eo && enableStyle->textColor != 0) ? enableStyle->textColor : (enabled ? 0xFFD4DAE0 : 0xFF8E959C);
+        Color txtCol = enableHovered ? 0xFFF2F5F8 : baseTxt;
+        float ey = (eo && enableStyle->hasFont)
+            ? (ledCy - enStyle.heightPx * 0.55f)
+            : (ledCy - 6.5f);
+        ey += (eo ? enableStyle->textOffsetY : 0.0f);
+        c.drawQuickText(ledCx - 10.5f + (eo ? enableStyle->textOffsetX : 0.0f), ey, "Enable", txtCol, enStyle, TextAlign::Right);
 
         c.fillCircle(ledCx, ledCy, 6.8f, 0xFF171A1E);
-        c.strokeCircle(ledCx, ledCy, 5.8f, 1.1f, enableHovered ? 0xFF6B737B : 0xFF4B5157);
+        c.strokeCircle(ledCx, ledCy, 5.8f, 1.1f, enableHovered ? 0xFF6B737B : ((eo && enableStyle->borderColor != 0) ? enableStyle->borderColor : 0xFF4B5157));
         if (enabled) {
-            c.fillCircleGradient(ledCx, ledCy, 4.3f, 0xFFFFC247, 0xFFE67E12);
+            Color ledTop = (eo && enableStyle->activeColor != 0) ? LerpColor(enableStyle->activeColor, 0xFFFFFFFFu, 0.25f) : 0xFFFFC247;
+            Color ledBot = (eo && enableStyle->activeColor != 0) ? LerpColor(enableStyle->activeColor, 0xFF000000u, 0.15f) : 0xFFE67E12;
+            c.fillCircleGradient(ledCx, ledCy, 4.3f, ledTop, ledBot);
             c.fillCircle(ledCx - 1.1f, ledCy - 1.1f, 1.1f, 0xCCFFF0CC);
         } else {
-            c.fillCircle(ledCx, ledCy, 4.1f, 0xFF2B3035);
+            c.fillCircle(ledCx, ledCy, 4.1f, (eo && enableStyle->bgColor != 0) ? enableStyle->bgColor : 0xFF2B3035);
         }
     }
 }
@@ -151,16 +175,28 @@ void DrawFLTab(
     const RectI& rect,
     const std::string& title,
     bool active,
-    Color activeTextColor)
+    Color activeTextColor,
+    const ControlSurfaceStyle* style)
 {
-    Color fill = active ? FLTheme::kPanelToolbar : 0xFF202429;
-    Color border = FLTheme::kGrooveDark;
-    c.drawFLChamferTab(rect.x, rect.y, rect.w, rect.h, 8, fill, border, active);
+    const bool ov = (style && style->overridden);
+    Color fill = active
+        ? ((ov && style->activeColor != 0) ? style->activeColor : ((ov && style->bgColor != 0) ? style->bgColor : FLTheme::kPanelToolbar))
+        : ((ov && style->bgColor != 0) ? style->bgColor : 0xFF202429);
+    Color border = (ov && style->borderColor != 0) ? style->borderColor : FLTheme::kGrooveDark;
+    const int chamfer = (ov && style->cornerRadius >= 0.0f) ? static_cast<int>(std::lround(style->cornerRadius)) : 8;
+    c.drawFLChamferTab(rect.x, rect.y, rect.w, rect.h, chamfer, fill, border, active);
 
-    Color txtCol = active ? activeTextColor : 0xFF9EA4AA;
-    QuickFontStyle st{QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, active ? 0.65f : 0.45f, 0.0f, 0.45f};
-    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f;
-    c.drawQuickText(rect.centerX(), ty, title, txtCol, st, TextAlign::Center);
+    Color txtCol = active
+        ? ((ov && style->textColor != 0) ? style->textColor : activeTextColor)
+        : ((ov && style->textColor != 0) ? WithAlpha(style->textColor, 0xB8) : 0xFF9EA4AA);
+    QuickFontStyle st = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, active ? 0.65f : 0.45f, 0.0f, 0.45f};
+    float ty = (ov && style->hasFont)
+        ? (static_cast<float>(rect.y) + (static_cast<float>(rect.h) - (st.heightPx + 1.5f)) * 0.5f)
+        : (static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f);
+    ty += (ov ? style->textOffsetY : 0.0f);
+    c.drawQuickText(rect.centerX() + (ov ? style->textOffsetX : 0.0f), ty, title, txtCol, st, TextAlign::Center);
 }
 
 namespace {
@@ -484,13 +520,15 @@ void DrawFLMicroKnob(
     float normalized01,
     bool bipolar,
     bool hovered,
-    const std::string& bottomLabel)
+    const std::string& bottomLabel,
+    const ControlSurfaceStyle* style)
 {
     // Exact replica of VFX Envelope / Fruity Envelope Controller / Slicex bottom ATT DEC SUS REL outline knobs!
+    const bool ov = (style && style->overridden);
     float val = std::clamp(normalized01, 0.0f, 1.0f);
-    Color ringCol = hovered ? FLTheme::kTextBright : FLTheme::kMicroKnobRing;
-    c.fillCircle(cx, cy, radius, 0xFF23292E);
-    c.strokeCircle(cx, cy, radius, 1.3f, ringCol);
+    Color ringCol = hovered ? FLTheme::kTextBright : ((ov && style->activeColor != 0) ? style->activeColor : FLTheme::kMicroKnobRing);
+    c.fillCircle(cx, cy, radius, (ov && style->bgColor != 0) ? style->bgColor : 0xFF23292E);
+    c.strokeCircle(cx, cy, radius, 1.3f, (ov && style->borderColor != 0) ? style->borderColor : ringCol);
     if (bipolar) {
         c.fillCircle(cx, cy - radius - 2.5f, 1.0f, FLTheme::kTextMuted);
     }
@@ -499,9 +537,13 @@ void DrawFLMicroKnob(
     c.drawLineAA(cx, cy, cx + (radius - 0.8f) * std::cos(angRad), cy + (radius - 0.8f) * std::sin(angRad), 1.4f, ringCol);
 
     if (!bottomLabel.empty()) {
-        c.drawTextRole(cx, cy + radius + 3.0f, bottomLabel, 10.5f,
-                       hovered ? FLTheme::kTextBright : FLTheme::kTextLabel,
-                       FontRole::FLCondensed, TextAlign::Center);
+        Color tc = hovered ? FLTheme::kTextBright : ((ov && style->textColor != 0) ? style->textColor : FLTheme::kTextLabel);
+        if (ov && style->hasFont) {
+            c.drawQuickText(cx + style->textOffsetX, cy + radius + 3.0f + style->textOffsetY, bottomLabel, tc, style->font, TextAlign::Center);
+        } else {
+            c.drawTextRole(cx + (ov ? style->textOffsetX : 0.0f), cy + radius + 3.0f + (ov ? style->textOffsetY : 0.0f), bottomLabel, 10.5f,
+                           tc, FontRole::FLCondensed, TextAlign::Center);
+        }
     }
 }
 
@@ -516,11 +558,18 @@ void DrawFLBurgundyReadout(
     // Exact native FL Studio Burgundy TVectorDigiWheel (100% upright digits, soft rounded pill corners, subtle dark stroke chevrons!)
     const bool hideLbl = parts && parts->labelHidden;
     if (!leftLabel.empty() && !hideLbl) {
-        const float lfs = (parts && parts->labelFontSize > 2.0f) ? parts->labelFontSize : 11.5f;
+        const float lfs = (parts && parts->labelFontSize >= 2.0f) ? parts->labelFontSize : 11.5f;
         const Color lcol = (parts && parts->labelColor != 0) ? parts->labelColor : 0xFFB8BDC2u;
         const float lox = parts ? parts->labelOffsetX : 0.0f;
         const float loy = parts ? parts->labelOffsetY : 0.0f;
-        QuickFontStyle ls{QuickFontFace::OpenSansCondLight, lfs, 1.0f, 0.50f, 0.0f, 0.40f};
+        QuickFontStyle ls{
+            (parts && parts->hasFontFace) ? parts->fontFace : QuickFontFace::OpenSansCondLight,
+            lfs,
+            (parts && parts->hasAspect) ? parts->aspect : 1.0f,
+            (parts && parts->weight >= 0.0f) ? parts->weight : 0.50f,
+            (parts && parts->italic > -90.0f) ? parts->italic : 0.0f,
+            (parts && parts->tracking > -90.0f) ? parts->tracking : 0.40f
+        };
         c.drawQuickText(static_cast<float>(boxRect.x) - 5.0f + lox, static_cast<float>(boxRect.y) + 4.0f + loy,
                         leftLabel, lcol, ls, TextAlign::Right);
     }
@@ -539,12 +588,19 @@ void DrawFLBurgundyReadout(
         rad, topC, botC, bdC, 1.0f);
 
     // 100% upright (italic = 0.0f!) clean light-regular sans digits + optical lift for "--" / "-"
-    const float vfs = (parts && parts->valueFontSize > 2.0f) ? parts->valueFontSize : 12.5f;
+    const float vfs = (parts && parts->valueFontSize >= 2.0f) ? parts->valueFontSize : 12.5f;
     const Color vcol = (parts && parts->valueColor != 0) ? parts->valueColor : 0xFFF5ECEEu;
     const float vox = parts ? parts->valueOffsetX : 0.0f;
     const float voy = parts ? parts->valueOffsetY : 0.0f;
     const float opticalLift = (valueStr == "--" || valueStr == "-") ? -1.5f : 0.0f;
-    QuickFontStyle vs{QuickFontFace::SegoeUI, vfs, 1.0f, 0.12f, 0.0f, 0.15f};
+    QuickFontStyle vs{
+        (parts && parts->hasFontFace) ? parts->fontFace : QuickFontFace::SegoeUI,
+        vfs,
+        (parts && parts->hasAspect) ? parts->aspect : 1.0f,
+        (parts && parts->weight >= 0.0f) ? parts->weight : 0.12f,
+        (parts && parts->italic > -90.0f) ? parts->italic : 0.0f,
+        (parts && parts->tracking > -90.0f) ? parts->tracking : 0.15f
+    };
     float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - (vfs + 2.5f)) * 0.5f + opticalLift + voy;
     const float chevSpace = (parts && parts->chevronsHidden) ? 0.0f : 10.0f;
     c.drawQuickText(static_cast<float>(boxRect.x) + (static_cast<float>(boxRect.w) - chevSpace) * 0.5f + vox,
@@ -584,12 +640,19 @@ void DrawFLOgunReadout(
         static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
         rad, topC, botC, bdC, 1.0f);
 
-    const float fontSz = (parts && parts->valueFontSize > 2.0f) ? parts->valueFontSize : ((boxRect.w < 52) ? 11.5f : 13.0f);
+    const float fontSz = (parts && parts->valueFontSize >= 2.0f) ? parts->valueFontSize : ((boxRect.w < 52) ? 11.5f : 13.0f);
     const Color vcol = (parts && parts->valueColor != 0) ? parts->valueColor : 0xFFF4F6F8u;
     const float vox = parts ? parts->valueOffsetX : 0.0f;
     const float voy = parts ? parts->valueOffsetY : 0.0f;
     const float opticalLift = (valueStr == "--" || valueStr == "-") ? -1.5f : 0.0f;
-    QuickFontStyle vs{QuickFontFace::SegoeUI, fontSz, 1.0f, 0.12f, 0.0f, 0.10f};
+    QuickFontStyle vs{
+        (parts && parts->hasFontFace) ? parts->fontFace : QuickFontFace::SegoeUI,
+        fontSz,
+        (parts && parts->hasAspect) ? parts->aspect : 1.0f,
+        (parts && parts->weight >= 0.0f) ? parts->weight : 0.12f,
+        (parts && parts->italic > -90.0f) ? parts->italic : 0.0f,
+        (parts && parts->tracking > -90.0f) ? parts->tracking : 0.10f
+    };
     float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - (fontSz + 2.5f)) * 0.5f + opticalLift + voy;
     const float chevSpace = (parts && parts->chevronsHidden) ? 0.0f : 11.0f;
     c.drawQuickText(static_cast<float>(boxRect.x) + (static_cast<float>(boxRect.w) - chevSpace) * 0.5f + vox,
@@ -607,11 +670,18 @@ void DrawFLOgunReadout(
 
     const bool hideLbl = parts && parts->labelHidden;
     if (!bottomOrLeftLabel.empty() && !hideLbl) {
-        const float lfs = (parts && parts->labelFontSize > 2.0f) ? parts->labelFontSize : 11.0f;
+        const float lfs = (parts && parts->labelFontSize >= 2.0f) ? parts->labelFontSize : 11.0f;
         const Color lcol = (parts && parts->labelColor != 0) ? parts->labelColor : 0xFFC2C7CCu;
         const float lox = parts ? parts->labelOffsetX : 0.0f;
         const float loy = parts ? parts->labelOffsetY : 0.0f;
-        QuickFontStyle ls{QuickFontFace::OpenSansCondLight, lfs, 1.0f, 0.50f, 0.0f, 0.45f};
+        QuickFontStyle ls{
+            (parts && parts->hasFontFace) ? parts->fontFace : QuickFontFace::OpenSansCondLight,
+            lfs,
+            (parts && parts->hasAspect) ? parts->aspect : 1.0f,
+            (parts && parts->weight >= 0.0f) ? parts->weight : 0.50f,
+            (parts && parts->italic > -90.0f) ? parts->italic : 0.0f,
+            (parts && parts->tracking > -90.0f) ? parts->tracking : 0.45f
+        };
         if (labelBelow) {
             c.drawQuickText(boxRect.centerX() + lox, static_cast<float>(boxRect.bottom()) + 3.0f + loy,
                             bottomOrLeftLabel, lcol, ls, TextAlign::Center);
@@ -626,17 +696,25 @@ void DrawFLSageSlotBadge(
     VectorCanvas& c,
     const RectI& boxRect,
     const std::string& text,
-    bool active)
+    bool active,
+    const ControlSurfaceStyle* style)
 {
-    Color bg = active ? FLTheme::kFLAmber : 0xFF3E4248;
-    Color fg = active ? 0xFF1A1D21 : 0xFFB8BDC2;
+    const bool ov = (style && style->overridden);
+    Color bg = active
+        ? ((ov && style->activeColor != 0) ? style->activeColor : ((ov && style->bgColor != 0) ? style->bgColor : FLTheme::kFLAmber))
+        : ((ov && style->bgColor != 0) ? style->bgColor : 0xFF3E4248);
+    Color fg = (ov && style->textColor != 0) ? style->textColor : (active ? 0xFF1A1D21 : 0xFFB8BDC2);
+    Color bd = (ov && style->borderColor != 0) ? style->borderColor : FLTheme::kGrooveDark;
+    float rad = (ov && style->cornerRadius >= 0.0f) ? style->cornerRadius : 2.0f;
     c.fillRoundedRectGradient(
         static_cast<float>(boxRect.x), static_cast<float>(boxRect.y),
         static_cast<float>(boxRect.w), static_cast<float>(boxRect.h),
-        2.0f, bg, LerpColor(bg, 0xFF000000, 0.14f), FLTheme::kGrooveDark, 1.0f);
-    QuickFontStyle st{QuickFontFace::Arial, 11.0f, 0.94f, active ? 0.55f : 0.25f, 0.0f, 0.30f};
-    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - 13.0f) * 0.5f;
-    c.drawQuickText(boxRect.centerX(), ty, text, fg, st, TextAlign::Center);
+        rad, bg, LerpColor(bg, 0xFF000000, 0.14f), bd, 1.0f);
+    QuickFontStyle st = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::Arial, 11.0f, 0.94f, active ? 0.55f : 0.25f, 0.0f, 0.30f};
+    float ty = static_cast<float>(boxRect.y) + (static_cast<float>(boxRect.h) - (st.heightPx + 2.0f)) * 0.5f + (ov ? style->textOffsetY : 0.0f);
+    c.drawQuickText(boxRect.centerX() + (ov ? style->textOffsetX : 0.0f), ty, text, fg, st, TextAlign::Center);
 }
 
 void DrawFLDropdown(
@@ -645,18 +723,31 @@ void DrawFLDropdown(
     const std::string& text,
     bool hovered,
     bool showPrevNextArrows,
-    bool enabled)
+    bool enabled,
+    const ControlSurfaceStyle* style)
 {
-    Color topC = !enabled ? 0xFF23272B : (hovered ? 0xFF32373D : 0xFF272B30);
-    Color botC = !enabled ? 0xFF212428 : (hovered ? 0xFF2B3035 : 0xFF23272B);
+    const bool ov = (style && style->overridden);
+    Color baseBg = (ov && style->bgColor != 0) ? style->bgColor : 0xFF272B30;
+    Color topC = (ov && style->bgColor != 0)
+        ? (!enabled ? LerpColor(baseBg, 0xFF000000u, 0.10f) : (hovered ? LerpColor(baseBg, 0xFFFFFFFFu, 0.10f) : baseBg))
+        : (!enabled ? 0xFF23272B : (hovered ? 0xFF32373D : 0xFF272B30));
+    Color botC = (ov && style->bgColor != 0)
+        ? (!enabled ? LerpColor(baseBg, 0xFF000000u, 0.18f) : (hovered ? LerpColor(baseBg, 0xFF000000u, 0.06f) : LerpColor(baseBg, 0xFF000000u, 0.14f)))
+        : (!enabled ? 0xFF212428 : (hovered ? 0xFF2B3035 : 0xFF23272B));
+    Color bd = (ov && style->borderColor != 0) ? style->borderColor : 0xFF191C20;
+    float rad = (ov && style->cornerRadius >= 0.0f) ? style->cornerRadius : 2.0f;
     c.fillRoundedRectGradient(
         static_cast<float>(rect.x), static_cast<float>(rect.y),
         static_cast<float>(rect.w), static_cast<float>(rect.h),
-        2.0f, topC, botC, 0xFF191C20, 1.0f);
+        rad, topC, botC, bd, 1.0f);
 
-    Color fg = !enabled ? 0xFF5A5F65 : 0xFFE6E9ED;
-    QuickFontStyle st{QuickFontFace::SegoeUI, 11.0f, 1.0f, 0.15f, 0.0f, 0.15f};
-    float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f;
+    Color fg = !enabled ? 0xFF5A5F65 : ((ov && style->textColor != 0) ? style->textColor : 0xFFE6E9ED);
+    QuickFontStyle st = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::SegoeUI, 11.0f, 1.0f, 0.15f, 0.0f, 0.15f};
+    float ty = (ov && style->hasFont)
+        ? (static_cast<float>(rect.y) + (static_cast<float>(rect.h) - (st.heightPx + 2.5f)) * 0.5f + style->textOffsetY)
+        : (static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 13.5f) * 0.5f + (ov ? style->textOffsetY : 0.0f));
 
     if (showPrevNextArrows) {
         float cy = rect.centerY();
@@ -665,10 +756,10 @@ void DrawFLDropdown(
         Color ac = hovered ? 0xFFD4D9DE : 0xFF8C9298;
         c.fillTriangleAA(lx + 1.8f, cy - 2.8f, lx + 1.8f, cy + 2.8f, lx - 2.0f, cy, ac);
         c.fillTriangleAA(rx - 1.8f, cy - 2.8f, rx - 1.8f, cy + 2.8f, rx + 2.0f, cy, ac);
-        c.drawQuickText(rect.centerX(), ty, text, fg, st, TextAlign::Center);
+        c.drawQuickText(rect.centerX() + (ov ? style->textOffsetX : 0.0f), ty, text, fg, st, TextAlign::Center);
     } else {
         c.pushClip(RectI{rect.x + 5, rect.y, rect.w - 20, rect.h});
-        c.drawQuickText(static_cast<float>(rect.x) + 7.0f, ty, text, fg, st, TextAlign::Left);
+        c.drawQuickText(static_cast<float>(rect.x) + 7.0f + (ov ? style->textOffsetX : 0.0f), ty, text, fg, st, TextAlign::Left);
         c.resetClip();
 
         float tx = static_cast<float>(rect.right()) - 8.5f;
@@ -1398,19 +1489,22 @@ void DrawFLSwitchSelector(
     const char* const* labels,
     int numOptions,
     int selectedIndex,
-    bool hovered)
+    bool hovered,
+    const ControlSurfaceStyle* style)
 {
     if (numOptions <= 0) return;
     selectedIndex = std::clamp(selectedIndex, 0, numOptions - 1);
+    const bool ov = (style && style->overridden);
 
     // Left vertical dark capsule track (width = 13px, radius = 6.5px, #272C2E, 1px #000000 border)
     const float trackW = 13.0f;
     const float trackH = static_cast<float>(rect.h);
     const float trackX = static_cast<float>(rect.x);
     const float trackY = static_cast<float>(rect.y);
+    const Color trackBg = (ov && style->bgColor != 0) ? style->bgColor : MaximusTheme::kSwitchTrack;
+    const Color trackBd = (ov && style->borderColor != 0) ? style->borderColor : 0xFF0A0D0E;
     c.fillRoundedRectGradient(trackX, trackY, trackW, trackH, trackW * 0.5f,
-                              MaximusTheme::kSwitchTrack, MaximusTheme::kSwitchTrack,
-                              0xFF0A0D0E, 1.0f);
+                              trackBg, trackBg, trackBd, 1.0f);
 
     // Sliding silver-grey sphere thumb (#AEB8BC)
     const float padR = trackW * 0.5f;
@@ -1418,19 +1512,23 @@ void DrawFLSwitchSelector(
     const float stopT = (numOptions > 1) ? (static_cast<float>(selectedIndex) / static_cast<float>(numOptions - 1)) : 0.5f;
     const float thumbCx = trackX + padR;
     const float thumbCy = trackY + padR + stopT * usableSpan;
+    const bool hasCustomThumb = (ov && style->activeColor != 0);
     c.fillCircle(thumbCx, thumbCy + 0.6f, 4.6f, 0xFF14181A);
     c.fillCircleGradient(thumbCx, thumbCy, 4.3f,
-                         hovered ? 0xFFD4DEE0 : 0xFFBCC6CA,
-                         hovered ? 0xFFA6B0B4 : 0xFF939DA1);
+                         hasCustomThumb ? LerpColor(style->activeColor, 0xFFFFFFFFu, hovered ? 0.30f : 0.16f) : (hovered ? 0xFFD4DEE0 : 0xFFBCC6CA),
+                         hasCustomThumb ? LerpColor(style->activeColor, 0xFF000000u, hovered ? 0.05f : 0.18f) : (hovered ? 0xFFA6B0B4 : 0xFF939DA1));
 
     // Option captions in OpenSans-CondLight (Height=11, Weight=0.65, XSpacing=0.65)
-    QuickFontStyle st{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.65f, 0.0f, 0.55f};
+    QuickFontStyle st = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.65f, 0.0f, 0.55f};
     const float rowH = trackH / static_cast<float>(numOptions);
     for (int i = 0; i < numOptions; ++i) {
         if (!labels || !labels[i]) continue;
-        Color tc = (i == selectedIndex) ? MaximusTheme::kLabelText : MaximusTheme::kSwitchText;
-        float ly = trackY + static_cast<float>(i) * rowH + (rowH - 13.0f) * 0.5f;
-        c.drawQuickText(trackX + trackW + 4.0f, ly, labels[i], tc, st, TextAlign::Left);
+        Color selTc = (ov && style->textColor != 0) ? style->textColor : MaximusTheme::kLabelText;
+        Color tc = (i == selectedIndex) ? selTc : ((ov && style->textColor != 0) ? WithAlpha(style->textColor, 0x9E) : MaximusTheme::kSwitchText);
+        float ly = trackY + static_cast<float>(i) * rowH + (rowH - (st.heightPx + 2.0f)) * 0.5f + (ov ? style->textOffsetY : 0.0f);
+        c.drawQuickText(trackX + trackW + 4.0f + (ov ? style->textOffsetX : 0.0f), ly, labels[i], tc, st, TextAlign::Left);
     }
 }
 
@@ -1439,20 +1537,33 @@ void DrawFLDigiWheel(
     const RectI& rect,
     const std::string& valueText,
     bool hovered,
-    bool enabled)
+    bool enabled,
+    const ControlSurfaceStyle* style)
 {
     // Exact Maximus / Fruity Limiter TVectorDigiWheel (100% upright digits + subtle stroke chevrons!)
-    Color bgTop = !enabled ? 0xFF4B5458 : (hovered ? 0xFF78878B : 0xFF69777A);
-    Color bgBot = !enabled ? 0xFF454E52 : (hovered ? 0xFF6C7A7D : 0xFF5F6C6F);
+    const bool ov = (style && style->overridden);
+    Color bgTop = (ov && style->bgColor != 0)
+        ? (!enabled ? LerpColor(style->bgColor, 0xFF000000u, 0.25f) : (hovered ? LerpColor(style->bgColor, 0xFFFFFFFFu, 0.16f) : LerpColor(style->bgColor, 0xFFFFFFFFu, 0.06f)))
+        : (!enabled ? 0xFF4B5458 : (hovered ? 0xFF78878B : 0xFF69777A));
+    Color bgBot = (ov && style->bgColor != 0)
+        ? (!enabled ? LerpColor(style->bgColor, 0xFF000000u, 0.30f) : (hovered ? LerpColor(style->bgColor, 0xFFFFFFFFu, 0.06f) : LerpColor(style->bgColor, 0xFF000000u, 0.06f)))
+        : (!enabled ? 0xFF454E52 : (hovered ? 0xFF6C7A7D : 0xFF5F6C6F));
+    Color bd = (ov && style->borderColor != 0) ? style->borderColor : 0xFF363F43;
+    float rad = (ov && style->cornerRadius >= 0.0f) ? style->cornerRadius : 3.2f;
     c.fillRoundedRectGradient(static_cast<float>(rect.x), static_cast<float>(rect.y),
                               static_cast<float>(rect.w), static_cast<float>(rect.h),
-                              3.2f, bgTop, bgBot, 0xFF363F43, 1.0f);
+                              rad, bgTop, bgBot, bd, 1.0f);
 
-    QuickFontStyle st{QuickFontFace::SegoeUI, 11.5f, 1.0f, 0.14f, 0.0f, 0.18f};
+    QuickFontStyle st = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::SegoeUI, 11.5f, 1.0f, 0.14f, 0.0f, 0.18f};
+    Color fg = enabled ? ((ov && style->textColor != 0) ? style->textColor : 0xFFFFFFFF) : 0xFF8C989B;
+    float ty = (ov && style->hasFont)
+        ? (static_cast<float>(rect.y) + (static_cast<float>(rect.h) - (st.heightPx + 2.5f)) * 0.5f + style->textOffsetY)
+        : (static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 14.0f) * 0.5f + (ov ? style->textOffsetY : 0.0f));
     c.pushClip(RectI{rect.x + 2, rect.y, std::max(4, rect.w - 12), rect.h});
-    c.drawQuickText(static_cast<float>(rect.x + (rect.w - 10) / 2),
-                    static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 14.0f) * 0.5f,
-                    valueText, enabled ? 0xFFFFFFFF : 0xFF8C989B, st, TextAlign::Center);
+    c.drawQuickText(static_cast<float>(rect.x + (rect.w - 10) / 2) + (ov ? style->textOffsetX : 0.0f),
+                    ty, valueText, fg, st, TextAlign::Center);
     c.resetClip();
 
     float ax = static_cast<float>(rect.right()) - 5.6f;
@@ -1467,30 +1578,40 @@ void DrawFLCircleBtn(
     const std::string& textOrUtf8Glyph,
     bool isIconGlyph,
     bool active,
-    bool hovered)
+    bool hovered,
+    const ControlSurfaceStyle* style)
 {
     // Exact 24x24 Maximus circular button (LinearPhaseModeBtn 'LIN', CompStoreBtn '\uf05f', CompFlipBtn '\uf092')
+    const bool ov = (style && style->overridden);
     float cx = rect.centerX();
     float cy = rect.centerY();
     float r  = static_cast<float>(std::min(rect.w, rect.h)) * 0.5f - 0.5f;
 
-    Color fillTop = active ? 0xFF77858A : (hovered ? 0xFF687378 : 0xFF596368);
-    Color fillBot = active ? 0xFF637075 : (hovered ? 0xFF586266 : 0xFF4D565A);
+    Color baseFill = active
+        ? ((ov && style->activeColor != 0) ? style->activeColor : 0xFF6D7A7Fu)
+        : ((ov && style->bgColor != 0) ? style->bgColor : 0xFF535C61u);
+    Color fillTop = (ov && (active ? style->activeColor != 0 : style->bgColor != 0))
+        ? (hovered ? LerpColor(baseFill, 0xFFFFFFFFu, 0.16f) : LerpColor(baseFill, 0xFFFFFFFFu, 0.08f))
+        : (active ? 0xFF77858A : (hovered ? 0xFF687378 : 0xFF596368));
+    Color fillBot = (ov && (active ? style->activeColor != 0 : style->bgColor != 0))
+        ? (hovered ? LerpColor(baseFill, 0xFF000000u, 0.05f) : LerpColor(baseFill, 0xFF000000u, 0.12f))
+        : (active ? 0xFF637075 : (hovered ? 0xFF586266 : 0xFF4D565A));
     c.fillCircle(cx, cy + 0.6f, r + 0.5f, 0xFF2B3135);
     c.fillCircleGradient(cx, cy, r, fillTop, fillBot);
-    if (active) {
-        c.strokeCircle(cx, cy, r, 1.1f, 0xFFD2E2E4);
+    if (active || (ov && style->borderColor != 0)) {
+        c.strokeCircle(cx, cy, r, 1.1f, (ov && style->borderColor != 0) ? style->borderColor : 0xFFD2E2E4);
     }
 
-    Color fg = active ? 0xFFFFFFFF : (hovered ? 0xFFE2ECEE : MaximusTheme::kGlyphSilver);
+    Color fg = active ? ((ov && style->textColor != 0) ? style->textColor : 0xFFFFFFFF)
+                      : (hovered ? 0xFFE2ECEE : ((ov && style->textColor != 0) ? style->textColor : MaximusTheme::kGlyphSilver));
     if (isIconGlyph && VectorCanvas::hasQuickFontFace(QuickFontFace::ILGlyphs)) {
-        // Note: PUA glyphs in ILGlyphsEx.ilfont sit above the alphabetic baseline around ~0.35*em,
-        // so offset -10.5f places both \uf05f (▾) and \uf092 (▴▾ A/B diamond) dead-center inside the 24x24 circle!
         QuickFontStyle gs{QuickFontFace::ILGlyphs, 13.5f, 1.0f, 0.0f, 0.0f, 0.0f};
-        c.drawQuickText(cx, cy - 10.2f, textOrUtf8Glyph, fg, gs, TextAlign::Center);
+        c.drawQuickText(cx + (ov ? style->textOffsetX : 0.0f), cy - 10.2f + (ov ? style->textOffsetY : 0.0f), textOrUtf8Glyph, fg, gs, TextAlign::Center);
     } else {
-        QuickFontStyle ts{QuickFontFace::Arial, 10.0f, 0.94f, active ? 0.45f : 0.2f, 0.0f, 0.1f};
-        c.drawQuickText(cx, cy - 6.2f, textOrUtf8Glyph, fg, ts, TextAlign::Center);
+        QuickFontStyle ts = (ov && style->hasFont)
+            ? style->font
+            : QuickFontStyle{QuickFontFace::Arial, 10.0f, 0.94f, active ? 0.45f : 0.2f, 0.0f, 0.1f};
+        c.drawQuickText(cx + (ov ? style->textOffsetX : 0.0f), cy - (ts.heightPx * 0.62f) + (ov ? style->textOffsetY : 0.0f), textOrUtf8Glyph, fg, ts, TextAlign::Center);
     }
 }
 
@@ -1525,19 +1646,32 @@ void DrawFLTogglePill(
     const std::string& text,
     bool active,
     bool hovered,
-    bool roundStyle)
+    bool roundStyle,
+    const ControlSurfaceStyle* style)
 {
-    const float rad = roundStyle ? (static_cast<float>(std::min(rect.w, rect.h)) * 0.5f) : 2.0f;
-    Color topC = active ? 0xFF384247 : (hovered ? 0xFF333B40 : 0xFF282E33);
-    Color botC = active ? 0xFF2F383D : (hovered ? 0xFF2C3338 : 0xFF23292E);
-    Color txtC = active ? 0xFFD0E4E8 : (hovered ? 0xFFAEBFC2 : 0xFF6B7B7E);
+    const bool ov = (style && style->overridden);
+    const float rad = (ov && style->cornerRadius >= 0.0f)
+        ? style->cornerRadius
+        : (roundStyle ? (static_cast<float>(std::min(rect.w, rect.h)) * 0.5f) : 2.0f);
+    Color baseTop = active
+        ? ((ov && style->activeColor != 0) ? style->activeColor : 0xFF384247)
+        : (hovered ? ((ov && style->bgColor != 0) ? LerpColor(style->bgColor, 0xFFFFFFFFu, 0.12f) : 0xFF333B40)
+                   : ((ov && style->bgColor != 0) ? style->bgColor : 0xFF282E33));
+    Color botC = LerpColor(baseTop, 0xFF000000u, 0.15f);
+    Color bd = (ov && style->borderColor != 0) ? style->borderColor : 0xFF1B2024;
+    Color txtC = (ov && style->textColor != 0)
+        ? (active ? style->textColor : WithAlpha(style->textColor, 0xCC))
+        : (active ? 0xFFD0E4E8 : (hovered ? 0xFFAEBFC2 : 0xFF6B7B7E));
 
     c.fillRoundedRectGradient(
         static_cast<float>(rect.x), static_cast<float>(rect.y),
         static_cast<float>(rect.w), static_cast<float>(rect.h),
-        rad, topC, botC, 0xFF1B2024, 1.0f);
-    QuickFontStyle st{QuickFontFace::Arial, 10.5f, 0.96f, active ? 0.30f : 0.10f, 0.0f, 0.25f};
-    c.drawQuickText(rect.centerX(), static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 12.5f) * 0.5f,
+        rad, baseTop, botC, bd, 1.0f);
+    QuickFontStyle st = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::Arial, 10.5f, 0.96f, active ? 0.30f : 0.10f, 0.0f, 0.25f};
+    c.drawQuickText(rect.centerX() + (ov ? style->textOffsetX : 0.0f),
+                    static_cast<float>(rect.y) + (static_cast<float>(rect.h) - (st.heightPx + 2.0f)) * 0.5f + (ov ? style->textOffsetY : 0.0f),
                     text, txtC, st, TextAlign::Center);
 }
 
@@ -1548,26 +1682,36 @@ void DrawFLMaximusCheckBox(
     bool checked,
     bool hovered,
     Color ledColor,
-    bool enabled)
+    bool enabled,
+    const ControlSurfaceStyle* style)
 {
     // Exact Maximus TVectorCheckBox ('SOLO' in Maximus_x64.dll):
     // 13x13 circular dark socket (#23282B) with 1px dark outer ring, subtle metallic inner ring (#606A6E),
     // luminous inner core when checked, and crisp OpenSans-CondLight 11 caption — ZERO rectangular box border!
+    const bool ov = (style && style->overridden);
     const float ringCx = static_cast<float>(rect.x) + 7.5f;
     const float ringCy = rect.centerY();
+    const Color effLed = (ov && style->activeColor != 0) ? style->activeColor : ledColor;
 
-    c.fillCircle(ringCx, ringCy, 6.4f, 0xFF1A1F22);
-    c.strokeCircle(ringCx, ringCy, 5.4f, 1.1f, hovered ? 0xFF7B888D : 0xFF5D676B);
+    c.fillCircle(ringCx, ringCy, 6.4f, (ov && style->bgColor != 0) ? style->bgColor : 0xFF1A1F22);
+    c.strokeCircle(ringCx, ringCy, 5.4f, 1.1f, hovered ? 0xFF7B888D : ((ov && style->borderColor != 0) ? style->borderColor : 0xFF5D676B));
     if (checked && enabled) {
-        c.fillCircleGradient(ringCx, ringCy, 3.6f, LerpColor(ledColor, 0xFFFFFFFF, 0.25f), ledColor);
+        c.fillCircleGradient(ringCx, ringCy, 3.6f, LerpColor(effLed, 0xFFFFFFFF, 0.25f), effLed);
     } else {
         c.fillCircle(ringCx, ringCy, 3.2f, 0xFF2B3236);
     }
 
     if (!label.empty()) {
-        QuickFontStyle st{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, checked ? 0.60f : 0.45f, 0.0f, 0.45f};
-        Color tc = !enabled ? 0xFF6F7A7D : (checked ? 0xFFEAF4F5 : (hovered ? 0xFFD6E2E3 : MaximusTheme::kLabelText));
-        c.drawQuickText(ringCx + 10.0f, ringCy - 6.5f, label, tc, st, TextAlign::Left);
+        QuickFontStyle st = (ov && style->hasFont)
+            ? style->font
+            : QuickFontStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, checked ? 0.60f : 0.45f, 0.0f, 0.45f};
+        Color tc = !enabled ? 0xFF6F7A7D
+                 : ((ov && style->textColor != 0) ? style->textColor : (checked ? 0xFFEAF4F5 : (hovered ? 0xFFD6E2E3 : MaximusTheme::kLabelText)));
+        float ly = (ov && style->hasFont) ? (ringCy - st.heightPx * 0.58f) : (ringCy - 6.5f);
+        ly += (ov ? style->textOffsetY : 0.0f);
+        c.drawQuickText(ringCx + 10.0f + (ov ? style->textOffsetX : 0.0f),
+                        ly,
+                        label, tc, st, TextAlign::Left);
     }
 }
 
@@ -1577,13 +1721,19 @@ void DrawFLMaximusPanelTabs(
     const char* const* labels,
     int numTabs,
     int selectedIndex,
-    int hoveredIndex)
+    int hoveredIndex,
+    const ControlSurfaceStyle* style)
 {
     // Exact Fruity Limiter TargetSel ('LIMIT | COMP') flush bottom-connected panel tab selector!
     if (numTabs <= 0) return;
+    const bool ov = (style && style->overridden);
     const int tabW = rect.w / numTabs;
-    QuickFontStyle stAct{QuickFontFace::Arial, 10.5f, 0.92f, 0.45f, 0.0f, 0.35f};
-    QuickFontStyle stInact{QuickFontFace::Arial, 10.5f, 0.92f, 0.20f, 0.0f, 0.35f};
+    QuickFontStyle stAct = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::Arial, 10.5f, 0.92f, 0.45f, 0.0f, 0.35f};
+    QuickFontStyle stInact = (ov && style->hasFont)
+        ? style->font
+        : QuickFontStyle{QuickFontFace::Arial, 10.5f, 0.92f, 0.20f, 0.0f, 0.35f};
 
     for (int i = 0; i < numTabs; ++i) {
         int tx = rect.x + i * tabW;
@@ -1591,19 +1741,22 @@ void DrawFLMaximusPanelTabs(
         const bool sel = (i == selectedIndex);
         const bool hov = (i == hoveredIndex);
 
-        Color bg = sel ? MaximusTheme::kTabActive : (hov ? 0xFF475259 : 0xFF394248);
+        Color bg = sel ? ((ov && style->activeColor != 0) ? style->activeColor : MaximusTheme::kTabActive)
+                       : (hov ? 0xFF475259 : ((ov && style->bgColor != 0) ? style->bgColor : 0xFF394248));
         c.fillRect(tx, rect.y, tw, rect.h, bg);
         if (i > 0) {
-            c.fillRect(tx, rect.y + 2, 1, rect.h - 4, 0xFF2A3136);
+            c.fillRect(tx, rect.y + 2, 1, rect.h - 4, (ov && style->borderColor != 0) ? style->borderColor : 0xFF2A3136);
         }
         if (sel) {
-            c.fillRect(tx, rect.y, tw, 1, 0xFF242B30);
+            c.fillRect(tx, rect.y, tw, 1, (ov && style->borderColor != 0) ? style->borderColor : 0xFF242B30);
         }
         if (labels && labels[i]) {
-            Color tc = sel ? 0xFFFFFFFF : (hov ? 0xFFC9D5D8 : 0xFF9AA6AB);
-            c.drawQuickText(static_cast<float>(tx) + static_cast<float>(tw) * 0.5f,
-                            static_cast<float>(rect.y) + (static_cast<float>(rect.h) - 12.5f) * 0.5f,
-                            labels[i], tc, sel ? stAct : stInact, TextAlign::Center);
+            Color tc = sel ? ((ov && style->textColor != 0) ? style->textColor : 0xFFFFFFFF)
+                           : (hov ? 0xFFC9D5D8 : ((ov && style->textColor != 0) ? WithAlpha(style->textColor, 0xA8) : 0xFF9AA6AB));
+            const auto& fnt = sel ? stAct : stInact;
+            c.drawQuickText(static_cast<float>(tx) + static_cast<float>(tw) * 0.5f + (ov ? style->textOffsetX : 0.0f),
+                            static_cast<float>(rect.y) + (static_cast<float>(rect.h) - (fnt.heightPx + 2.0f)) * 0.5f + (ov ? style->textOffsetY : 0.0f),
+                            labels[i], tc, fnt, TextAlign::Center);
         }
     }
 }

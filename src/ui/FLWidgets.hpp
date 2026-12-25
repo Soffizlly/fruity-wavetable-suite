@@ -23,10 +23,26 @@ namespace fwt::ui::FLWidgets {
         float weight = -1.0f;
         float italic = -99.0f;
         float tracking = -99.0f;
+        float aspect = 1.0f;
+        bool hasAspect = false;
         Color color = 0;
         Color hoverColor = 0;
         bool hidden = false;
         std::vector<float> magnetTicks; // normalized 0..1 detent marks
+    };
+
+    struct ControlSurfaceStyle {
+        bool overridden = false;
+        Color bgColor = 0;
+        Color activeColor = 0;
+        Color borderColor = 0;
+        Color textColor = 0;
+        float cornerRadius = -1.0f;
+        int innerBevel = -1; // -1 = default, 0 = off, 1 = on
+        bool hasFont = false;
+        QuickFontStyle font{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
+        float textOffsetX = 0.0f;
+        float textOffsetY = 0.0f;
     };
 
     struct StepButtonParts {
@@ -62,6 +78,13 @@ namespace fwt::ui::FLWidgets {
         float valueOffsetY = 0.0f;
         Color valueColor = 0;
         float valueFontSize = 0.0f;
+        QuickFontFace fontFace = QuickFontFace::SegoeUI;
+        bool hasFontFace = false;
+        float weight = -1.0f;
+        float italic = -99.0f;
+        float tracking = -99.0f;
+        float aspect = 1.0f;
+        bool hasAspect = false;
         float chevronsOffsetX = 0.0f;
         float chevronsOffsetY = 0.0f;
         Color chevronsColor = 0;
@@ -82,7 +105,9 @@ namespace fwt::ui::FLWidgets {
         bool zoomHovered,
         const RectI& enableRect,
         bool enabled,
-        bool enableHovered);
+        bool enableHovered,
+        const ControlSurfaceStyle* zoomStyle = nullptr,
+        const ControlSurfaceStyle* enableStyle = nullptr);
 
     // Official FL Studio Chamfered Tab (exact match to VFX Envelope "Velocity | Pitch | Pan | Mod X | Mod Y")
     void DrawFLTab(
@@ -90,7 +115,8 @@ namespace fwt::ui::FLWidgets {
         const RectI& rect,
         const std::string& title,
         bool active,
-        Color activeTextColor = FLTheme::kFLAmber);
+        Color activeTextColor = FLTheme::kFLAmber,
+        const ControlSurfaceStyle* style = nullptr);
 
     // Official FL Studio Matte Straight-Bevel Vector Ring Knob (with optional +/-/+ polarity micro-badge)
     void DrawFLKnob(
@@ -143,7 +169,8 @@ namespace fwt::ui::FLWidgets {
         float normalized01,
         bool bipolar,
         bool hovered,
-        const std::string& bottomLabel);
+        const std::string& bottomLabel,
+        const ControlSurfaceStyle* style = nullptr);
 
     // VFX Envelope Burgundy Pitch/Note Readout Box (exact match to Low [C0] High [B10])
     void DrawFLBurgundyReadout(
@@ -169,7 +196,8 @@ namespace fwt::ui::FLWidgets {
         VectorCanvas& c,
         const RectI& boxRect,
         const std::string& text,
-        bool active = true);
+        bool active = true,
+        const ControlSurfaceStyle* style = nullptr);
 
     // Flat Rectangular FL Studio Dropdown (exact match to VFX Envelope MODE [ Envelope ])
     void DrawFLDropdown(
@@ -178,7 +206,8 @@ namespace fwt::ui::FLWidgets {
         const std::string& text,
         bool hovered,
         bool showPrevNextArrows = false,
-        bool enabled = true);
+        bool enabled = true,
+        const ControlSurfaceStyle* style = nullptr);
 
     // Small Flat FL Square Icon/Step Button (e.g. "<", ">", folder icon)
     void DrawFLStepButton(
@@ -296,7 +325,8 @@ namespace fwt::ui::FLWidgets {
         const char* const* labels,
         int numOptions,
         int selectedIndex,
-        bool hovered = false);
+        bool hovered = false,
+        const ControlSurfaceStyle* style = nullptr);
 
     // 1:1 Maximus / Fruity Limiter TVectorDigiWheel (#6A787B box + Arial 13 Italic 0.25 white text + stacked up/down triangles)
     void DrawFLDigiWheel(
@@ -304,7 +334,8 @@ namespace fwt::ui::FLWidgets {
         const RectI& rect,
         const std::string& valueText,
         bool hovered = false,
-        bool enabled = true);
+        bool enabled = true,
+        const ControlSurfaceStyle* style = nullptr);
 
     // 1:1 Maximus / Fruity Limiter 24x24 circular translucent button (for LIN, CEIL, Store \uf05f, A/B Flip \uf092)
     void DrawFLCircleBtn(
@@ -313,7 +344,8 @@ namespace fwt::ui::FLWidgets {
         const std::string& textOrUtf8Glyph,
         bool isIconGlyph,
         bool active,
-        bool hovered);
+        bool hovered,
+        const ControlSurfaceStyle* style = nullptr);
 
     // 1:1 Maximus toolbar transparent icon button (renders ILGlyphsEx.ilfont PUA glyph or crisp vector symbol)
     void DrawFLToolbarIconBtn(
@@ -332,7 +364,8 @@ namespace fwt::ui::FLWidgets {
         const std::string& text,
         bool active,
         bool hovered,
-        bool roundStyle = false);
+        bool roundStyle = false,
+        const ControlSurfaceStyle* style = nullptr);
 
     // 1:1 Maximus TVectorCheckBox (round recessed 13px LED ring + OpenSans-CondLight 11 label, exact match to Maximus SOLO!)
     void DrawFLMaximusCheckBox(
@@ -342,7 +375,8 @@ namespace fwt::ui::FLWidgets {
         bool checked,
         bool hovered = false,
         Color ledColor = MaximusTheme::kBandMasterTrace,
-        bool enabled = true);
+        bool enabled = true,
+        const ControlSurfaceStyle* style = nullptr);
 
     // 1:1 Fruity Limiter TargetSel ('LIMIT | COMP') flush bottom-connected panel tab selector
     void DrawFLMaximusPanelTabs(
@@ -351,7 +385,8 @@ namespace fwt::ui::FLWidgets {
         const char* const* labels,
         int numTabs,
         int selectedIndex,
-        int hoveredIndex = -1);
+        int hoveredIndex = -1,
+        const ControlSurfaceStyle* style = nullptr);
 
     // 1:1 Maximus BandSel (73x100, 4 rows LOW | MID | HIGH | MASTER, 6px left LED bar, Arial 13 Italic 0.3)
     void DrawFLMaximusBandStack(

@@ -20,6 +20,7 @@
 
 #include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
+#include "../../ui/layout/WidgetParts.hpp"
 #include <unordered_set>
 
 namespace fwt::plugins {
@@ -162,6 +163,11 @@ private:
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         bool panelBevel[5]{true, true, true, true, true};
         ui::Color panelCols[5]{ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain};
+        ui::FLWidgets::ControlSurfaceStyle panelStyle[5]{};
+        ui::FLWidgets::ControlSurfaceStyle targetDropStyle{}, fromDropStyle{}, distModeDropStyle{};
+        ui::FLWidgets::ControlSurfaceStyle polBoxStyle{}, zoomPillStyle{}, enableStyle{};
+        ui::layout::TextWidgetStyle lblStyle[3]{};
+        ui::layout::TextWidgetStyle titleStyle[5]{};
         float distCurveWidth = 1.75f;
 
         float lblLinkX = 8.0f, lblLinkY = 10.5f, lblFromX = 172.0f, lblFromY = 10.5f, lblRangeX = 336.0f, lblRangeY = 10.5f;

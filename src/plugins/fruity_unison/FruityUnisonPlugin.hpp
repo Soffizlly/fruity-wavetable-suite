@@ -18,6 +18,7 @@
 
 #include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
+#include "../../ui/layout/WidgetParts.hpp"
 #include <unordered_set>
 
 namespace fwt::plugins {
@@ -151,6 +152,11 @@ private:
         ui::FLWidgets::KnobLabelStyle detuneLblStyle{}, blendLblStyle{}, bottomLblStyle[6]{};
         core::MagnetSpec detuneMagnet{}, blendMagnet{}, bottomMagnet[6]{};
         ui::FLWidgets::ReadoutParts boxParts[3]{};
+        ui::layout::TextWidgetStyle titleStyle[3]{};
+        ui::layout::TextWidgetStyle lblStyle[3]{};
+        ui::FLWidgets::ControlSurfaceStyle panelStyle[3]{};
+        ui::FLWidgets::ControlSurfaceStyle targetDropStyle{}, stackDropStyle{}, modeDropStyle{};
+        ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, enableStyle{};
         bool customZOrder = false;
     };
 

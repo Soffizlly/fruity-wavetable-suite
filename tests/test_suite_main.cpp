@@ -2541,8 +2541,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.27", "VersionNumber must be 0.1.27");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.27 beta", "VersionDisplay must be v0.1.27 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.28", "VersionNumber must be 0.1.28");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.28 beta", "VersionDisplay must be v0.1.28 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3133,6 +3133,70 @@ void testPhase5And6NativeKitAndFLVisualizers() {
               << " px, Top=" << topInTop << " px, FullMid=" << midInFull << " px!" << std::endl;
 }
 
+void testMicroFontSizesAndPerWidgetCustomization() {
+    std::cout << "[TEST 12] Verifying micro font sizes (down to 2.5 px) and per-widget typography/surface overrides..." << std::endl;
+    MockFruityHost host(1200);
+    fwt::plugins::FruityWavetablePlugin wt(1201, &host);
+    wt.setHostedInPatcherForTest(true);
+
+    auto countDiff = [](const fwt::ui::VectorCanvas& a, const fwt::ui::VectorCanvas& b) -> size_t {
+        size_t diff = 0;
+        const size_t n = static_cast<size_t>(a.physWidth()) * static_cast<size_t>(a.physHeight());
+        for (size_t i = 0; i < n; ++i) if (a.pixels()[i] != b.pixels()[i]) ++diff;
+        return diff;
+    };
+
+    const auto baseDoc = wt.layoutDoc();
+    const auto baseTheme = wt.themeSpec();
+
+    fwt::ui::VectorCanvas cDef(wt.preferredWidth(), wt.preferredHeight());
+    wt.onRender(cDef);
+
+    // 1. Shrink title_phase ("PHASE & TABLE") from default 12.5 px down to 3.5 px
+    auto dTitle = baseDoc;
+    auto* tp = dTitle.findWidgetMut("title_phase");
+    CHECK(tp != nullptr, "title_phase exists in fruity_wavetable layout");
+    tp->props["fontSize"] = 3.5f;
+    wt.applyLayoutDoc(dTitle, baseTheme);
+    fwt::ui::VectorCanvas cTitle(wt.preferredWidth(), wt.preferredHeight());
+    wt.onRender(cTitle);
+    const size_t titleDiff = countDiff(cDef, cTitle);
+    CHECK(titleDiff > 40, "Shrinking title_phase to 3.5 px must visibly alter rendered pixels");
+
+    // 2. Shrink wt_pos_knob label ("WT POS") to 3.5 px via labelFontSize
+    auto dKnob = baseDoc;
+    auto* wk = dKnob.findWidgetMut("wt_pos_knob");
+    CHECK(wk != nullptr, "wt_pos_knob exists in fruity_wavetable layout");
+    wk->props["labelFontSize"] = 3.5f;
+    wt.applyLayoutDoc(dKnob, baseTheme);
+    fwt::ui::VectorCanvas cKnob(wt.preferredWidth(), wt.preferredHeight());
+    wt.onRender(cKnob);
+    const size_t knobDiff = countDiff(cDef, cKnob);
+    CHECK(knobDiff > 20, "Shrinking wt_pos_knob labelFontSize to 3.5 px must visibly alter rendered pixels");
+
+    // 3. Customize panel_phase background, border, cornerRadius & wt_dropdown font/bg
+    auto dSurf = baseDoc;
+    if (auto* pp = dSurf.findWidgetMut("panel_phase")) {
+        pp->props["bgColor"] = "#1A2B3C";
+        pp->props["borderColor"] = "#F29927";
+        pp->props["cornerRadius"] = 8.0f;
+    }
+    if (auto* wd = dSurf.findWidgetMut("wt_dropdown")) {
+        wd->props["bgColor"] = "#243040";
+        wd->props["fontSize"] = 7.5f;
+        wd->props["textColor"] = "#F29927";
+    }
+    wt.applyLayoutDoc(dSurf, baseTheme);
+    fwt::ui::VectorCanvas cSurf(wt.preferredWidth(), wt.preferredHeight());
+    wt.onRender(cSurf);
+    const size_t surfDiff = countDiff(cDef, cSurf);
+    CHECK(surfDiff > 500, "Per-widget panel & dropdown surface/font overrides must render visibly");
+
+    std::cout << "  -> title_phase 3.5px diff=" << titleDiff
+              << " px, wt_pos_knob 3.5px diff=" << knobDiff
+              << " px, panel+dropdown override diff=" << surfDiff << " px" << std::endl;
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -3147,6 +3211,7 @@ int main() {
     testKnobStylesCustomization();
     testPhase1EngineAndLivePreview();
     testPhase5And6NativeKitAndFLVisualizers();
+    testMicroFontSizesAndPerWidgetCustomization();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {

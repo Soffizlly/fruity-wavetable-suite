@@ -18,6 +18,7 @@
 
 #include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
+#include "../../ui/layout/WidgetParts.hpp"
 #include <unordered_set>
 
 namespace fwt::plugins {
@@ -264,6 +265,12 @@ private:
         ui::KnobStyle scGainStyle{}, scMixStyle{}, bandInStyle[3]{}, bandOutStyle[3]{}, masterStyle[6]{};
         bool scGainHasStyle = false, scMixHasStyle = false, bandInHasStyle[3]{}, bandOutHasStyle[3]{}, masterHasStyle[6]{};
         core::MagnetSpec scGainMagnet{}, scMixMagnet{}, bandInMagnet[3]{}, bandOutMagnet[3]{}, masterMagnet[6]{};
+        ui::layout::TextWidgetStyle hdrStyle[5]{};
+        ui::layout::TextWidgetStyle sourceLblStyle{}, mixLblStyle{};
+        ui::FLWidgets::ControlSurfaceStyle extScStyle{}, enableStyle{}, ceilStyle{}, linkStyle{};
+        ui::FLWidgets::ControlSurfaceStyle scDigiStyle{}, highSplitStyle{}, lowSplitStyle{}, mixDigiStyle{};
+        ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, presetBadgeStyle{}, bandTileStyle[3]{};
+        ui::FLWidgets::ControlSurfaceStyle kneeStyle{}, rmsStyle{}, slopeTabsStyle{}, linBtnStyle{};
         bool customZOrder = false;
     };
 

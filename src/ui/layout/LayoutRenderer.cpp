@@ -71,13 +71,15 @@ QuickFontStyle resolveWidgetTextFont(const WidgetSpec& w, const ThemeSpec& theme
                 }
             }
         }
-        if (fs > 2.0f) st.heightPx = std::clamp(fs, 6.0f, 36.0f);
+        if (fs >= 2.0f) st.heightPx = std::clamp(fs, 2.0f, 72.0f);
         auto itW = w.props.find("fontWeight");
         if (itW != w.props.end() && itW->is_number()) st.weight = std::clamp(itW->get<float>(), 0.0f, 1.5f);
         auto itS = w.props.find("letterSpacing");
         if (itS != w.props.end() && itS->is_number()) st.xSpacing = std::clamp(itS->get<float>(), -2.0f, 8.0f);
         auto itI = w.props.find("italic");
         if (itI != w.props.end() && itI->is_number()) st.italic = std::clamp(itI->get<float>(), -1.0f, 1.0f);
+        auto itA = w.props.find("aspect");
+        if (itA != w.props.end() && itA->is_number()) st.aspect = std::clamp(itA->get<float>(), 0.4f, 2.0f);
     }
     return st;
 }
@@ -94,9 +96,10 @@ void drawSingleWidget(VectorCanvas& canvas,
     const Color accent  = theme.resolveColor(w.arcColor.empty() ? w.color : w.arcColor, FLTheme::kFLAmber, state.selectedBand);
 
     if (w.type == "fl.panel") {
-        canvas.drawFLFlatPanel(w.rect.x, w.rect.y, w.rect.w, w.rect.h,
-                               w.color.empty() ? theme.resolveColor("@panelMain", FLTheme::kPanelMain) : baseCol,
-                               w.propBool("innerBevel", true));
+        const auto ps = resolveControlSurfaceStyle(w, theme, hdrSt, state.selectedBand, true);
+        drawStyledFlatPanel(canvas, w.rect,
+                            w.color.empty() ? theme.resolveColor("@panelMain", FLTheme::kPanelMain) : baseCol,
+                            ps, w.propBool("innerBevel", true));
     } else if (w.type == "fl.accentBar") {
         canvas.fillRect(w.rect.x, w.rect.y, w.rect.w, w.rect.h, accent);
     } else if (w.type == "fl.divider") {
@@ -145,7 +148,8 @@ void drawSingleWidget(VectorCanvas& canvas,
                                            LerpColor(bg, 0xFF000000u, 0.18f), bd, 1.0f);
         }
         QuickFontStyle st = resolveWidgetTextFont(w, theme, "pill", {QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.55f, 0.0f, 0.2f});
-        if (w.rect.h < 14) {
+        const bool explicitFs = (w.propFloat("fontSize", 0.0f) >= 2.0f);
+        if (!explicitFs && w.rect.h < 14) {
             st.heightPx = std::min(st.heightPx, std::max(7.0f, static_cast<float>(w.rect.h) - 1.5f));
         }
         const std::string txt = w.label.empty() ? w.propString("caption", "0") : w.label;
@@ -620,30 +624,42 @@ void drawSingleWidget(VectorCanvas& canvas,
         canvas.strokeRect1px(w.rect.x, w.rect.y, w.rect.w, w.rect.h, theme.resolveColor("@grooveDark", FLTheme::kGrooveDark));
     } else if (w.type == "fl.knob.micro") {
         const float norm = state.getNorm(w.bind.param, 0.5f);
-        FLWidgets::DrawFLMicroKnob(canvas, w.cx, w.cy, w.radius, norm, w.bind.bipolar, hovered, w.label);
+        const auto cs = resolveControlSurfaceStyle(w, theme, pillSt, state.selectedBand, false);
+        FLWidgets::DrawFLMicroKnob(canvas, w.cx, w.cy, w.radius, norm, w.bind.bipolar, hovered, w.label,
+                                   cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.dropdown") {
-        FLWidgets::DrawFLDropdown(canvas, w.rect, w.label.empty() ? "Default" : w.label, hovered, false, true);
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::SegoeUI, 11.0f, 1.0f, 0.15f, 0.0f, 0.15f}, state.selectedBand, false);
+        FLWidgets::DrawFLDropdown(canvas, w.rect, w.label.empty() ? "Default" : w.label, hovered, false, true,
+                                  cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.stepButton") {
         const auto bp = resolveStepButtonParts(w, theme, state.selectedBand);
         FLWidgets::DrawFLStepButton(canvas, w.rect, w.label.empty() ? "<" : w.label, hovered,
                                     bp.overridden ? &bp : nullptr);
     } else if (w.type == "fl.tab") {
         const bool active = w.propBool("active", false);
-        FLWidgets::DrawFLTab(canvas, w.rect, w.label, active, theme.resolveColor("@accent", FLTheme::kFLAmber));
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, active ? 0.65f : 0.45f, 0.0f, 0.45f}, state.selectedBand, false);
+        FLWidgets::DrawFLTab(canvas, w.rect, w.label, active, theme.resolveColor("@accent", FLTheme::kFLAmber),
+                             cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.pill") {
         const bool active = w.propBool("active", false);
-        Color bg = active ? LerpColor(0xFF282E34u, accent, 0.25f) : (hovered ? 0xFF333B42u : 0xFF262C31u);
-        Color border = active ? accent : FLTheme::kDropdownBorder;
+        const auto cs = resolveControlSurfaceStyle(w, theme, pillSt, state.selectedBand, false);
+        Color baseBg = (cs.overridden && cs.bgColor != 0) ? cs.bgColor : 0xFF262C31u;
+        Color effAct = (cs.overridden && cs.activeColor != 0) ? cs.activeColor : accent;
+        Color bg = active ? LerpColor(baseBg, effAct, 0.25f) : (hovered ? LerpColor(baseBg, 0xFFFFFFFFu, 0.10f) : baseBg);
+        Color border = (cs.overridden && cs.borderColor != 0) ? cs.borderColor : (active ? effAct : FLTheme::kDropdownBorder);
+        float rad = (cs.overridden && cs.cornerRadius >= 0.0f) ? cs.cornerRadius : 2.5f;
         canvas.fillRoundedRectGradient(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
-                                       static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 2.5f,
+                                       static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), rad,
                                        bg, LerpColor(bg, 0xFF1A1E22u, 0.22f), border, 1.0f);
-        QuickFontStyle st = resolveWidgetTextFont(w, theme, "pill", pillSt);
-        const float textY = static_cast<float>(w.rect.y) + std::max(1.0f, (static_cast<float>(w.rect.h) - st.heightPx) * 0.5f - 0.5f);
-        canvas.drawQuickText(static_cast<float>(w.rect.x + w.rect.w / 2), textY,
-                             w.label, active ? accent : theme.resolveColor(w.color, FLTheme::kTextLabel, state.selectedBand),
-                             st, TextAlign::Center);
+        QuickFontStyle st = (cs.overridden && cs.hasFont) ? cs.font : resolveWidgetTextFont(w, theme, "pill", pillSt);
+        const float textY = static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 1.5f)) * 0.5f + (cs.overridden ? cs.textOffsetY : 0.0f);
+        Color fg = (cs.overridden && cs.textColor != 0) ? cs.textColor : (active ? effAct : theme.resolveColor(w.color, FLTheme::kTextLabel, state.selectedBand));
+        canvas.drawQuickText(static_cast<float>(w.rect.x + w.rect.w / 2) + (cs.overridden ? cs.textOffsetX : 0.0f), textY,
+                             w.label, fg, st, TextAlign::Center);
     } else if (w.type == "fl.digiWheel") {
-        FLWidgets::DrawFLDigiWheel(canvas, w.rect, w.label.empty() ? "0" : w.label, hovered, true);
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::SegoeUI, 11.5f, 1.0f, 0.14f, 0.0f, 0.18f}, state.selectedBand, false);
+        FLWidgets::DrawFLDigiWheel(canvas, w.rect, w.label.empty() ? "0" : w.label, hovered, true,
+                                   cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.burgundyReadout") {
         const auto rp = resolveReadoutParts(w, theme, state.selectedBand);
         FLWidgets::DrawFLBurgundyReadout(canvas, w.rect, w.label, "0", hovered, rp.overridden ? &rp : nullptr);
@@ -652,11 +668,13 @@ void drawSingleWidget(VectorCanvas& canvas,
         FLWidgets::DrawFLOgunReadout(canvas, w.rect, w.label, "0", hovered, true, rp.overridden ? &rp : nullptr);
     } else if (w.type == "fl.switchSelector") {
         static const char* kDefOpts[2] = {"A", "B"};
-        FLWidgets::DrawFLSwitchSelector(canvas, w.rect, kDefOpts, 2, 0, hovered);
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.65f, 0.0f, 0.55f}, state.selectedBand, false);
+        FLWidgets::DrawFLSwitchSelector(canvas, w.rect, kDefOpts, 2, 0, hovered, cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.panelTabs") {
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::Arial, 10.5f, 0.92f, 0.35f, 0.0f, 0.35f}, state.selectedBand, false);
         if (w.rect.w >= 78 && w.rect.h >= 16) {
             static const char* kDefTabs[3] = {"12dB", "24dB", "48dB"};
-            FLWidgets::DrawFLMaximusPanelTabs(canvas, w.rect, kDefTabs, 3, 1, hovered ? 1 : -1);
+            FLWidgets::DrawFLMaximusPanelTabs(canvas, w.rect, kDefTabs, 3, 1, hovered ? 1 : -1, cs.overridden ? &cs : nullptr);
         } else {
             canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
                                    static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 2.0f,
@@ -671,21 +689,41 @@ void drawSingleWidget(VectorCanvas& canvas,
     } else if (w.type == "fl.toolbarIconBtn") {
         FLWidgets::DrawFLToolbarIconBtn(canvas, w.rect, w.label.empty() ? "*" : w.label, false, accent, false, hovered);
     } else if (w.type == "fl.slotBadge") {
-        FLWidgets::DrawFLSageSlotBadge(canvas, w.rect, w.label.empty() ? "WT 1" : w.label, true);
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::Arial, 11.0f, 0.94f, 0.55f, 0.0f, 0.30f}, state.selectedBand, false);
+        FLWidgets::DrawFLSageSlotBadge(canvas, w.rect, w.label.empty() ? "WT 1" : w.label, true, cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.checkbox") {
-        FLWidgets::DrawFLMaximusCheckBox(canvas, w.rect, w.label, state.enabled, hovered, accent, true);
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.45f}, state.selectedBand, false);
+        FLWidgets::DrawFLMaximusCheckBox(canvas, w.rect, w.label, state.enabled, hovered, accent, true, cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.circleBtn") {
-        FLWidgets::DrawFLCircleBtn(canvas, w.rect, w.label, false, false, hovered);
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::Arial, 10.0f, 0.94f, 0.25f, 0.0f, 0.1f}, state.selectedBand, false);
+        FLWidgets::DrawFLCircleBtn(canvas, w.rect, w.label, false, false, hovered, cs.overridden ? &cs : nullptr);
     } else if (w.type == "wrap.polarityRange") {
+        const auto cs = resolveControlSurfaceStyle(w, theme, pillSt, state.selectedBand, false);
         canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
-                               static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 2.5f, 0xFF1F2327u);
-        canvas.strokeRect1px(w.rect.x, w.rect.y, w.rect.w, w.rect.h, FLTheme::kGrooveDark);
-        canvas.drawQuickText(w.rect.centerX(), w.rect.centerY() - 5.0f, "-/+ | + | -", FLTheme::kTextLabel, pillSt, TextAlign::Center);
+                               static_cast<float>(w.rect.w), static_cast<float>(w.rect.h),
+                               (cs.overridden && cs.cornerRadius >= 0.0f) ? cs.cornerRadius : 2.5f,
+                               (cs.overridden && cs.bgColor != 0) ? cs.bgColor : 0xFF1F2327u);
+        canvas.strokeRect1px(w.rect.x, w.rect.y, w.rect.w, w.rect.h,
+                             (cs.overridden && cs.borderColor != 0) ? cs.borderColor : FLTheme::kGrooveDark);
+        const QuickFontStyle& pSt = (cs.overridden && cs.hasFont) ? cs.font : pillSt;
+        canvas.drawQuickText(w.rect.centerX() + (cs.overridden ? cs.textOffsetX : 0.0f),
+                             w.rect.centerY() - pSt.heightPx * 0.55f + (cs.overridden ? cs.textOffsetY : 0.0f),
+                             "-/+ | + | -",
+                             (cs.overridden && cs.textColor != 0) ? cs.textColor : FLTheme::kTextLabel,
+                             pSt, TextAlign::Center);
     } else if (w.type == "mbd.bandTile") {
+        const auto cs = resolveControlSurfaceStyle(w, theme, pillSt, state.selectedBand, false);
         canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
-                               static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 1.8f, MaximusTheme::kBandCellSel);
+                               static_cast<float>(w.rect.w), static_cast<float>(w.rect.h),
+                               (cs.overridden && cs.cornerRadius >= 0.0f) ? cs.cornerRadius : 1.8f,
+                               (cs.overridden && cs.bgColor != 0) ? cs.bgColor : MaximusTheme::kBandCellSel);
         canvas.fillRect(w.rect.x, w.rect.y, 5, w.rect.h, baseCol);
-        canvas.drawQuickText(w.rect.centerX() + 2.0f, w.rect.centerY() - 5.0f, w.label, 0xFFFFFFFFu, pillSt, TextAlign::Center);
+        const QuickFontStyle& bSt = (cs.overridden && cs.hasFont) ? cs.font : pillSt;
+        canvas.drawQuickText(w.rect.centerX() + 2.0f + (cs.overridden ? cs.textOffsetX : 0.0f),
+                             w.rect.centerY() - bSt.heightPx * 0.55f + (cs.overridden ? cs.textOffsetY : 0.0f),
+                             w.label,
+                             (cs.overridden && cs.textColor != 0) ? cs.textColor : 0xFFFFFFFFu,
+                             bSt, TextAlign::Center);
     } else if (w.type == "mbd.soloTile") {
         canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
                                static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 1.8f, MaximusTheme::kBandCellSel);
@@ -699,14 +737,14 @@ void drawSingleWidget(VectorCanvas& canvas,
         QuickFontStyle st = resolveWidgetTextFont(w, theme, "header", {QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f});
         std::string al = w.propString("align", "left");
         TextAlign align = (al == "center") ? TextAlign::Center : ((al == "right") ? TextAlign::Right : TextAlign::Left);
-        canvas.drawQuickText(w.posX, w.posY, w.label,
+        canvas.drawQuickText(w.posX + w.propFloat("offsetX", 0.0f), w.posY + w.propFloat("offsetY", 0.0f), w.label,
                              theme.resolveColor(w.color, FLTheme::kTextSection, state.selectedBand),
                              st, align);
     } else if (w.type == "fl.text") {
         QuickFontStyle st = resolveWidgetTextFont(w, theme, "pill", pillSt);
         std::string al = w.propString("align", "left");
         TextAlign align = (al == "center") ? TextAlign::Center : ((al == "right") ? TextAlign::Right : TextAlign::Left);
-        canvas.drawQuickText(w.posX, w.posY, w.label,
+        canvas.drawQuickText(w.posX + w.propFloat("offsetX", 0.0f), w.posY + w.propFloat("offsetY", 0.0f), w.label,
                              theme.resolveColor(w.color, FLTheme::kTextLabel, state.selectedBand),
                              st, align);
     } else if (w.type == "fl.native.enveditor") {

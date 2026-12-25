@@ -226,9 +226,35 @@ void FruityUnisonPlugin::resolveLayoutFromDoc() noexcept {
     readPt("title_motion",   r.titleMotionX,   r.titleMotionY,   &r.titleHidden[2], &r.titleMotion);
     readPt("version_corner", r.versionX,       r.versionY,       &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
     if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
-        float fs = w->propFloat("fontSize", 0.0f);
-        if (fs > 2.0f) r.versionStyle.heightPx = fs;
+        auto vs = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, r.versionStyle, r.versionTextCol, ui::TextAlign::Right, 0, "#8C8E92");
+        if (vs.overridden) {
+            r.versionStyle = vs.font;
+            r.versionTextCol = vs.color;
+            r.versionX += vs.offsetX;
+            r.versionY += vs.offsetY;
+        }
     }
+
+    const ui::QuickFontStyle kDefTitleSt{ui::QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
+    const ui::QuickFontStyle kDefLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
+    const ui::QuickFontStyle kDefDropSt{ui::QuickFontFace::SegoeUI, 11.0f, 1.0f, 0.15f, 0.0f, 0.15f};
+    const ui::QuickFontStyle kDefPillSt{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.55f, 0.0f, 0.30f};
+    static const char* const kTitleIds[3] = {"title_unison", "title_stereo", "title_motion"};
+    static const char* const kLblIds[3]   = {"lbl_cable", "lbl_stack", "lbl_mode"};
+    static const char* const kPanelIds[3] = {"core_panel", "stereo_panel", "motion_panel"};
+    for (int i = 0; i < 3; ++i) {
+        if (const auto* w = m_layoutDoc.findWidget(kTitleIds[i]))
+            r.titleStyle[i] = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, kDefTitleSt, 0xFFA8B0B8u, ui::TextAlign::Left, 0, "@textSection");
+        if (const auto* w = m_layoutDoc.findWidget(kLblIds[i]))
+            r.lblStyle[i] = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, kDefLblSt, r.textLabelCol, ui::TextAlign::Left, 0, "@textLabel");
+        if (const auto* w = m_layoutDoc.findWidget(kPanelIds[i]))
+            r.panelStyle[i] = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefTitleSt, 0, true);
+    }
+    if (const auto* w = m_layoutDoc.findWidget("target_drop")) r.targetDropStyle = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefDropSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("stack_drop"))  r.stackDropStyle  = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefDropSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("mode_drop"))   r.modeDropStyle   = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefDropSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("zoom_pill"))   r.zoomPillStyle   = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
+    if (const auto* w = m_layoutDoc.findWidget("enable_hit"))  r.enableStyle     = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
         {"core_panel", 1}, {"stereo_panel", 1}, {"motion_panel", 1},
@@ -865,6 +891,21 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
     const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
     ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
     const uint64_t kBackdropKey = 0x554E495F42473130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
+    ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
+    auto drawUniLbl = [&](int i, float x, float y, const std::string& txt) {
+        const auto& st = m_rl.lblStyle[i];
+        c.drawQuickText(x + (st.overridden ? st.offsetX : 0.0f), y + (st.overridden ? st.offsetY : 0.0f), txt,
+                        st.overridden ? st.color : m_rl.textLabelCol, st.overridden ? st.font : barLblSt,
+                        st.overridden ? st.align : ui::TextAlign::Left);
+    };
+    auto drawUniTitle = [&](int i, float x, float y, const std::string& txt) {
+        const auto& st = m_rl.titleStyle[i];
+        if (st.overridden) ui::FLWidgets::DrawFLSectionTitle(c, x + st.offsetX, y + st.offsetY, txt,
+                                                             st.hasColor ? st.color : 0xFFA8B0B8u,
+                                                             st.hasFont ? &st.font : nullptr);
+        else ui::FLWidgets::DrawFLSectionTitle(c, x, y, txt);
+    };
+
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 
@@ -872,20 +913,19 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
         c.fillRect(0, 0, m_canvasW, 36, m_rl.panelToolbarCol);
         c.fillRect(0, 35, m_canvasW, 1, m_rl.grooveDarkCol);
 
-        ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
-        if (!m_rl.lblHidden[0]) c.drawQuickText(m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
-        if (!m_rl.lblHidden[1]) c.drawQuickText(m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
-        if (!m_rl.lblHidden[2]) c.drawQuickText(m_rl.lblModeX,  m_rl.lblModeY,  m_rl.lblMode,  m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+        if (!m_rl.lblHidden[0]) drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
+        if (!m_rl.lblHidden[1]) drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
+        if (!m_rl.lblHidden[2]) drawUniLbl(2, m_rl.lblModeX,  m_rl.lblModeY,  m_rl.lblMode);
 
         // 2. Static Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
-        if (!m_rl.panelHidden[0]) c.drawFLFlatPanel(m_rl.corePanel.x,   m_rl.corePanel.y,   m_rl.corePanel.w,   m_rl.corePanel.h,   m_rl.panelMainCol);
-        if (!m_rl.panelHidden[1]) c.drawFLFlatPanel(m_rl.stereoPanel.x, m_rl.stereoPanel.y, m_rl.stereoPanel.w, m_rl.stereoPanel.h, m_rl.panelMainCol);
-        if (!m_rl.panelHidden[2]) c.drawFLFlatPanel(m_rl.motionPanel.x, m_rl.motionPanel.y, m_rl.motionPanel.w, m_rl.motionPanel.h, m_rl.panelMainCol);
+        if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.corePanel,   m_rl.panelMainCol, m_rl.panelStyle[0]);
+        if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
+        if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
         c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, m_canvasH - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
 
-        if (!m_rl.titleHidden[0]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
-        if (!m_rl.titleHidden[1]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
-        if (!m_rl.titleHidden[2]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
+        if (!m_rl.titleHidden[0]) drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
+        if (!m_rl.titleHidden[1]) drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
+        if (!m_rl.titleHidden[2]) drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
         if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
                                                                      m_rl.versionTextOverride, &m_rl.versionStyle);
 
@@ -935,21 +975,21 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
         const size_t prefixCnt = ui::layout::computeStaticPrefixCount(zSorted);
         auto drawOne = [&](const ui::layout::WidgetSpec& w) {
             const std::string& id = w.id;
-            if (id == "core_panel") c.drawFLFlatPanel(m_rl.corePanel.x, m_rl.corePanel.y, m_rl.corePanel.w, m_rl.corePanel.h, m_rl.panelMainCol);
-            else if (id == "stereo_panel") c.drawFLFlatPanel(m_rl.stereoPanel.x, m_rl.stereoPanel.y, m_rl.stereoPanel.w, m_rl.stereoPanel.h, m_rl.panelMainCol);
-            else if (id == "motion_panel") c.drawFLFlatPanel(m_rl.motionPanel.x, m_rl.motionPanel.y, m_rl.motionPanel.w, m_rl.motionPanel.h, m_rl.panelMainCol);
-            else if (id == "lbl_cable") c.drawTextRole(m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable, 12.0f, m_rl.textLabelCol, ui::FontRole::UIRegular);
-            else if (id == "lbl_stack") c.drawTextRole(m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack, 12.0f, m_rl.textLabelCol, ui::FontRole::UIRegular);
-            else if (id == "lbl_mode") c.drawTextRole(m_rl.lblModeX, m_rl.lblModeY, m_rl.lblMode, 12.0f, m_rl.textLabelCol, ui::FontRole::UIRegular);
-            else if (id == "title_unison") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
-            else if (id == "title_stereo") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
-            else if (id == "title_motion") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
+            if (id == "core_panel") ui::layout::drawStyledFlatPanel(c, m_rl.corePanel, m_rl.panelMainCol, m_rl.panelStyle[0]);
+            else if (id == "stereo_panel") ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
+            else if (id == "motion_panel") ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
+            else if (id == "lbl_cable") drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
+            else if (id == "lbl_stack") drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
+            else if (id == "lbl_mode") drawUniLbl(2, m_rl.lblModeX, m_rl.lblModeY, m_rl.lblMode);
+            else if (id == "title_unison") drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
+            else if (id == "title_stereo") drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
+            else if (id == "title_motion") drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
             else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
-            else if (id == "target_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetText(), false);
-            else if (id == "stack_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.stackDrop, dsp::UnisonStackName(up.stack), m_hoveredParam == kUnisonParam_Stack, true);
-            else if (id == "mode_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modeDrop, dsp::UnisonModeName(up.mode), m_hoveredParam == kUnisonParam_Mode, true);
-            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, up.enabled, false);
-            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, up.enabled, m_hoverEnable);
+            else if (id == "target_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetText(), false, false, true, m_rl.targetDropStyle.overridden ? &m_rl.targetDropStyle : nullptr);
+            else if (id == "stack_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.stackDrop, dsp::UnisonStackName(up.stack), m_hoveredParam == kUnisonParam_Stack, true, true, m_rl.stackDropStyle.overridden ? &m_rl.stackDropStyle : nullptr);
+            else if (id == "mode_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modeDrop, dsp::UnisonModeName(up.mode), m_hoveredParam == kUnisonParam_Mode, true, true, m_rl.modeDropStyle.overridden ? &m_rl.modeDropStyle : nullptr);
+            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, up.enabled, false, m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr, nullptr);
+            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, up.enabled, m_hoverEnable, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
             else if (id == "voices_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.voicesBox, m_rl.voicesLbl, vStr, m_hoveredParam == kUnisonParam_Voices || m_draggingParam == kUnisonParam_Voices, true, m_rl.boxParts[0].overridden ? &m_rl.boxParts[0] : nullptr);
             else if (id == "range_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.rangeBox, m_rl.rangeLbl, rStr, m_hoveredParam == kUnisonParam_Range || m_draggingParam == kUnisonParam_Range, true, m_rl.boxParts[1].overridden ? &m_rl.boxParts[1] : nullptr);
             else if (id == "mix_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.mixBox, m_rl.mixLbl, mixStr, m_hoveredParam == kUnisonParam_Mix || m_draggingParam == kUnisonParam_Mix, true, m_rl.boxParts[2].overridden ? &m_rl.boxParts[2] : nullptr);
@@ -983,20 +1023,24 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
     }
 
     if (!m_rl.topHidden[0]) {
-        ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetText(), false);
+        ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetText(), false, false, true, m_rl.targetDropStyle.overridden ? &m_rl.targetDropStyle : nullptr);
     }
 
     if (!m_rl.topHidden[1])
         ui::FLWidgets::DrawFLDropdown(c, m_rl.stackDrop, dsp::UnisonStackName(up.stack),
-                                      m_hoveredParam == kUnisonParam_Stack, true);
+                                      m_hoveredParam == kUnisonParam_Stack, true, true,
+                                      m_rl.stackDropStyle.overridden ? &m_rl.stackDropStyle : nullptr);
     if (!m_rl.topHidden[2])
         ui::FLWidgets::DrawFLDropdown(c, m_rl.modeDrop, dsp::UnisonModeName(up.mode),
-                                      m_hoveredParam == kUnisonParam_Mode, true);
+                                      m_hoveredParam == kUnisonParam_Mode, true, true,
+                                      m_rl.modeDropStyle.overridden ? &m_rl.modeDropStyle : nullptr);
 
     if (!m_rl.topHidden[3] || !m_rl.topHidden[4])
         ui::FLWidgets::DrawFLTopEnableAndZoom(
             c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom,
-            m_rl.enableHit, up.enabled, m_hoverEnable);
+            m_rl.enableHit, up.enabled, m_hoverEnable,
+            m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
+            m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
 
     if (!m_rl.boxHidden[0])
         ui::FLWidgets::DrawFLOgunReadout(c, m_rl.voicesBox, m_rl.voicesLbl, vStr,
