@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.26 beta) - Local Build Windows Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.27 beta) - Local Build Windows Installer
 param(
     [string]$BuildDir = (Join-Path $PSScriptRoot "..\build"),
     [switch]$IncludeDev = $true
@@ -87,7 +87,7 @@ try {
             throw "Elevated copy failed (exit code $($proc.ExitCode)). Make sure FL Studio is closed."
         }
     }
-    Write-Host "[OK] Installed v0.1.26 beta DLLs into $TargetFL" -ForegroundColor Green
+    Write-Host "[OK] Installed v0.1.27 beta DLLs into $TargetFL" -ForegroundColor Green
 } finally {
     Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
 }

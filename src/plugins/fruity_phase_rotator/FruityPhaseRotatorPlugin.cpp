@@ -640,6 +640,11 @@ intptr_t _stdcall FruityPhaseRotatorPlugin::Dispatcher(intptr_t ID, intptr_t Ind
             if (m_host) {
                 m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 1);
                 m_host->Dispatcher(HostTag, FHD_SetNumPresets, 0, dsp::kNumPhaseRotatorPresets);
+                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                if (trk != 0) {
+                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                    m_themeSpec.hasHostTrackColor = true;
+                }
             }
             updateSidechainRegistration();
             return 0;
@@ -669,14 +674,31 @@ intptr_t _stdcall FruityPhaseRotatorPlugin::Dispatcher(intptr_t ID, intptr_t Ind
         case FPD_ColorsHaveChanged:
             if (m_host) {
                 for (int vi = 0; vi < 16; ++vi) {
-                    const intptr_t cval = m_host->Dispatcher(HostTag, FHD_GetColorRGBValue, vi, CP_VoiceColors);
-                    if (cval > 0) m_themeSpec.hostVoiceColors[vi] = core::DelphiTColorToColor(cval);
+                    const intptr_t cval = m_host->Dispatcher(HostTag, FHD_GetColorRGBValue, CP_VoiceColors, vi);
+                    if (cval >= 0) m_themeSpec.hostVoiceColors[static_cast<size_t>(vi)] = core::DelphiTColorToColor(cval);
                 }
-                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetColorRGBValue, 0, CI_TrackColor);
-                if (trk > 0) m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                m_themeSpec.hasHostVoiceColors = true;
+                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                if (trk != 0) {
+                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                    m_themeSpec.hasHostTrackColor = true;
+                }
                 resolveLayoutFromDoc();
                 ++m_layoutRevision;
                 m_window.requestRepaint();
+            }
+            return 0;
+
+        case FPD_ContextInfoChanged:
+            if (m_host && (Index == CI_TrackColor || Index < 0)) {
+                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                if (trk != 0) {
+                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                    m_themeSpec.hasHostTrackColor = true;
+                    resolveLayoutFromDoc();
+                    ++m_layoutRevision;
+                    if (m_window.isOpen()) m_window.requestRepaint();
+                }
             }
             return 0;
 
@@ -1035,7 +1057,15 @@ void FruityPhaseRotatorPlugin::ensureImpulseCache(const dsp::PhaseRotatorParams&
 void FruityPhaseRotatorPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme) {
     m_layoutDoc = doc;
     m_layoutDoc.rebuildIndex();
+    const auto prevVoiceColors = m_themeSpec.hostVoiceColors;
+    const bool prevHasVoiceColors = m_themeSpec.hasHostVoiceColors;
+    const ui::Color prevTrackColor = m_themeSpec.hostTrackColor;
+    const bool prevHasTrackColor = m_themeSpec.hasHostTrackColor;
     m_themeSpec = theme;
+    m_themeSpec.hostVoiceColors = prevVoiceColors;
+    m_themeSpec.hasHostVoiceColors = prevHasVoiceColors;
+    m_themeSpec.hostTrackColor = prevTrackColor;
+    m_themeSpec.hasHostTrackColor = prevHasTrackColor;
     if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
         m_canvasW = doc.canvasW;
         m_canvasH = doc.canvasH;

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -53,6 +55,16 @@ inline int DenormalizeParam(float norm01, int minVal, int maxVal) noexcept {
     float c = std::clamp(norm01, 0.0f, 1.0f);
     return std::clamp(static_cast<int>(std::lround(static_cast<float>(minVal) + c * static_cast<float>(maxVal - minVal))),
                       minVal, maxVal);
+}
+
+// IEEE-754 exponent-mask finiteness checks that stay active even under MSVC /fp:fast and -ffast-math.
+inline bool IsFiniteSample(float x) noexcept {
+    const uint32_t bits = std::bit_cast<uint32_t>(x);
+    return (bits & 0x7F800000u) != 0x7F800000u;
+}
+inline bool IsFiniteSample(double x) noexcept {
+    const uint64_t bits = std::bit_cast<uint64_t>(x);
+    return (bits & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
 }
 
 // Convert ARGB (0xAARRGGBB) used by VectorCanvas/ThemeSpec to Delphi TColor (0x00BBGGRR)

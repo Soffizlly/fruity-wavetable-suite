@@ -113,7 +113,15 @@ const std::array<core::ParamSpec, kUnisonParam_Count>& FruityUnisonPlugin::param
 void FruityUnisonPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme) {
     m_layoutDoc = doc;
     m_layoutDoc.rebuildIndex();
+    const auto prevVoiceColors = m_themeSpec.hostVoiceColors;
+    const bool prevHasVoiceColors = m_themeSpec.hasHostVoiceColors;
+    const ui::Color prevTrackColor = m_themeSpec.hostTrackColor;
+    const bool prevHasTrackColor = m_themeSpec.hasHostTrackColor;
     m_themeSpec = theme;
+    m_themeSpec.hostVoiceColors = prevVoiceColors;
+    m_themeSpec.hasHostVoiceColors = prevHasVoiceColors;
+    m_themeSpec.hostTrackColor = prevTrackColor;
+    m_themeSpec.hasHostTrackColor = prevHasTrackColor;
     if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
         m_canvasW = doc.canvasW;
         m_canvasH = doc.canvasH;
@@ -406,6 +414,11 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
         case FPD_PluginLoaded:
             if (m_host) {
                 m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 2);
+                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                if (trk != 0) {
+                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                    m_themeSpec.hasHostTrackColor = true;
+                }
             }
             return 0;
 
@@ -463,6 +476,19 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
                 m_window.requestRepaint();
             }
             return 1;
+
+        case FPD_ContextInfoChanged:
+            if (m_host && (Index == CI_TrackColor || Index < 0)) {
+                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetContextInfo, CI_TrackColor, 0);
+                if (trk != 0) {
+                    m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                    m_themeSpec.hasHostTrackColor = true;
+                    resolveLayoutFromDoc();
+                    ++m_layoutRevision;
+                    if (m_window.isOpen()) m_window.requestRepaint();
+                }
+            }
+            return 0;
 
         case FPD_GetGUIColor:
             return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());

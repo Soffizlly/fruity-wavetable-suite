@@ -1,4 +1,6 @@
 #include "PhatDynamicsEngine.hpp"
+#include <bit>
+#include <cstdint>
 
 namespace fwt::dsp {
 
@@ -303,8 +305,8 @@ void PhatDynamicsEngine::processBlock(
             if (rawInputPowerSq < 1e-9f) {
                 float outL = dryInL * masterOutLin;
                 float outR = dryInR * masterOutLin;
-                if (!std::isfinite(outL) || std::fabs(outL) < 1e-20f) outL = 0.0f;
-                if (!std::isfinite(outR) || std::fabs(outR) < 1e-20f) outR = 0.0f;
+                if (((std::bit_cast<uint32_t>(outL) & 0x7F800000u) == 0x7F800000u) || std::fabs(outL) < 1e-20f) outL = 0.0f;
+                if (((std::bit_cast<uint32_t>(outR) & 0x7F800000u) == 0x7F800000u) || std::fabs(outR) < 1e-20f) outR = 0.0f;
                 mainOut[n][0] = outL;
                 mainOut[n][1] = outR;
                 advanceMonitorSample(0.0f, 0.0f, instBandSq, effBandGainDb, 0.0f);
@@ -459,8 +461,8 @@ void PhatDynamicsEngine::processBlock(
         float outL = (m_enableFade >= 0.9999f) ? compL : (dryInL * (1.0f - m_enableFade) + compL * m_enableFade);
         float outR = (m_enableFade >= 0.9999f) ? compR : (dryInR * (1.0f - m_enableFade) + compR * m_enableFade);
 
-        if (!std::isfinite(outL) || std::fabs(outL) < 1e-20f) outL = 0.0f;
-        if (!std::isfinite(outR) || std::fabs(outR) < 1e-20f) outR = 0.0f;
+        if (((std::bit_cast<uint32_t>(outL) & 0x7F800000u) == 0x7F800000u) || std::fabs(outL) < 1e-20f) outL = 0.0f;
+        if (((std::bit_cast<uint32_t>(outR) & 0x7F800000u) == 0x7F800000u) || std::fabs(outR) < 1e-20f) outR = 0.0f;
 
         mainOut[n][0] = outL;
         mainOut[n][1] = outR;

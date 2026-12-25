@@ -1,6 +1,8 @@
 #include "PhaseRotatorEngine.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 
@@ -12,7 +14,7 @@ constexpr double kPi    = 3.14159265358979323846;
 constexpr double kTwoPi = 6.28318530717958647692;
 
 inline double flushDenorm(double x) noexcept {
-    if (!std::isfinite(x)) return 0.0;
+    if ((std::bit_cast<uint64_t>(x) & 0x7FF0000000000000ULL) == 0x7FF0000000000000ULL) return 0.0;
     return (std::fabs(x) < 1.0e-24) ? 0.0 : x;
 }
 

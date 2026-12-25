@@ -2541,8 +2541,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.26", "VersionNumber must be 0.1.26");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.26 beta", "VersionDisplay must be v0.1.26 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.27", "VersionNumber must be 0.1.27");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.27 beta", "VersionDisplay must be v0.1.27 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3080,6 +3080,53 @@ void testPhase5And6NativeKitAndFLVisualizers() {
         CHECK(flHostTh.resolveColor("@accent", 0) == 0xFFF29927u, "Default accent ignores hostTrackColor when opt-in is off");
         flHostTh.coherence["followFLHostColors"] = true;
         CHECK(flHostTh.resolveColor("@accent", 0) == 0xFF22CC88u, "followFLHostColors=true syncs @accent to FL trackColor");
+
+        // Bug-fix regressions (v0.1.27 beta): IEEE finiteness under fast-math, FPD_ColorsHaveChanged/ContextInfoChanged & applyLayoutDoc preservation
+        CHECK(!fwt::core::IsFiniteSample(std::numeric_limits<float>::quiet_NaN()), "IsFiniteSample rejects float NaN");
+        CHECK(!fwt::core::IsFiniteSample(std::numeric_limits<float>::infinity()), "IsFiniteSample rejects float +Inf");
+        CHECK(!fwt::core::IsFiniteSample(-std::numeric_limits<double>::infinity()), "IsFiniteSample rejects double -Inf");
+        CHECK(fwt::core::IsFiniteSample(0.5f) && fwt::core::IsFiniteSample(-1.0), "IsFiniteSample accepts finite samples");
+
+        struct ColorMockHost : public MockFruityHost {
+            intptr_t trackColorBgr = 0x0088CC22; // Delphi BGR for ARGB #22CC88
+            intptr_t _stdcall Dispatcher(TPluginTag t, intptr_t ID, intptr_t Index, intptr_t Value) override {
+                if (ID == FHD_GetContextInfo && Index == CI_TrackColor) return trackColorBgr;
+                if (ID == FHD_GetColorRGBValue && Index == CP_VoiceColors && Value >= 0 && Value < 16) return 0x00112233 + Value;
+                return MockFruityHost::Dispatcher(t, ID, Index, Value);
+            }
+        };
+        ColorMockHost cmh;
+        fwt::plugins::FruityPhaseRotatorPlugin prCol(101, &cmh);
+        fwt::plugins::FruityPhatPlugin phCol(102, &cmh);
+        fwt::plugins::FruityWrapPlugin wrCol(103, &cmh);
+        prCol.Dispatcher(FPD_PluginLoaded, 0, 0);
+        phCol.Dispatcher(FPD_PluginLoaded, 0, 0);
+        wrCol.Dispatcher(FPD_PluginLoaded, 0, 0);
+        prCol.Dispatcher(FPD_ColorsHaveChanged, CP_VoiceColors, 0);
+        phCol.Dispatcher(FPD_ColorsHaveChanged, CP_VoiceColors, 0);
+        wrCol.Dispatcher(FPD_ColorsHaveChanged, CP_VoiceColors, 0);
+        CHECK(prCol.themeSpec().hasHostTrackColor && prCol.themeSpec().hasHostVoiceColors &&
+              prCol.themeSpec().hostTrackColor == 0xFF22CC88u &&
+              prCol.themeSpec().hostVoiceColors[0] == 0xFF332211u,
+              "PhaseRotator FPD_ColorsHaveChanged reads CP_VoiceColors & CI_TrackColor with correct arg order");
+        CHECK(phCol.themeSpec().hasHostTrackColor && phCol.themeSpec().hasHostVoiceColors &&
+              phCol.themeSpec().hostTrackColor == 0xFF22CC88u,
+              "MultibandDynamics FPD_ColorsHaveChanged reads CP_VoiceColors & CI_TrackColor");
+        CHECK(wrCol.themeSpec().hasHostTrackColor && wrCol.themeSpec().hasHostVoiceColors &&
+              wrCol.themeSpec().hostTrackColor == 0xFF22CC88u,
+              "WarpDistortion FPD_ColorsHaveChanged reads CP_VoiceColors & CI_TrackColor");
+        // Verify applyLayoutDoc preserves hostTrackColor / hostVoiceColors across Live Preview reloads
+        auto followTheme = fwt::ui::layout::ThemeSpec::makeDefaultFLTheme();
+        followTheme.coherence["followFLHostColors"] = true;
+        prCol.applyLayoutDoc(prCol.layoutDoc(), followTheme);
+        CHECK(prCol.themeSpec().hasHostTrackColor &&
+              prCol.themeSpec().resolveColor("@accent", 0) == 0xFF22CC88u,
+              "applyLayoutDoc preserves hostTrackColor across Live Preview reloads");
+        // Verify FPD_ContextInfoChanged updates hostTrackColor dynamically
+        cmh.trackColorBgr = 0x004466EE; // ARGB #EE6644
+        prCol.Dispatcher(FPD_ContextInfoChanged, CI_TrackColor, 0);
+        CHECK(prCol.themeSpec().hostTrackColor == 0xFFEE6644u,
+              "FPD_ContextInfoChanged updates hostTrackColor live");
     }
 
     std::cout << "  -> 9 native families OK; PEQ2 heatmap Bottom=" << botInBot

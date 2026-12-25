@@ -1,8 +1,10 @@
 #include "WavetableData.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -225,11 +227,11 @@ std::shared_ptr<WavetableData> WavetableData::LoadFromWavFile(const std::string&
             float s = 0.0f;
             if (audioFormat == 3 && bitsPerSample == 32) {
                 std::memcpy(&s, sp, sizeof(float));
-                if (!std::isfinite(s)) s = 0.0f;
+                if ((std::bit_cast<uint32_t>(s) & 0x7F800000u) == 0x7F800000u) s = 0.0f;
             } else if (audioFormat == 3 && bitsPerSample == 64) {
                 double d = 0.0;
                 std::memcpy(&d, sp, sizeof(double));
-                s = std::isfinite(d) ? static_cast<float>(d) : 0.0f;
+                s = ((std::bit_cast<uint64_t>(d) & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL) ? static_cast<float>(d) : 0.0f;
             } else if (audioFormat == 1) {
                 if (bitsPerSample == 8) {
                     s = (static_cast<int>(sp[0]) - 128) / 128.0f;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -685,8 +686,10 @@ public:
             const float outL = ((1.0f - effMix) * dryL + effMix * wetL) * effGain;
             const float outR = ((1.0f - effMix) * dryR + effMix * wetR) * effGain;
 
-            dstStereo[n][0] = std::isfinite(outL) ? std::clamp(outL, -4.0f, 4.0f) : 0.0f;
-            dstStereo[n][1] = std::isfinite(outR) ? std::clamp(outR, -4.0f, 4.0f) : 0.0f;
+            const bool okL = (std::bit_cast<uint32_t>(outL) & 0x7F800000u) != 0x7F800000u;
+            const bool okR = (std::bit_cast<uint32_t>(outR) & 0x7F800000u) != 0x7F800000u;
+            dstStereo[n][0] = okL ? std::clamp(outL, -4.0f, 4.0f) : 0.0f;
+            dstStereo[n][1] = okR ? std::clamp(outR, -4.0f, 4.0f) : 0.0f;
 
             pushScopeSample(0.5f * (dstStereo[n][0] + dstStereo[n][1]));
         }

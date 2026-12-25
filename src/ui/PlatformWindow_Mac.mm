@@ -814,17 +814,22 @@ static void fwtMenuPickImp(id self, SEL, id sender) {
 }
 
 static id fwtCreateMenuHandler() {
-    static constexpr const char* kClsName = "FWTParamMenuHandler_v1";
-    Class cls = objc_getClass(kClsName);
-    if (!cls) {
-        cls = objc_allocateClassPair([NSObject class], kClsName, 0);
-        if (cls) {
-            class_addMethod(cls, @selector(onMenuPick:), reinterpret_cast<IMP>(fwtMenuPickImp), "v@:@");
-            objc_registerClassPair(cls);
+    static Class s_cls = nullptr;
+    if (!s_cls) {
+        char clsName[96]{};
+        std::snprintf(clsName, sizeof(clsName), "FWTParamMenuHandler_%p", reinterpret_cast<void*>(&fwtMenuPickImp));
+        Class cls = objc_getClass(clsName);
+        if (!cls) {
+            cls = objc_allocateClassPair([NSObject class], clsName, 0);
+            if (cls) {
+                class_addMethod(cls, @selector(onMenuPick:), reinterpret_cast<IMP>(fwtMenuPickImp), "v@:@");
+                objc_registerClassPair(cls);
+            }
         }
+        s_cls = cls;
     }
-    if (!cls) return nil;
-    id inst = [[cls alloc] init];
+    if (!s_cls) return nil;
+    id inst = [[s_cls alloc] init];
     objc_setAssociatedObject(inst, kFwtMenuHandlerAssocKey, @(-1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return inst;
 }
