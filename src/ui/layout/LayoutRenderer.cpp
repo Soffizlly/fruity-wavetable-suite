@@ -89,13 +89,17 @@ void drawSingleWidget(VectorCanvas& canvas,
         QuickFontStyle st = resolveWidgetTextFont(w, theme, "pill", {QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.55f, 0.0f, 0.2f});
         const std::string txt = w.label.empty() ? w.propString("caption", "0") : w.label;
         const float ty = static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - st.heightPx) * 0.5f - 0.5f;
-        canvas.drawQuickText(static_cast<float>(w.rect.x) + static_cast<float>(w.rect.w - 9) * 0.5f, ty, txt, fg, st, TextAlign::Center);
-        const float ax = static_cast<float>(w.rect.right()) - 5.5f;
-        const float ay = w.rect.centerY();
-        canvas.drawLineAA(ax - 2.0f, ay - 1.5f, ax, ay - 3.6f, 1.1f, WithAlpha(fg, 0xB8));
-        canvas.drawLineAA(ax, ay - 3.6f, ax + 2.0f, ay - 1.5f, 1.1f, WithAlpha(fg, 0xB8));
-        canvas.drawLineAA(ax - 2.0f, ay + 1.5f, ax, ay + 3.6f, 1.1f, WithAlpha(fg, 0xB8));
-        canvas.drawLineAA(ax, ay + 3.6f, ax + 2.0f, ay + 1.5f, 1.1f, WithAlpha(fg, 0xB8));
+        if (w.rect.w >= 26 && w.rect.h >= 18) {
+            canvas.drawQuickText(static_cast<float>(w.rect.x) + static_cast<float>(w.rect.w - 9) * 0.5f, ty, txt, fg, st, TextAlign::Center);
+            const float ax = static_cast<float>(w.rect.right()) - 5.5f;
+            const float ay = w.rect.centerY();
+            canvas.drawLineAA(ax - 2.0f, ay - 1.5f, ax, ay - 3.6f, 1.1f, WithAlpha(fg, 0xB8));
+            canvas.drawLineAA(ax, ay - 3.6f, ax + 2.0f, ay - 1.5f, 1.1f, WithAlpha(fg, 0xB8));
+            canvas.drawLineAA(ax - 2.0f, ay + 1.5f, ax, ay + 3.6f, 1.1f, WithAlpha(fg, 0xB8));
+            canvas.drawLineAA(ax, ay + 3.6f, ax + 2.0f, ay + 1.5f, 1.1f, WithAlpha(fg, 0xB8));
+        } else {
+            canvas.drawQuickText(w.rect.centerX(), ty, txt, fg, st, TextAlign::Center);
+        }
     } else if (w.type == "fl.native.slider") {
         const bool vert = w.propBool("vertical", w.rect.h >= w.rect.w);
         const float norm = state.getNorm(w.bind.param, 0.5f);
@@ -149,6 +153,12 @@ void drawSingleWidget(VectorCanvas& canvas,
             }
         } else {
             canvas.drawFLFlatPanel(w.rect.x, w.rect.y, w.rect.w, w.rect.h, fill, bev != "flat");
+        }
+        if (!w.label.empty()) {
+            QuickFontStyle st = resolveWidgetTextFont(w, theme, "header", hdrSt);
+            canvas.drawQuickText(static_cast<float>(w.rect.x) + 8.0f, static_cast<float>(w.rect.y) + 4.0f,
+                                 w.label, theme.resolveColor("@textSection", FLTheme::kTextSection, state.selectedBand),
+                                 st, TextAlign::Left);
         }
     } else if (w.type == "fl.native.graph") {
         const std::string mode = w.propString("visualizerMode", "peq2");
@@ -259,8 +269,20 @@ void drawSingleWidget(VectorCanvas& canvas,
         static const char* kDefOpts[2] = {"A", "B"};
         FLWidgets::DrawFLSwitchSelector(canvas, w.rect, kDefOpts, 2, 0, hovered);
     } else if (w.type == "fl.panelTabs") {
-        static const char* kDefTabs[3] = {"12dB", "24dB", "48dB"};
-        FLWidgets::DrawFLMaximusPanelTabs(canvas, w.rect, kDefTabs, 3, 1, hovered ? 1 : -1);
+        if (w.rect.w >= 78 && w.rect.h >= 16) {
+            static const char* kDefTabs[3] = {"12dB", "24dB", "48dB"};
+            FLWidgets::DrawFLMaximusPanelTabs(canvas, w.rect, kDefTabs, 3, 1, hovered ? 1 : -1);
+        } else {
+            canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
+                                   static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 2.0f,
+                                   hovered ? 0xFF333B42u : 0xFF23282Du);
+            canvas.strokeRect1px(w.rect.x, w.rect.y, w.rect.w, w.rect.h, FLTheme::kGrooveDark);
+            const int segs = (w.rect.w >= 36) ? 3 : 2;
+            for (int si = 0; si < segs; ++si) {
+                const float cx = static_cast<float>(w.rect.x) + (static_cast<float>(si) + 0.5f) * static_cast<float>(w.rect.w) / static_cast<float>(segs);
+                canvas.fillCircle(cx, w.rect.centerY(), 2.2f, si == 0 ? accent : 0xFF5D666Eu);
+            }
+        }
     } else if (w.type == "fl.toolbarIconBtn") {
         FLWidgets::DrawFLToolbarIconBtn(canvas, w.rect, w.label.empty() ? "*" : w.label, false, accent, false, hovered);
     } else if (w.type == "fl.slotBadge") {
@@ -340,12 +362,6 @@ void LayoutRenderer::renderStandaloneLayout(
     const KnobStyle themeDefaultKnob = theme.defaultKnobStyle();
     KnobStyleScope themeKnobScope(&themeDefaultKnob);
     canvas.clear(theme.resolveColor("@panelToolbar", FLTheme::kPanelToolbar, state.selectedBand));
-
-    // Top bar strip matching FL plugins
-    if (doc.canvasH >= 34) {
-        canvas.fillRect(0, 0, doc.canvasW, 32, theme.resolveColor("@tabStripBg", FLTheme::kTabStripBg));
-        canvas.fillRect(0, 32, doc.canvasW, 1, theme.resolveColor("@grooveDark", FLTheme::kGrooveDark));
-    }
 
     // Stable z-sorted order
     std::vector<size_t> order(doc.widgets.size());
