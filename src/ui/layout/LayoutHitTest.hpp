@@ -17,7 +17,8 @@ enum class IssueKind {
     Overlap,
     UnknownThemeToken,
     UnknownParam,
-    SmallHitTarget
+    SmallHitTarget,
+    InvalidHierarchy
 };
 
 struct LayoutIssue {

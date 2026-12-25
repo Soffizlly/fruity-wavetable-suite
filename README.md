@@ -1,10 +1,10 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.21 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.26 beta`)
 
 Native **FL Studio** C++20 synthesis, distortion & multiband dynamics suite built **100% exclusively on the official FL Studio Plugin SDK (`TFruityPlug` / `TFruityPlugHost`)** for **Windows x64 (`_x64.dll`)** and **macOS Apple Silicon M1+ / Universal2 (`_x64.dylib`)** — zero VST / VST3 / AU / CLAP wrappers.
 
 ---
 
-## Modules Included (`v0.1.21 beta`)
+## Modules Included (`v0.1.26 beta`)
 
 ### 1. `Fruity Phase Rotator` (Native FL Mixer & Patcher 6-Band Modular Phase Disperser — PEQ2 UI)
 - **1:1 Kilohearts Disperser Core + 6 Modular Allpass Bands (Up to `192` Total Stages):** Double-precision ZDF/TPT-SVF allpass cascades with mathematically flat magnitude (`|H(f)| = 1.000 ± 0.05 dB`), `KHS 2nd` / `1st Smooth` / `Harmonic` / `Dual Notch` topologies, continuous click-free stage crossfade, `Spread`, `Stereo Offset`, `Polarity`, `Note Snap`, and reorderable band chain (`<` `>`).

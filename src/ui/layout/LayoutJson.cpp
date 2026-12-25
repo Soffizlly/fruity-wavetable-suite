@@ -85,15 +85,22 @@ ParseResult<ThemeSpec> parseThemeJson(std::string_view text) {
         return res;
     }
 
-    if (!j.contains("schema") || !j["schema"].is_string() || j["schema"].get<std::string>() != "fui-theme/1") {
+    if (!j.contains("schema") || !j["schema"].is_string()) {
         res.errorLine = findKeyLine(text, "\"schema\"", 1);
-        res.errorMsgEn = "Theme schema must be \"fui-theme/1\".";
-        res.errorMsgEs = "El campo schema del tema debe ser \"fui-theme/1\".";
+        res.errorMsgEn = "Theme schema must be \"fui-theme/1\" or \"fui-theme/2\".";
+        res.errorMsgEs = "El campo schema del tema debe ser \"fui-theme/1\" o \"fui-theme/2\".";
+        return res;
+    }
+    const std::string themeSchema = j["schema"].get<std::string>();
+    if (themeSchema != "fui-theme/1" && themeSchema != "fui-theme/2") {
+        res.errorLine = findKeyLine(text, "\"schema\"", 1);
+        res.errorMsgEn = "Theme schema must be \"fui-theme/1\" or \"fui-theme/2\".";
+        res.errorMsgEs = "El campo schema del tema debe ser \"fui-theme/1\" o \"fui-theme/2\".";
         return res;
     }
 
     ThemeSpec t;
-    t.schema = "fui-theme/1";
+    t.schema = themeSchema;
     t.name = j.value("name", "fl_default");
 
     if (j.contains("colors")) {
@@ -178,6 +185,28 @@ ParseResult<ThemeSpec> parseThemeJson(std::string_view text) {
         t.knobStyles = j["knobStyles"];
     }
 
+    if (j.contains("coherence")) {
+        if (!j["coherence"].is_object()) {
+            res.errorLine = findKeyLine(text, "\"coherence\"", 1);
+            res.errorMsgEn = "\"coherence\" must be an object.";
+            res.errorMsgEs = "\"coherence\" debe ser un objeto.";
+            return res;
+        }
+        t.coherence = j["coherence"];
+    }
+    if (j.contains("styleClasses")) {
+        if (!j["styleClasses"].is_object()) {
+            res.errorLine = findKeyLine(text, "\"styleClasses\"", 1);
+            res.errorMsgEn = "\"styleClasses\" must be an object.";
+            res.errorMsgEs = "\"styleClasses\" debe ser un objeto.";
+            return res;
+        }
+        t.styleClasses = j["styleClasses"];
+    }
+    if (j.contains("controlStyles") && j["controlStyles"].is_object()) {
+        t.controlStyles = j["controlStyles"];
+    }
+
     res.ok = true;
     res.value = std::move(t);
     return res;
@@ -219,6 +248,8 @@ ParseResult<LayoutDoc> parseLayoutJson(std::string_view text) {
     doc.schema = parsedSchema;
     doc.plugin = j.value("plugin", "");
     doc.theme  = j.value("theme", "fl_default");
+    doc.hostMode = j.value("hostMode", std::string("window"));
+    if (doc.hostMode != "window" && doc.hostMode != "sampler") doc.hostMode = "window";
 
     if (!j.contains("canvas") || !j["canvas"].is_object()) {
         res.errorLine = findKeyLine(text, "\"canvas\"", 1);
@@ -233,6 +264,56 @@ ParseResult<LayoutDoc> parseLayoutJson(std::string_view text) {
         res.errorMsgEn = "Canvas dimensions (w, h) must be between 64 and 4096.";
         res.errorMsgEs = "Las dimensiones de \"canvas\" (w, h) deben estar entre 64 y 4096.";
         return res;
+    }
+
+    if (j.contains("folders")) {
+        if (!j["folders"].is_array()) {
+            res.errorLine = findKeyLine(text, "\"folders\"", 1);
+            res.errorMsgEn = "\"folders\" must be an array.";
+            res.errorMsgEs = "\"folders\" debe ser un arreglo.";
+            return res;
+        }
+        std::unordered_set<std::string> seenFolderIds;
+        doc.folders.reserve(j["folders"].size());
+        for (size_t fi = 0; fi < j["folders"].size(); ++fi) {
+            const auto& fj = j["folders"][fi];
+            if (!fj.is_object()) {
+                res.errorLine = findKeyLine(text, "\"folders\"", 1);
+                res.errorMsgEn = "Folder at index " + std::to_string(fi) + " must be an object.";
+                res.errorMsgEs = "La carpeta en el indice " + std::to_string(fi) + " debe ser un objeto.";
+                return res;
+            }
+            FolderSpec fs;
+            if (!fj.contains("id") || !fj["id"].is_string() || fj["id"].get<std::string>().empty()) {
+                res.errorLine = findKeyLine(text, "\"folders\"", 1);
+                res.errorMsgEn = "Folder at index " + std::to_string(fi) + " is missing a valid \"id\".";
+                res.errorMsgEs = "A la carpeta en el indice " + std::to_string(fi) + " le falta un \"id\" valido.";
+                return res;
+            }
+            fs.id = fj["id"].get<std::string>();
+            if (!seenFolderIds.insert(fs.id).second) {
+                res.errorLine = findWidgetIdLine(text, fs.id);
+                res.errorMsgEn = "Duplicate folder id \"" + fs.id + "\".";
+                res.errorMsgEs = "ID de carpeta duplicado \"" + fs.id + "\".";
+                return res;
+            }
+            if (fj.contains("displayName") && fj["displayName"].is_string()) fs.displayName = fj["displayName"].get<std::string>();
+            if (fj.contains("parentId") && fj["parentId"].is_string()) fs.parentId = fj["parentId"].get<std::string>();
+            fs.collapsed = fj.value("collapsed", false);
+            fs.hidden = fj.value("hidden", false);
+            fs.locked = fj.value("locked", false);
+            fs.order = fj.value("order", 0);
+            doc.folders.push_back(std::move(fs));
+        }
+        doc.rebuildIndex();
+        for (const auto& f : doc.folders) {
+            if (!f.parentId.empty() && doc.hasFolderCycle(f.id, f.parentId)) {
+                res.errorLine = findWidgetIdLine(text, f.id);
+                res.errorMsgEn = "Circular folder hierarchy detected involving \"" + f.id + "\".";
+                res.errorMsgEs = "Se detecto un ciclo en la jerarquia de carpetas con \"" + f.id + "\".";
+                return res;
+            }
+        }
     }
 
     if (!j.contains("widgets") || !j["widgets"].is_array() || j["widgets"].empty()) {
@@ -364,10 +445,24 @@ ParseResult<LayoutDoc> parseLayoutJson(std::string_view text) {
             }
         }
         w.z = wj.value("z", 0);
+        if (wj.contains("displayName") && wj["displayName"].is_string()) w.displayName = wj["displayName"].get<std::string>();
+        if (wj.contains("folderId") && wj["folderId"].is_string()) w.folderId = wj["folderId"].get<std::string>();
         if (wj.contains("group") && wj["group"].is_string()) w.group = wj["group"].get<std::string>();
         w.hidden = wj.value("hidden", false);
         w.locked = wj.value("locked", false);
+        w.nativeLockedId = wj.value("nativeLockedId", false);
+        if (wj.contains("styleScope")) {
+            if (!wj["styleScope"].is_string() || !parseStyleScope(wj["styleScope"].get<std::string>(), w.styleScope)) {
+                res.errorLine = wLine;
+                res.errorMsgEn = "Invalid styleScope on widget \"" + w.id + "\" (expected global, class, or local).";
+                res.errorMsgEs = "styleScope invalido en \"" + w.id + "\" (usa global, class o local).";
+                return res;
+            }
+        }
+        if (wj.contains("styleClass") && wj["styleClass"].is_string()) w.styleClass = wj["styleClass"].get<std::string>();
+        if (wj.contains("magnet") && wj["magnet"].is_object()) w.magnet = core::magnetSpecFromJson(wj["magnet"]);
         if (wj.contains("props") && wj["props"].is_object()) w.props = wj["props"];
+        if (wj.contains("parts") && wj["parts"].is_object()) w.parts = wj["parts"];
 
         doc.widgets.push_back(std::move(w));
     }
@@ -412,6 +507,9 @@ SerializeOutput serializeThemeJson(const ThemeSpec& theme) {
     }
     j["fonts"] = std::move(fonts);
     if (theme.knobStyles.is_object() && !theme.knobStyles.empty()) j["knobStyles"] = theme.knobStyles;
+    if (theme.coherence.is_object() && !theme.coherence.empty()) j["coherence"] = theme.coherence;
+    if (theme.styleClasses.is_object() && !theme.styleClasses.empty()) j["styleClasses"] = theme.styleClasses;
+    if (theme.controlStyles.is_object() && !theme.controlStyles.empty()) j["controlStyles"] = theme.controlStyles;
 
     SerializeOutput out;
     out.jsonText = j.dump(2) + "\n";
@@ -439,6 +537,31 @@ SerializeOutput serializeLayoutJson(const LayoutDoc& doc) {
     appendLine("  \"plugin\": " + escapeJson(doc.plugin) + ",");
     appendLine("  \"canvas\": { \"w\": " + std::to_string(doc.canvasW) + ", \"h\": " + std::to_string(doc.canvasH) + " },");
     appendLine("  \"theme\": " + escapeJson(doc.theme) + ",");
+    if (!doc.hostMode.empty() && doc.hostMode != "window") {
+        appendLine("  \"hostMode\": " + escapeJson(doc.hostMode) + ",");
+    }
+    if (!doc.folders.empty()) {
+        appendLine("  \"folders\": [");
+        for (size_t fi = 0; fi < doc.folders.size(); ++fi) {
+            const auto& f = doc.folders[fi];
+            appendLine("    {");
+            std::vector<std::string> ff;
+            ff.push_back("      \"id\": " + escapeJson(f.id));
+            if (!f.displayName.empty()) ff.push_back("      \"displayName\": " + escapeJson(f.displayName));
+            if (!f.parentId.empty()) ff.push_back("      \"parentId\": " + escapeJson(f.parentId));
+            if (f.collapsed) ff.push_back("      \"collapsed\": true");
+            if (f.hidden) ff.push_back("      \"hidden\": true");
+            if (f.locked) ff.push_back("      \"locked\": true");
+            if (f.order != 0) ff.push_back("      \"order\": " + std::to_string(f.order));
+            for (size_t k = 0; k < ff.size(); ++k) {
+                std::string ln = ff[k];
+                if (k + 1 < ff.size()) ln.push_back(',');
+                appendLine(ln);
+            }
+            appendLine(fi + 1 < doc.folders.size() ? "    }," : "    }");
+        }
+        appendLine("  ],");
+    }
     appendLine("  \"widgets\": [");
 
     for (size_t i = 0; i < doc.widgets.size(); ++i) {
@@ -449,6 +572,9 @@ SerializeOutput serializeLayoutJson(const LayoutDoc& doc) {
 
         std::vector<std::string> fields;
         fields.push_back("      \"id\": " + escapeJson(w.id));
+        if (!w.displayName.empty()) {
+            fields.push_back("      \"displayName\": " + escapeJson(w.displayName));
+        }
         fields.push_back("      \"type\": " + escapeJson(w.type));
 
         if (w.geomKind == WidgetGeometryKind::Rect) {
@@ -484,6 +610,9 @@ SerializeOutput serializeLayoutJson(const LayoutDoc& doc) {
         }
         fields.push_back("      \"cursor\": " + escapeJson(cursorKindToString(w.cursor)));
         fields.push_back("      \"z\": " + std::to_string(w.z));
+        if (!w.folderId.empty()) {
+            fields.push_back("      \"folderId\": " + escapeJson(w.folderId));
+        }
         if (!w.group.empty()) {
             fields.push_back("      \"group\": " + escapeJson(w.group));
         }
@@ -492,6 +621,24 @@ SerializeOutput serializeLayoutJson(const LayoutDoc& doc) {
         }
         if (w.locked) {
             fields.push_back("      \"locked\": true");
+        }
+        if (w.nativeLockedId) {
+            fields.push_back("      \"nativeLockedId\": true");
+        }
+        if (w.styleScope != StyleScope::Global) {
+            fields.push_back("      \"styleScope\": " + escapeJson(styleScopeToString(w.styleScope)));
+        }
+        if (!w.styleClass.empty()) {
+            fields.push_back("      \"styleClass\": " + escapeJson(w.styleClass));
+        }
+        if (w.magnet.enabled || w.magnet.mode == "custom" || w.magnet.mode == "steps" || !w.magnet.points.empty()) {
+            std::string mDump = core::magnetSpecToJson(w.magnet).dump(2);
+            std::string indented;
+            for (size_t k = 0; k < mDump.size(); ++k) {
+                indented.push_back(mDump[k]);
+                if (mDump[k] == '\n') indented.append("      ");
+            }
+            fields.push_back("      \"magnet\": " + indented);
         }
         if (w.props.is_object() && !w.props.empty()) {
             std::string pDump = w.props.dump(2);
@@ -502,6 +649,15 @@ SerializeOutput serializeLayoutJson(const LayoutDoc& doc) {
                 if (pDump[k] == '\n') indented.append("      ");
             }
             fields.push_back("      \"props\": " + indented);
+        }
+        if (w.parts.is_object() && !w.parts.empty()) {
+            std::string pDump = w.parts.dump(2);
+            std::string indented;
+            for (size_t k = 0; k < pDump.size(); ++k) {
+                indented.push_back(pDump[k]);
+                if (pDump[k] == '\n') indented.append("      ");
+            }
+            fields.push_back("      \"parts\": " + indented);
         }
 
         appendLine("    {");

@@ -1,6 +1,8 @@
 #include "FruityPhatPlugin.hpp"
 #include "../../core/Version.hpp"
 #include "../../ui/layout/LayoutJson.hpp"
+#include "../../ui/layout/LayoutHitTest.hpp"
+#include "../../ui/layout/WidgetParts.hpp"
 #include "EmbeddedLayouts.hpp"
 
 #include <algorithm>
@@ -245,6 +247,18 @@ void FruityPhatPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui
     m_window.requestRepaint();
 }
 
+void FruityPhatPlugin::resetToHardcodedReferenceLayout() noexcept {
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_maximus);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeMaximusTheme();
+    auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_phat);
+    if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    m_layoutDoc.rebuildIndex();
+    m_rl = ResolvedPhatLayout{};
+    m_canvasW = kEditorWidth;
+    m_canvasH = kEditorHeight;
+    ++m_layoutRevision;
+}
+
 void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     ResolvedPhatLayout r{};
     r.visualBevelCol     = m_themeSpec.resolveColor("@visualBevel", ui::MaximusTheme::kVisualBevel);
@@ -277,7 +291,7 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr, ui::Color* arc = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
-            if (hid) *hid = w->hidden;
+            if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
             if (arc && !w->arcColor.empty()) *arc = m_themeSpec.resolveColor(w->arcColor, *arc);
@@ -286,17 +300,22 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     auto readPt = [&](const char* id, float& px, float& py, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Point) { px = w->posX; py = w->posY; }
-            if (hid) *hid = w->hidden;
+            if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
         }
     };
-    auto readKnob = [&](const char* id, float& cx, float& cy, float& rad, bool& hid, ui::Color& arc, std::string* lbl = nullptr) {
+    auto readKnob = [&](const char* id, float& cx, float& cy, float& rad, bool& hid, ui::Color& arc, std::string* lbl = nullptr,
+                        ui::FLWidgets::KnobLabelStyle* lstOut = nullptr, ui::KnobStyle* kstOut = nullptr,
+                        bool* hasStOut = nullptr, core::MagnetSpec* magOut = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Circle) { cx = w->cx; cy = w->cy; rad = w->radius; }
-            hid = w->hidden;
+            hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (!w->arcColor.empty()) arc = m_themeSpec.resolveColor(w->arcColor, arc);
             if (lbl && !w->label.empty()) *lbl = w->label;
+            if (lstOut) *lstOut = ui::layout::resolveKnobLabelStyle(*w, m_themeSpec, 0);
+            if (kstOut && hasStOut) *hasStOut = m_themeSpec.resolveWidgetKnobStyle(*w, *kstOut);
+            if (magOut) *magOut = w->magnet;
         }
     };
 
@@ -360,8 +379,8 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     readRect("ext_sc_check",  r.extScCheck,  &r.extScHidden,    &r.extLbl,    nullptr, &r.extLedCol);
     readRect("sc_listen_btn", r.scListenBtn, &r.scListenHidden);
     readRect("sc_digi_wheel", r.scDigiWheel, &r.scDigiHidden);
-    readKnob("sc_gain_knob",  r.scKnobX, r.scGainY, r.scGainR, r.scGainHidden, r.scGainArc, &r.scGainLbl);
-    readKnob("sc_mix_knob",   r.scMixX,  r.scMixY,  r.scMixR,  r.scMixHidden,  r.scMixArc,  &r.scMixLbl);
+    readKnob("sc_gain_knob",  r.scKnobX, r.scGainY, r.scGainR, r.scGainHidden, r.scGainArc, &r.scGainLbl, &r.scGainLblStyle, &r.scGainStyle, &r.scGainHasStyle, &r.scGainMagnet);
+    readKnob("sc_mix_knob",   r.scMixX,  r.scMixY,  r.scMixR,  r.scMixHidden,  r.scMixArc,  &r.scMixLbl,  &r.scMixLblStyle,  &r.scMixStyle,  &r.scMixHasStyle,  &r.scMixMagnet);
     readRect("enable_check",  r.enableCheck, &r.enableHidden,   &r.enableLbl, nullptr, &r.enableLedCol);
     readRect("zoom_pill",     r.zoomPill,    &r.zoomHidden);
     if (const auto* w = m_layoutDoc.findWidget("zoom_pill")) {
@@ -376,9 +395,9 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     readRect("low_solo_tile",   r.lowSoloTile,   &r.bandSoloHidden[2]);
     readRect("high_split_digi", r.highSplitDigi, &r.highSplitHidden);
     readRect("low_split_digi",  r.lowSplitDigi,  &r.lowSplitHidden);
-    readKnob("high_in_knob", r.bandInKnobX[0], r.bandInKnobY[0], r.bandInKnobR[0], r.bandInHidden[0], r.bandInArc[0]);
-    readKnob("mid_in_knob",  r.bandInKnobX[1], r.bandInKnobY[1], r.bandInKnobR[1], r.bandInHidden[1], r.bandInArc[1]);
-    readKnob("low_in_knob",  r.bandInKnobX[2], r.bandInKnobY[2], r.bandInKnobR[2], r.bandInHidden[2], r.bandInArc[2]);
+    readKnob("high_in_knob", r.bandInKnobX[0], r.bandInKnobY[0], r.bandInKnobR[0], r.bandInHidden[0], r.bandInArc[0], nullptr, &r.bandInLblStyle[0], &r.bandInStyle[0], &r.bandInHasStyle[0], &r.bandInMagnet[0]);
+    readKnob("mid_in_knob",  r.bandInKnobX[1], r.bandInKnobY[1], r.bandInKnobR[1], r.bandInHidden[1], r.bandInArc[1], nullptr, &r.bandInLblStyle[1], &r.bandInStyle[1], &r.bandInHasStyle[1], &r.bandInMagnet[1]);
+    readKnob("low_in_knob",  r.bandInKnobX[2], r.bandInKnobY[2], r.bandInKnobR[2], r.bandInHidden[2], r.bandInArc[2], nullptr, &r.bandInLblStyle[2], &r.bandInStyle[2], &r.bandInHasStyle[2], &r.bandInMagnet[2]);
     readRect("knee_switch", r.kneeSwitch, &r.kneeHidden);
     if (const auto* w = m_layoutDoc.findWidget("knee_switch"); w && w->props.is_object()) {
         auto it = w->props.find("labels");
@@ -405,18 +424,41 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     readRect("ceil_check",     r.ceilCheck,    &r.ceilHidden, &r.ceilLbl, nullptr, &r.ceilLedCol);
     readRect("preset_badge",   r.presetBadge,  &r.presetHidden);
 
-    readKnob("high_out_knob", r.bandOutKnobX[0], r.bandOutKnobY[0], r.bandOutKnobR[0], r.bandOutHidden[0], r.bandOutArc[0]);
-    readKnob("mid_out_knob",  r.bandOutKnobX[1], r.bandOutKnobY[1], r.bandOutKnobR[1], r.bandOutHidden[1], r.bandOutArc[1]);
-    readKnob("low_out_knob",  r.bandOutKnobX[2], r.bandOutKnobY[2], r.bandOutKnobR[2], r.bandOutHidden[2], r.bandOutArc[2]);
+    readKnob("high_out_knob", r.bandOutKnobX[0], r.bandOutKnobY[0], r.bandOutKnobR[0], r.bandOutHidden[0], r.bandOutArc[0], nullptr, &r.bandOutLblStyle[0], &r.bandOutStyle[0], &r.bandOutHasStyle[0], &r.bandOutMagnet[0]);
+    readKnob("mid_out_knob",  r.bandOutKnobX[1], r.bandOutKnobY[1], r.bandOutKnobR[1], r.bandOutHidden[1], r.bandOutArc[1], nullptr, &r.bandOutLblStyle[1], &r.bandOutStyle[1], &r.bandOutHasStyle[1], &r.bandOutMagnet[1]);
+    readKnob("low_out_knob",  r.bandOutKnobX[2], r.bandOutKnobY[2], r.bandOutKnobR[2], r.bandOutHidden[2], r.bandOutArc[2], nullptr, &r.bandOutLblStyle[2], &r.bandOutStyle[2], &r.bandOutHasStyle[2], &r.bandOutMagnet[2]);
     readRect("link_check",    r.linkCheck,       &r.linkHidden, &r.linkLbl, nullptr, &r.linkLedCol);
 
     static const char* const kMasterIds[6] = {"amount_knob", "time_knob", "upward_knob", "down_knob", "master_out_knob", "floor_knob"};
     for (int i = 0; i < 6; ++i) {
-        readKnob(kMasterIds[i], r.masterKnobX[i], r.masterKnobY[i], r.masterKnobR[i], r.masterHidden[i], r.masterArc[i], &r.masterLbl[i]);
+        readKnob(kMasterIds[i], r.masterKnobX[i], r.masterKnobY[i], r.masterKnobR[i], r.masterHidden[i], r.masterArc[i], &r.masterLbl[i],
+                 &r.masterLblStyle[i], &r.masterStyle[i], &r.masterHasStyle[i], &r.masterMagnet[i]);
     }
     readRect("mix_digi_wheel",   r.mixDigiWheel,   &r.mixDigiHidden);
     readRect("store_circle_btn", r.storeCircleBtn, &r.storeHidden);
     readRect("flip_circle_btn",  r.flipCircleBtn,  &r.flipHidden);
+
+    static const std::vector<std::pair<const char*, int>> kDefZ = {
+        {"visual_bevel", 1}, {"center_island", 2}, {"macro_sub_island", 2}, {"active_bevel", 2},
+        {"left_toolbar_capsule", 3},
+        {"hdr_sidechain", 5}, {"hdr_split_input", 5}, {"hdr_dynamics", 5}, {"hdr_output", 5}, {"hdr_master", 5},
+        {"lbl_source", 5}, {"lbl_mix", 5}, {"version_corner", 5},
+        {"panoramic_monitor", 10}, {"dynamics_matrix", 10},
+        {"opt_menu_btn", 20}, {"freeze_btn", 20}, {"vis_in_btn", 20}, {"vis_out_btn", 20}, {"vis_ana_btn", 20}, {"vis_all_btn", 20},
+        {"speed_slider", 20}, {"ext_sc_check", 20}, {"sc_listen_btn", 20}, {"sc_digi_wheel", 20},
+        {"sc_gain_knob", 20}, {"sc_mix_knob", 20}, {"enable_check", 20}, {"zoom_pill", 20},
+        {"high_state_tile", 20}, {"high_solo_tile", 20}, {"high_split_digi", 20},
+        {"mid_state_tile", 20}, {"mid_solo_tile", 20}, {"low_split_digi", 20},
+        {"low_state_tile", 20}, {"low_solo_tile", 20},
+        {"high_in_knob", 20}, {"mid_in_knob", 20}, {"low_in_knob", 20},
+        {"knee_switch", 20}, {"rms_switch", 20}, {"slope_tabs", 20}, {"lin_circle_btn", 20},
+        {"ceil_check", 20}, {"preset_badge", 20},
+        {"high_out_knob", 20}, {"mid_out_knob", 20}, {"low_out_knob", 20}, {"link_check", 20},
+        {"amount_knob", 20}, {"time_knob", 20}, {"upward_knob", 20}, {"down_knob", 20},
+        {"master_out_knob", 20}, {"floor_knob", 20},
+        {"mix_digi_wheel", 20}, {"store_circle_btn", 20}, {"flip_circle_btn", 20},
+    };
+    r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
     m_rl = std::move(r);
 }
@@ -799,7 +841,21 @@ intptr_t _stdcall FruityPhatPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
             return 0;
 
         case FPD_GetGUIColor:
-            return 0x2B3137;
+            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
+
+        case FPD_ColorsHaveChanged:
+            if (m_host) {
+                for (int vi = 0; vi < 16; ++vi) {
+                    const intptr_t cval = m_host->Dispatcher(HostTag, FHD_GetColorRGBValue, vi, CP_VoiceColors);
+                    if (cval > 0) m_themeSpec.hostVoiceColors[vi] = core::DelphiTColorToColor(cval);
+                }
+                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetColorRGBValue, 0, CI_TrackColor);
+                if (trk > 0) m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                resolveLayoutFromDoc();
+                ++m_layoutRevision;
+                m_window.requestRepaint();
+            }
+            return 0;
 
         case FPD_UseIncreasedMIDIResolution:
             return 1;
@@ -1101,9 +1157,9 @@ int FruityPhatPlugin::hitTestKnobOrControl(int x, int y) const noexcept {
     if (!m_rl.highSplitHidden && m_rl.highSplitDigi.contains(x, y)) return kPhatParam_HighSplit;
     if (!m_rl.lowSplitHidden  && m_rl.lowSplitDigi.contains(x, y))  return kPhatParam_LowSplit;
 
-    if (!m_rl.bandInHidden[0] && hitCircle(m_rl.bandInKnobX[0], m_rl.bandInKnobY[0], m_rl.bandInKnobR[0])) return kPhatParam_HighBase + kPhatBand_InGain;
-    if (!m_rl.bandInHidden[1] && hitCircle(m_rl.bandInKnobX[1], m_rl.bandInKnobY[1], m_rl.bandInKnobR[1])) return kPhatParam_MidBase  + kPhatBand_InGain;
-    if (!m_rl.bandInHidden[2] && hitCircle(m_rl.bandInKnobX[2], m_rl.bandInKnobY[2], m_rl.bandInKnobR[2])) return kPhatParam_LowBase  + kPhatBand_InGain;
+    if (!m_rl.bandInHidden[0] && hitCircle(m_rl.bandInKnobX[0], m_rl.bandInKnobY[0], m_rl.bandInKnobR[0])) return static_cast<int>(kPhatParam_HighBase) + kPhatBand_InGain;
+    if (!m_rl.bandInHidden[1] && hitCircle(m_rl.bandInKnobX[1], m_rl.bandInKnobY[1], m_rl.bandInKnobR[1])) return static_cast<int>(kPhatParam_MidBase)  + kPhatBand_InGain;
+    if (!m_rl.bandInHidden[2] && hitCircle(m_rl.bandInKnobX[2], m_rl.bandInKnobY[2], m_rl.bandInKnobR[2])) return static_cast<int>(kPhatParam_LowBase)  + kPhatBand_InGain;
 
     // Col 3: DYNAMICS Matrix (18 directly draggable numeric cells: Below Thres/Ratio, Above Thres/Ratio, Att/Rel x 3 bands!)
     if (!m_rl.ottMatrixHidden && m_rl.ottMatrix.contains(x, y)) {
@@ -1127,9 +1183,9 @@ int FruityPhatPlugin::hitTestKnobOrControl(int x, int y) const noexcept {
     }
 
     // Col 4: OUTPUT (3 Per-Band Output Gain TVectorWheels)
-    if (!m_rl.bandOutHidden[0] && hitCircle(m_rl.bandOutKnobX[0], m_rl.bandOutKnobY[0], m_rl.bandOutKnobR[0])) return kPhatParam_HighBase + kPhatBand_OutGain;
-    if (!m_rl.bandOutHidden[1] && hitCircle(m_rl.bandOutKnobX[1], m_rl.bandOutKnobY[1], m_rl.bandOutKnobR[1])) return kPhatParam_MidBase  + kPhatBand_OutGain;
-    if (!m_rl.bandOutHidden[2] && hitCircle(m_rl.bandOutKnobX[2], m_rl.bandOutKnobY[2], m_rl.bandOutKnobR[2])) return kPhatParam_LowBase  + kPhatBand_OutGain;
+    if (!m_rl.bandOutHidden[0] && hitCircle(m_rl.bandOutKnobX[0], m_rl.bandOutKnobY[0], m_rl.bandOutKnobR[0])) return static_cast<int>(kPhatParam_HighBase) + kPhatBand_OutGain;
+    if (!m_rl.bandOutHidden[1] && hitCircle(m_rl.bandOutKnobX[1], m_rl.bandOutKnobY[1], m_rl.bandOutKnobR[1])) return static_cast<int>(kPhatParam_MidBase)  + kPhatBand_OutGain;
+    if (!m_rl.bandOutHidden[2] && hitCircle(m_rl.bandOutKnobX[2], m_rl.bandOutKnobY[2], m_rl.bandOutKnobR[2])) return static_cast<int>(kPhatParam_LowBase)  + kPhatBand_OutGain;
 
     // Col 5: MASTER (AMOUNT, TIME, UPWARD, DOWN, OUTPUT, FLOOR + MIX DigiWheel)
     if (!m_rl.masterHidden[0] && hitCircle(m_rl.masterKnobX[0], m_rl.masterKnobY[0], m_rl.masterKnobR[0])) return kPhatParam_Amount;
@@ -1148,6 +1204,195 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
     using namespace ui;
     const uint64_t kBackdropKey = 0x4D42445F42473133ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
+    static const std::unordered_set<std::string> kBuiltinIds = {
+        "visual_bevel", "left_toolbar_capsule", "opt_menu_btn", "freeze_btn", "vis_in_btn", "vis_out_btn",
+        "vis_ana_btn", "vis_all_btn", "speed_slider", "panoramic_monitor", "active_bevel",
+        "center_island", "macro_sub_island", "dynamics_matrix",
+        "hdr_sidechain", "hdr_split_input", "hdr_dynamics", "hdr_output", "hdr_master",
+        "lbl_source", "lbl_mix", "version_corner",
+        "ext_sc_check", "sc_listen_btn", "sc_digi_wheel", "sc_gain_knob", "sc_mix_knob", "enable_check", "zoom_pill",
+        "high_state_tile", "mid_state_tile", "low_state_tile", "high_solo_tile", "mid_solo_tile", "low_solo_tile",
+        "high_split_digi", "low_split_digi", "high_in_knob", "mid_in_knob", "low_in_knob", "knee_switch", "rms_switch",
+        "slope_tabs", "lin_circle_btn", "ceil_check", "preset_badge",
+        "high_out_knob", "mid_out_knob", "low_out_knob", "link_check",
+        "amount_knob", "time_knob", "upward_knob", "down_knob", "master_out_knob", "floor_knob",
+        "mix_digi_wheel", "store_circle_btn", "flip_circle_btn"
+    };
+    const dsp::PhatEngineParams ep = buildEngineParams();
+    const dsp::PhatMeterSnapshot meters = m_engine.readMeters();
+    std::array<dsp::PhatMonitorFrame, dsp::PhatDynamicsEngine::kMonitorRingSize> monHist{};
+    int monCount = 0;
+    m_engine.copyMonitorHistory(monHist, monCount);
+    const QuickFontStyle& secHdrFont = m_rl.secHdrFont;
+    const QuickFontStyle& subHdrFont = m_rl.subHdrFont;
+    const int activeMatrixHoverPid = (m_draggingParam >= 0) ? m_draggingParam : m_hoveredParam;
+
+    auto drawWheel = [&](int pid, float kx, float ky, float kr, bool en, Color arcCol, Color hovCol, const char* customLbl,
+                         const KnobStyle* kst = nullptr, const FLWidgets::KnobLabelStyle* lst = nullptr, bool forceFull = false) {
+        const auto& sp = kPhatSpecs[pid];
+        int raw = m_params[pid].load(std::memory_order_relaxed);
+        float norm = core::NormalizeParam(raw, sp.minVal, sp.maxVal);
+        const bool isHov = (m_hoveredParam == pid || m_draggingParam == pid);
+        const bool bakedEn = (pid != kPhatParam_ScGain && pid != kPhatParam_ScMix);
+        KnobStyleScope ksScope(kst);
+        const auto* lp = (lst && (lst->overridden || !lst->magnetTicks.empty())) ? lst : nullptr;
+        const float loffY = lst ? lst->offsetY : 0.0f;
+        const float lfs   = lst ? lst->fontSize : 0.0f;
+        const Color lcol  = lst ? lst->color : 0;
+        if (!forceFull && !isHov && en == bakedEn) {
+            FLWidgets::DrawFLMaximusKnobDynamicOverlay(
+                c, kx, ky, kr, norm, sp.bipolar, en,
+                customLbl ? customLbl : sp.shortLabel, arcCol, loffY, lfs, lcol, lp);
+        } else {
+            FLWidgets::DrawFLMaximusKnob(
+                c, kx, ky, kr, norm, sp.bipolar, en, isHov,
+                customLbl ? customLbl : sp.shortLabel, "", arcCol, hovCol, loffY, lfs, lcol, lp);
+        }
+    };
+    auto drawMaximusBandTile = [&](int bIdx, const char* bName, const RectI& stRect, const RectI& soloRect, bool drawState = true, bool drawSolo = true) {
+        const auto st = ep.bands[bIdx].state;
+        const bool isOn   = (st == dsp::PhatBandState::On);
+        const bool isByp  = (st == dsp::PhatBandState::Bypass);
+        const bool isSolo = ep.bands[bIdx].solo;
+        if (drawState) {
+            Color tileBg = isOn ? MaximusTheme::kBandCellSel : (isByp ? 0xFF566063 : 0xFF475053);
+            c.fillRoundedRect(static_cast<float>(stRect.x), static_cast<float>(stRect.y),
+                              static_cast<float>(stRect.w), static_cast<float>(stRect.h), 1.8f, tileBg);
+            Color bandLed = (bIdx == 2) ? MaximusTheme::kBandHighLed : ((bIdx == 1) ? MaximusTheme::kBandMidLed : MaximusTheme::kBandLowLed);
+            c.fillRect(stRect.x, stRect.y, 5, stRect.h, isOn ? bandLed : (isByp ? 0xFF839094 : 0xFF535D60));
+            const char* disp = isOn ? bName : (isByp ? "BYP" : "OFF");
+            QuickFontStyle bf{QuickFontFace::Arial, 11.0f, 0.96f, isOn ? 0.30f : 0.15f, 0.0f, 0.25f};
+            c.drawQuickText(static_cast<float>(stRect.x + 6 + (stRect.w - 6) / 2), static_cast<float>(stRect.y) + 3.5f,
+                            disp, isOn ? 0xFFFFFFFF : (isByp ? 0xFFD0DCDE : 0xFF283033), bf, TextAlign::Center);
+        }
+        if (drawSolo) {
+            c.fillRoundedRect(static_cast<float>(soloRect.x), static_cast<float>(soloRect.y),
+                              static_cast<float>(soloRect.w), static_cast<float>(soloRect.h), 1.8f, isSolo ? 0xFF58345D : 0xFF3E464A);
+            c.fillCircle(soloRect.centerX(), soloRect.centerY(), 4.2f, 0xFF21272A);
+            if (isSolo) c.fillCircleGradient(soloRect.centerX(), soloRect.centerY(), 3.2f, 0xFFE97CF4, MaximusTheme::kSoloLedOn);
+            else c.strokeCircle(soloRect.centerX(), soloRect.centerY(), 3.4f, 1.0f, 0xFF6A767A);
+        }
+    };
+    auto drawPresetBadge = [&]() {
+        const auto presets = dsp::GetPhatFactoryPresets();
+        std::string curPresetShort = presets[std::clamp(m_currentPresetIdx, 0, dsp::kNumPhatPresets - 1)].name;
+        auto parenPos = curPresetShort.find(" (");
+        if (parenPos != std::string::npos) curPresetShort = curPresetShort.substr(0, parenPos);
+        if (curPresetShort.size() > 10) curPresetShort = curPresetShort.substr(0, 10);
+        c.fillRoundedRect(static_cast<float>(m_rl.presetBadge.x), static_cast<float>(m_rl.presetBadge.y),
+                          static_cast<float>(m_rl.presetBadge.w), static_cast<float>(m_rl.presetBadge.h), 3.5f, m_rl.presetBadgeBgCol);
+        QuickFontStyle pstFont{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.45f};
+        c.drawQuickText(static_cast<float>(m_rl.presetBadge.x) + 7.0f, static_cast<float>(m_rl.presetBadge.y) + 2.0f,
+                        curPresetShort, m_rl.labelTextCol, pstFont, TextAlign::Left);
+        float tx = static_cast<float>(m_rl.presetBadge.right()) - 8.5f, ty = m_rl.presetBadge.centerY();
+        c.fillTriangleAA(tx - 2.6f, ty - 1.4f, tx + 2.6f, ty - 1.4f, tx, ty + 2.2f, 0xFFB8C6C8);
+    };
+
+    if (m_rl.customZOrder) {
+        const auto zOrder = ui::layout::buildZSortedVisibleWidgets(m_layoutDoc);
+        const size_t prefixCount = ui::layout::computeStaticPrefixCount(zOrder);
+        auto drawOne = [&](const ui::layout::WidgetSpec& w) {
+            const auto& id = w.id;
+            if (!kBuiltinIds.count(id)) {
+                ui::layout::LayoutRenderer::renderSingleWidget(c, w, m_themeSpec, m_selectedBand);
+            } else if (id == "visual_bevel") c.fillRect(m_rl.visualBevel.x, m_rl.visualBevel.y, m_rl.visualBevel.w, m_rl.visualBevel.h, m_rl.visualBevelCol);
+            else if (id == "center_island") c.fillRoundedRect(static_cast<float>(m_rl.centerIsland.x), static_cast<float>(m_rl.centerIsland.y), static_cast<float>(m_rl.centerIsland.w), static_cast<float>(m_rl.centerIsland.h), 5.0f, m_rl.centerIslandCol);
+            else if (id == "macro_sub_island") c.fillRoundedRect(static_cast<float>(m_rl.macroSubIsland.x), static_cast<float>(m_rl.macroSubIsland.y), static_cast<float>(m_rl.macroSubIsland.w), static_cast<float>(m_rl.macroSubIsland.h), 4.5f, m_rl.macroSubIslandCol);
+            else if (id == "active_bevel") c.fillRoundedRect(static_cast<float>(m_rl.activeBevel.x), static_cast<float>(m_rl.activeBevel.y), static_cast<float>(m_rl.activeBevel.w), static_cast<float>(m_rl.activeBevel.h), 4.0f, m_rl.activeBevelCol);
+            else if (id == "left_toolbar_capsule") c.fillRoundedRect(static_cast<float>(m_rl.leftToolbarCapsule.x), static_cast<float>(m_rl.leftToolbarCapsule.y), static_cast<float>(m_rl.leftToolbarCapsule.w), static_cast<float>(m_rl.leftToolbarCapsule.h), 3.5f, m_rl.capsuleBgCol);
+            else if (id == "hdr_sidechain") c.drawQuickText(m_rl.hdrX[0], m_rl.hdrY[0], m_rl.hdrText[0], m_rl.secHdrTextCol, secHdrFont, TextAlign::Center);
+            else if (id == "hdr_split_input") c.drawQuickText(m_rl.hdrX[1], m_rl.hdrY[1], m_rl.hdrText[1], m_rl.secHdrTextCol, secHdrFont, TextAlign::Center);
+            else if (id == "hdr_dynamics") c.drawQuickText(m_rl.hdrX[2], m_rl.hdrY[2], m_rl.hdrText[2], m_rl.secHdrTextCol, secHdrFont, TextAlign::Center);
+            else if (id == "hdr_output") c.drawQuickText(m_rl.hdrX[3], m_rl.hdrY[3], m_rl.hdrText[3], m_rl.secHdrTextCol, secHdrFont, TextAlign::Center);
+            else if (id == "hdr_master") c.drawQuickText(m_rl.hdrX[4], m_rl.hdrY[4], m_rl.hdrText[4], m_rl.secHdrTextCol, secHdrFont, TextAlign::Center);
+            else if (id == "lbl_source") c.drawQuickText(m_rl.sourceLblX, m_rl.sourceLblY, m_rl.sourceLbl, m_rl.labelTextCol, subHdrFont, TextAlign::Center);
+            else if (id == "lbl_mix") c.drawQuickText(m_rl.mixLblX, m_rl.mixLblY, m_rl.mixLbl, m_rl.labelTextCol, subHdrFont, TextAlign::Left);
+            else if (id == "version_corner") FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, TextAlign::Center, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
+            else if (id == "panoramic_monitor") {
+                FLWidgets::DrawFLPhatPanoramicMonitorStaticBg(c, m_rl.monitorBounds);
+                FLWidgets::DrawFLPhatPanoramicMonitor(c, m_rl.monitorBounds, ep, monHist.data(), monCount, m_visFlags, true);
+            } else if (id == "dynamics_matrix") {
+                FLWidgets::DrawFLPhatOttMatrixStaticBg(c, m_rl.ottMatrix, &m_rl.matrixStyle);
+                FLWidgets::DrawFLPhatOttMatrix(c, m_rl.ottMatrix, ep, meters, activeMatrixHoverPid, true, &m_rl.matrixStyle);
+            } else if (id == "opt_menu_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.optMenuBtn, "\xEF\x81\x9F", true, 0xFFAEC0C3, true, false);
+            else if (id == "freeze_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.freezeBtn, "\xEF\x81\xBE", true, 0xFF86CCFF, m_freezeMonitor, false);
+            else if (id == "vis_in_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn, "\xD7\x80", false, 0xFFB978FF, m_visFlags.inputPeaks, false);
+            else if (id == "vis_out_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visOutBtn, "\xEF\x82\x96", true, 0xFF8BFC56, m_visFlags.outputPeaks, false);
+            else if (id == "vis_ana_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAnaBtn, "\xEF\x81\x89", true, 0xFFF3B35E, m_visFlags.analysisEnv, false);
+            else if (id == "vis_all_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAllBtn, "\xEF\x81\x89", true, 0xFF88EC3C, m_visFlags.gainEnv || m_visFlags.allBandsEnv, false);
+            else if (id == "speed_slider") {
+                c.fillRoundedRect(static_cast<float>(m_rl.speedTrack.x), static_cast<float>(m_rl.speedTrack.y), static_cast<float>(m_rl.speedTrack.w), static_cast<float>(m_rl.speedTrack.h), 3.5f, m_rl.capsuleBgCol);
+                c.fillRect(m_rl.speedTrack.x + 9, m_rl.speedTrack.y + 5, 2, m_rl.speedTrack.h - 10, 0xFF14181A);
+                float spdNorm = static_cast<float>(std::clamp(m_monitorSpeed, 1, 12) - 1) / 11.0f;
+                int thumbY = m_rl.speedTrack.y + 4 + static_cast<int>(std::lround(spdNorm * static_cast<float>(m_rl.speedTrack.h - 15)));
+                c.fillRoundedRectGradient(static_cast<float>(m_rl.speedTrack.x + 3), static_cast<float>(thumbY), 14.0f, 7.0f, 1.4f, 0xFFA2AFB3, 0xFF6B767A, 0xFF181D20, 1.0f);
+                c.fillRect(m_rl.speedTrack.x + 5, thumbY + 3, 10, 1, 0xFF2B3235);
+            } else if (id == "ext_sc_check") FLWidgets::DrawFLMaximusCheckBox(c, m_rl.extScCheck, m_rl.extLbl, ep.extSidechain, false, m_rl.extLedCol, ep.enabled);
+            else if (id == "sc_listen_btn") FLWidgets::DrawFLCircleBtn(c, m_rl.scListenBtn, "\xEF\x80\xA7", true, ep.scListen && ep.extSidechain, false);
+            else if (id == "sc_digi_wheel") {
+                const int curScIdx = ep.extSidechain ? m_scInputIndex.load(std::memory_order_relaxed) : 0;
+                FLWidgets::DrawFLDigiWheel(c, m_rl.scDigiWheel, (curScIdx > 0) ? querySidechainInputName(curScIdx) : "---", false, ep.enabled);
+            } else if (id == "sc_gain_knob") drawWheel(kPhatParam_ScGain, m_rl.scKnobX, m_rl.scGainY, m_rl.scGainR, ep.enabled && ep.extSidechain, m_rl.scGainArc, MaximusTheme::kArcPreHover, m_rl.scGainLbl.c_str(), m_rl.scGainHasStyle ? &m_rl.scGainStyle : nullptr, &m_rl.scGainLblStyle, true);
+            else if (id == "sc_mix_knob") drawWheel(kPhatParam_ScMix, m_rl.scMixX, m_rl.scMixY, m_rl.scMixR, ep.enabled && ep.extSidechain, m_rl.scMixArc, MaximusTheme::kArcSteelHover, m_rl.scMixLbl.c_str(), m_rl.scMixHasStyle ? &m_rl.scMixStyle : nullptr, &m_rl.scMixLblStyle, true);
+            else if (id == "enable_check") FLWidgets::DrawFLMaximusCheckBox(c, m_rl.enableCheck, m_rl.enableLbl, ep.enabled, false, m_rl.enableLedCol, true);
+            else if (id == "zoom_pill") {
+                const auto& zb = m_rl.zoomPill;
+                c.fillRoundedRectGradient(static_cast<float>(zb.x), static_cast<float>(zb.y), static_cast<float>(zb.w), static_cast<float>(zb.h), 2.8f, m_hoverZoom ? 0xFF475156 : 0xFF293033, m_hoverZoom ? 0xFF3C4549 : 0xFF242A2D, 0xFF1A1F22, 1.0f);
+                char zTxt[20]{}; std::snprintf(zTxt, sizeof(zTxt), "%s%d%%", m_rl.zoomPrefix.c_str(), static_cast<int>(std::lround(m_window.userScale() * 100.0f)));
+                c.drawQuickText(zb.centerX(), static_cast<float>(zb.y) + 1.5f, zTxt, m_hoverZoom ? 0xFFFFFFFF : m_rl.labelTextCol, m_rl.zoomPillFont, TextAlign::Center);
+            } else if (id == "high_state_tile") drawMaximusBandTile(2, m_rl.bandLbl[0].c_str(), m_rl.highStateTile, m_rl.highSoloTile, true, false);
+            else if (id == "high_solo_tile") drawMaximusBandTile(2, m_rl.bandLbl[0].c_str(), m_rl.highStateTile, m_rl.highSoloTile, false, true);
+            else if (id == "mid_state_tile") drawMaximusBandTile(1, m_rl.bandLbl[1].c_str(), m_rl.midStateTile, m_rl.midSoloTile, true, false);
+            else if (id == "mid_solo_tile") drawMaximusBandTile(1, m_rl.bandLbl[1].c_str(), m_rl.midStateTile, m_rl.midSoloTile, false, true);
+            else if (id == "low_state_tile") drawMaximusBandTile(0, m_rl.bandLbl[2].c_str(), m_rl.lowStateTile, m_rl.lowSoloTile, true, false);
+            else if (id == "low_solo_tile") drawMaximusBandTile(0, m_rl.bandLbl[2].c_str(), m_rl.lowStateTile, m_rl.lowSoloTile, false, true);
+            else if (id == "high_split_digi") { char b[24]{}; formatParamValue(kPhatParam_HighSplit, m_params[kPhatParam_HighSplit].load(std::memory_order_relaxed), b, sizeof(b), true); FLWidgets::DrawFLDigiWheel(c, m_rl.highSplitDigi, b, m_hoveredParam == kPhatParam_HighSplit || m_draggingParam == kPhatParam_HighSplit, ep.enabled); }
+            else if (id == "low_split_digi") { char b[24]{}; formatParamValue(kPhatParam_LowSplit, m_params[kPhatParam_LowSplit].load(std::memory_order_relaxed), b, sizeof(b), true); FLWidgets::DrawFLDigiWheel(c, m_rl.lowSplitDigi, b, m_hoveredParam == kPhatParam_LowSplit || m_draggingParam == kPhatParam_LowSplit, ep.enabled); }
+            else if (id == "high_in_knob") { char t[24]{}; std::snprintf(t, sizeof(t), "%+.1f dB", ep.bands[2].inGainDb); drawWheel(static_cast<int>(kPhatParam_HighBase) + kPhatBand_InGain, m_rl.bandInKnobX[0], m_rl.bandInKnobY[0], m_rl.bandInKnobR[0], ep.enabled && ep.bands[2].state != dsp::PhatBandState::Mute, m_rl.bandInArc[0], MaximusTheme::kArcPreHover, t, m_rl.bandInHasStyle[0] ? &m_rl.bandInStyle[0] : nullptr, &m_rl.bandInLblStyle[0], true); }
+            else if (id == "mid_in_knob") { char t[24]{}; std::snprintf(t, sizeof(t), "%+.1f dB", ep.bands[1].inGainDb); drawWheel(static_cast<int>(kPhatParam_MidBase) + kPhatBand_InGain, m_rl.bandInKnobX[1], m_rl.bandInKnobY[1], m_rl.bandInKnobR[1], ep.enabled && ep.bands[1].state != dsp::PhatBandState::Mute, m_rl.bandInArc[1], MaximusTheme::kArcPreHover, t, m_rl.bandInHasStyle[1] ? &m_rl.bandInStyle[1] : nullptr, &m_rl.bandInLblStyle[1], true); }
+            else if (id == "low_in_knob") { char t[24]{}; std::snprintf(t, sizeof(t), "%+.1f dB", ep.bands[0].inGainDb); drawWheel(static_cast<int>(kPhatParam_LowBase) + kPhatBand_InGain, m_rl.bandInKnobX[2], m_rl.bandInKnobY[2], m_rl.bandInKnobR[2], ep.enabled && ep.bands[0].state != dsp::PhatBandState::Mute, m_rl.bandInArc[2], MaximusTheme::kArcPreHover, t, m_rl.bandInHasStyle[2] ? &m_rl.bandInStyle[2] : nullptr, &m_rl.bandInLblStyle[2], true); }
+            else if (id == "knee_switch") { const char* kl[2] = {m_rl.kneeLabels[0].c_str(), m_rl.kneeLabels[1].c_str()}; FLWidgets::DrawFLSwitchSelector(c, m_rl.kneeSwitch, kl, 2, ep.softKnee ? 0 : 1, false); }
+            else if (id == "rms_switch") { const char* rl[2] = {m_rl.rmsLabels[0].c_str(), m_rl.rmsLabels[1].c_str()}; FLWidgets::DrawFLSwitchSelector(c, m_rl.rmsSwitch, rl, 2, ep.rmsMode ? 0 : 1, false); }
+            else if (id == "slope_tabs") { const char* sl[3] = {m_rl.slopeLabels[0].c_str(), m_rl.slopeLabels[1].c_str(), m_rl.slopeLabels[2].c_str()}; FLWidgets::DrawFLMaximusPanelTabs(c, m_rl.slopeTabs, sl, 3, static_cast<int>(ep.slope), -1); }
+            else if (id == "lin_circle_btn") FLWidgets::DrawFLCircleBtn(c, m_rl.linCircleBtn, m_rl.linLbl, false, ep.linearPhase, false);
+            else if (id == "ceil_check") FLWidgets::DrawFLMaximusCheckBox(c, m_rl.ceilCheck, m_rl.ceilLbl, ep.softCeiling, false, m_rl.ceilLedCol, ep.enabled);
+            else if (id == "preset_badge") drawPresetBadge();
+            else if (id == "high_out_knob") { char t[24]{}; std::snprintf(t, sizeof(t), "%+.1f dB", ep.bands[2].outGainDb); drawWheel(static_cast<int>(kPhatParam_HighBase) + kPhatBand_OutGain, m_rl.bandOutKnobX[0], m_rl.bandOutKnobY[0], m_rl.bandOutKnobR[0], ep.enabled && ep.bands[2].state != dsp::PhatBandState::Mute, m_rl.bandOutArc[0], MaximusTheme::kArcPostHover, t, m_rl.bandOutHasStyle[0] ? &m_rl.bandOutStyle[0] : nullptr, &m_rl.bandOutLblStyle[0], true); }
+            else if (id == "mid_out_knob") { char t[24]{}; std::snprintf(t, sizeof(t), "%+.1f dB", ep.bands[1].outGainDb); drawWheel(static_cast<int>(kPhatParam_MidBase) + kPhatBand_OutGain, m_rl.bandOutKnobX[1], m_rl.bandOutKnobY[1], m_rl.bandOutKnobR[1], ep.enabled && ep.bands[1].state != dsp::PhatBandState::Mute, m_rl.bandOutArc[1], MaximusTheme::kArcPostHover, t, m_rl.bandOutHasStyle[1] ? &m_rl.bandOutStyle[1] : nullptr, &m_rl.bandOutLblStyle[1], true); }
+            else if (id == "low_out_knob") { char t[24]{}; std::snprintf(t, sizeof(t), "%+.1f dB", ep.bands[0].outGainDb); drawWheel(static_cast<int>(kPhatParam_LowBase) + kPhatBand_OutGain, m_rl.bandOutKnobX[2], m_rl.bandOutKnobY[2], m_rl.bandOutKnobR[2], ep.enabled && ep.bands[0].state != dsp::PhatBandState::Mute, m_rl.bandOutArc[2], MaximusTheme::kArcPostHover, t, m_rl.bandOutHasStyle[2] ? &m_rl.bandOutStyle[2] : nullptr, &m_rl.bandOutLblStyle[2], true); }
+            else if (id == "link_check") FLWidgets::DrawFLMaximusCheckBox(c, m_rl.linkCheck, m_rl.linkLbl, m_linkBands, false, m_rl.linkLedCol, true);
+            else if (id == "amount_knob") drawWheel(kPhatParam_Amount, m_rl.masterKnobX[0], m_rl.masterKnobY[0], m_rl.masterKnobR[0], ep.enabled, m_rl.masterArc[0], MaximusTheme::kArcLimitHover, m_rl.masterLbl[0].c_str(), m_rl.masterHasStyle[0] ? &m_rl.masterStyle[0] : nullptr, &m_rl.masterLblStyle[0], true);
+            else if (id == "time_knob") drawWheel(kPhatParam_Time, m_rl.masterKnobX[1], m_rl.masterKnobY[1], m_rl.masterKnobR[1], ep.enabled, m_rl.masterArc[1], MaximusTheme::kArcSageHover, m_rl.masterLbl[1].c_str(), m_rl.masterHasStyle[1] ? &m_rl.masterStyle[1] : nullptr, &m_rl.masterLblStyle[1], true);
+            else if (id == "upward_knob") drawWheel(kPhatParam_UpwardMacro, m_rl.masterKnobX[2], m_rl.masterKnobY[2], m_rl.masterKnobR[2], ep.enabled, m_rl.masterArc[2], MaximusTheme::kArcCompHover, m_rl.masterLbl[2].c_str(), m_rl.masterHasStyle[2] ? &m_rl.masterStyle[2] : nullptr, &m_rl.masterLblStyle[2], true);
+            else if (id == "down_knob") drawWheel(kPhatParam_DownwardMacro, m_rl.masterKnobX[3], m_rl.masterKnobY[3], m_rl.masterKnobR[3], ep.enabled, m_rl.masterArc[3], MaximusTheme::kArcSatHover, m_rl.masterLbl[3].c_str(), m_rl.masterHasStyle[3] ? &m_rl.masterStyle[3] : nullptr, &m_rl.masterLblStyle[3], true);
+            else if (id == "master_out_knob") drawWheel(kPhatParam_MasterOut, m_rl.masterKnobX[4], m_rl.masterKnobY[4], m_rl.masterKnobR[4], ep.enabled, m_rl.masterArc[4], MaximusTheme::kArcPostHover, m_rl.masterLbl[4].c_str(), m_rl.masterHasStyle[4] ? &m_rl.masterStyle[4] : nullptr, &m_rl.masterLblStyle[4], true);
+            else if (id == "floor_knob") drawWheel(kPhatParam_FloorGate, m_rl.masterKnobX[5], m_rl.masterKnobY[5], m_rl.masterKnobR[5], ep.enabled, m_rl.masterArc[5], MaximusTheme::kArcGateHover, m_rl.masterLbl[5].c_str(), m_rl.masterHasStyle[5] ? &m_rl.masterStyle[5] : nullptr, &m_rl.masterLblStyle[5], true);
+            else if (id == "mix_digi_wheel") { char b[24]{}; formatParamValue(kPhatParam_LmhMix, m_params[kPhatParam_LmhMix].load(std::memory_order_relaxed), b, sizeof(b), true); FLWidgets::DrawFLDigiWheel(c, m_rl.mixDigiWheel, b, m_hoveredParam == kPhatParam_LmhMix || m_draggingParam == kPhatParam_LmhMix, ep.enabled); }
+            else if (id == "store_circle_btn") FLWidgets::DrawFLCircleBtn(c, m_rl.storeCircleBtn, "\xEF\x81\x9F", true, false, false);
+            else if (id == "flip_circle_btn") FLWidgets::DrawFLCircleBtn(c, m_rl.flipCircleBtn, "\xEF\x82\x92", true, m_spareFlipped, false);
+        };
+        const uint64_t kZKey = kBackdropKey ^ 0x4488CC11ULL;
+        if (!c.restoreBackdrop(kZKey)) {
+            c.clear(m_rl.synthPanelCol);
+            c.fillRect(0, m_rl.deckY, m_rl.col1Right, m_rl.deckH, m_rl.darkRightCol);
+            c.fillRect(m_rl.col4Right, m_rl.deckY, m_canvasW - m_rl.col4Right, m_rl.deckH, m_rl.darkRightCol);
+            c.fillRect(m_rl.col1Right, m_rl.deckY, 1, m_rl.deckH, m_rl.dividerDarkCol);
+            c.fillRect(m_rl.col4Right, m_rl.deckY, 1, m_rl.deckH, m_rl.dividerDarkCol);
+            c.applyFLVectorGradient(RectI{0, m_rl.deckY, m_canvasW, m_rl.deckH}, -85.0f, 10.0f, 0.66f, 0.40f);
+            c.fillRect(0, m_rl.headerY, m_canvasW, m_rl.headerH, m_rl.visualBevelCol);
+            c.fillRect(0, m_rl.headerY, m_canvasW, 1, m_rl.headerTopLineCol);
+            c.fillRect(0, m_rl.headerY + m_rl.headerH - 1, m_canvasW, 1, m_rl.headerBotLineCol);
+            c.fillRect(m_rl.col1Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
+            c.fillRect(m_rl.col2Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
+            c.fillRect(m_rl.col3Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
+            c.fillRect(m_rl.col4Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
+            for (size_t idx = 0; idx < prefixCount; ++idx) drawOne(*zOrder[idx]);
+            c.saveBackdrop(kZKey);
+        }
+        for (size_t idx = prefixCount; idx < zOrder.size(); ++idx) drawOne(*zOrder[idx]);
+        return;
+    }
+
     if (!c.restoreBackdrop(kBackdropKey)) {
         // 1. Static Base Maximus SynthPanel (#566065) + Fruity Limiter / Maximus Recessed Bevel Surfaces
         c.clear(m_rl.synthPanelCol);
@@ -1199,7 +1444,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         c.fillRect(0, m_rl.headerY, m_canvasW, 1, m_rl.headerTopLineCol);
         c.fillRect(0, m_rl.headerY + m_rl.headerH - 1, m_canvasW, 1, m_rl.headerBotLineCol);
 
-        const QuickFontStyle& secHdrFont = m_rl.secHdrFont;
         auto drawSectionHdr = [&](int idx, int x1, bool drawRightDiv) {
             if (!m_rl.hdrHidden[idx]) {
                 c.drawQuickText(m_rl.hdrX[idx], m_rl.hdrY[idx],
@@ -1238,26 +1482,19 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         if (!m_rl.ottMatrixHidden)
             FLWidgets::DrawFLPhatOttMatrixStaticBg(c, m_rl.ottMatrix, &m_rl.matrixStyle);
 
-        if (!m_rl.scGainHidden) FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.scKnobX, m_rl.scGainY, m_rl.scGainR, false, m_rl.scGainArc);
-        if (!m_rl.scMixHidden)  FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.scMixX,  m_rl.scMixY,  m_rl.scMixR,  false, m_rl.scMixArc);
+        if (!m_rl.scGainHidden) { KnobStyleScope ks(m_rl.scGainHasStyle ? &m_rl.scGainStyle : nullptr); FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.scKnobX, m_rl.scGainY, m_rl.scGainR, false, m_rl.scGainArc); }
+        if (!m_rl.scMixHidden)  { KnobStyleScope ks(m_rl.scMixHasStyle ? &m_rl.scMixStyle : nullptr);   FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.scMixX,  m_rl.scMixY,  m_rl.scMixR,  false, m_rl.scMixArc); }
 
         for (int r = 0; r < 3; ++r) {
-            if (!m_rl.bandInHidden[r])  FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.bandInKnobX[r],  m_rl.bandInKnobY[r],  m_rl.bandInKnobR[r],  true, m_rl.bandInArc[r]);
-            if (!m_rl.bandOutHidden[r]) FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.bandOutKnobX[r], m_rl.bandOutKnobY[r], m_rl.bandOutKnobR[r], true, m_rl.bandOutArc[r]);
+            if (!m_rl.bandInHidden[r])  { KnobStyleScope ks(m_rl.bandInHasStyle[r] ? &m_rl.bandInStyle[r] : nullptr);   FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.bandInKnobX[r],  m_rl.bandInKnobY[r],  m_rl.bandInKnobR[r],  true, m_rl.bandInArc[r]); }
+            if (!m_rl.bandOutHidden[r]) { KnobStyleScope ks(m_rl.bandOutHasStyle[r] ? &m_rl.bandOutStyle[r] : nullptr); FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.bandOutKnobX[r], m_rl.bandOutKnobY[r], m_rl.bandOutKnobR[r], true, m_rl.bandOutArc[r]); }
         }
         for (int i = 0; i < 6; ++i) {
-            if (!m_rl.masterHidden[i]) FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.masterKnobX[i], m_rl.masterKnobY[i], m_rl.masterKnobR[i], true, m_rl.masterArc[i]);
+            if (!m_rl.masterHidden[i]) { KnobStyleScope ks(m_rl.masterHasStyle[i] ? &m_rl.masterStyle[i] : nullptr); FLWidgets::DrawFLMaximusKnobStaticBody(c, m_rl.masterKnobX[i], m_rl.masterKnobY[i], m_rl.masterKnobR[i], true, m_rl.masterArc[i]); }
         }
 
         c.saveBackdrop(kBackdropKey);
     }
-
-    const dsp::PhatEngineParams ep = buildEngineParams();
-    const dsp::PhatMeterSnapshot meters = m_engine.readMeters();
-
-    std::array<dsp::PhatMonitorFrame, dsp::PhatDynamicsEngine::kMonitorRingSize> monHist{};
-    int monCount = 0;
-    m_engine.copyMonitorHistory(monHist, monCount);
 
     // 3. Top Panoramic Monitor + Fruity Limiter Floating Left Toolbar Capsule & Tall 3D Vertical SpeedSlider
     if (!m_rl.monitorHidden)
@@ -1289,25 +1526,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         c.fillRect(m_rl.speedTrack.x + 5, thumbY + 3, 10, 1, 0xFF2B3235);
     }
 
-    auto drawWheel = [&](int pid, float kx, float ky, float kr, bool en, Color arcCol, Color hovCol, const char* customLbl) {
-        const auto& sp = kPhatSpecs[pid];
-        int raw = m_params[pid].load(std::memory_order_relaxed);
-        float norm = core::NormalizeParam(raw, sp.minVal, sp.maxVal);
-        const bool isHov = (m_hoveredParam == pid || m_draggingParam == pid);
-        const bool bakedEn = (pid != kPhatParam_ScGain && pid != kPhatParam_ScMix);
-        if (!isHov && en == bakedEn) {
-            FLWidgets::DrawFLMaximusKnobDynamicOverlay(
-                c, kx, ky, kr, norm, sp.bipolar, en,
-                customLbl ? customLbl : sp.shortLabel, arcCol);
-        } else {
-            FLWidgets::DrawFLMaximusKnob(
-                c, kx, ky, kr, norm, sp.bipolar, en, isHov,
-                customLbl ? customLbl : sp.shortLabel, "", arcCol, hovCol);
-        }
-    };
-
-    const QuickFontStyle& subHdrFont = m_rl.subHdrFont;
-
     // 4. Col 1: SIDECHAIN (Maximus round EXT LED checkbox + circular Headphones Listen + SOURCE DigiWheel + GAIN + MIX + ACTIVE LED)
     if (!m_rl.extScHidden)    FLWidgets::DrawFLMaximusCheckBox(c, m_rl.extScCheck, m_rl.extLbl, ep.extSidechain, false, m_rl.extLedCol, ep.enabled);
     if (!m_rl.scListenHidden) FLWidgets::DrawFLCircleBtn(c, m_rl.scListenBtn, "\xEF\x80\xA7", true, ep.scListen && ep.extSidechain, false);
@@ -1323,10 +1541,12 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
     if (!m_rl.scGainHidden)
         drawWheel(kPhatParam_ScGain, m_rl.scKnobX, m_rl.scGainY, m_rl.scGainR,
-                  ep.enabled && ep.extSidechain, m_rl.scGainArc, MaximusTheme::kArcPreHover, m_rl.scGainLbl.c_str());
+                  ep.enabled && ep.extSidechain, m_rl.scGainArc, MaximusTheme::kArcPreHover, m_rl.scGainLbl.c_str(),
+                  m_rl.scGainHasStyle ? &m_rl.scGainStyle : nullptr, &m_rl.scGainLblStyle);
     if (!m_rl.scMixHidden)
         drawWheel(kPhatParam_ScMix,  m_rl.scMixX,  m_rl.scMixY,  m_rl.scMixR,
-                  ep.enabled && ep.extSidechain, m_rl.scMixArc, MaximusTheme::kArcSteelHover, m_rl.scMixLbl.c_str());
+                  ep.enabled && ep.extSidechain, m_rl.scMixArc, MaximusTheme::kArcSteelHover, m_rl.scMixLbl.c_str(),
+                  m_rl.scMixHasStyle ? &m_rl.scMixStyle : nullptr, &m_rl.scMixLblStyle);
     if (!m_rl.enableHidden)
         FLWidgets::DrawFLMaximusCheckBox(c, m_rl.enableCheck, m_rl.enableLbl, ep.enabled, false, m_rl.enableLedCol, true);
 
@@ -1342,41 +1562,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         c.drawQuickText(zb.centerX(), static_cast<float>(zb.y) + 1.5f, zTxt,
                         m_hoverZoom ? 0xFFFFFFFF : m_rl.labelTextCol, m_rl.zoomPillFont, TextAlign::Center);
     }
-
-    // 5. Col 2: SPLIT & INPUT (Flush Maximus colored band tiles + boundary Split DigiWheels + 38x38 PRE knobs + Maximus TSwitchSelectors!)
-    auto drawMaximusBandTile = [&](int bIdx, const char* bName, const RectI& stRect, const RectI& soloRect) {
-        const auto st = ep.bands[bIdx].state;
-        const bool isOn   = (st == dsp::PhatBandState::On);
-        const bool isByp  = (st == dsp::PhatBandState::Bypass);
-        const bool isSolo = ep.bands[bIdx].solo;
-
-        // Authentic Maximus BandSel flush flat tile (#3E464A active / #616B6E bypassed / #4B5356 muted — ZERO ugly black border!)
-        Color tileBg = isOn ? MaximusTheme::kBandCellSel : (isByp ? 0xFF566063 : 0xFF475053);
-        c.fillRoundedRect(static_cast<float>(stRect.x), static_cast<float>(stRect.y),
-                          static_cast<float>(stRect.w), static_cast<float>(stRect.h), 1.8f, tileBg);
-
-        Color bandLed = (bIdx == 2) ? MaximusTheme::kBandHighLed
-                      : ((bIdx == 1) ? MaximusTheme::kBandMidLed : MaximusTheme::kBandLowLed);
-        Color ledC = isOn ? bandLed : (isByp ? 0xFF839094 : 0xFF535D60);
-        c.fillRect(stRect.x, stRect.y, 5, stRect.h, ledC);
-
-        const char* disp = isOn ? bName : (isByp ? "BYP" : "OFF");
-        Color txtC = isOn ? 0xFFFFFFFF : (isByp ? 0xFFD0DCDE : 0xFF283033);
-        QuickFontStyle bf{QuickFontFace::Arial, 11.0f, 0.96f, isOn ? 0.30f : 0.15f, 0.0f, 0.25f};
-        c.drawQuickText(static_cast<float>(stRect.x + 6 + (stRect.w - 6) / 2),
-                        static_cast<float>(stRect.y) + 3.5f, disp, txtC, bf, TextAlign::Center);
-
-        // Clean Maximus SOLO indicator tile (#BD4EC7 magenta LED core when soloed!)
-        c.fillRoundedRect(static_cast<float>(soloRect.x), static_cast<float>(soloRect.y),
-                          static_cast<float>(soloRect.w), static_cast<float>(soloRect.h),
-                          1.8f, isSolo ? 0xFF58345D : 0xFF3E464A);
-        c.fillCircle(soloRect.centerX(), soloRect.centerY(), 4.2f, 0xFF21272A);
-        if (isSolo) {
-            c.fillCircleGradient(soloRect.centerX(), soloRect.centerY(), 3.2f, 0xFFE97CF4, MaximusTheme::kSoloLedOn);
-        } else {
-            c.strokeCircle(soloRect.centerX(), soloRect.centerY(), 3.4f, 1.0f, 0xFF6A767A);
-        }
-    };
 
     drawMaximusBandTile(2, m_rl.bandLbl[0].c_str(), m_rl.highStateTile, m_rl.highSoloTile);
     drawMaximusBandTile(1, m_rl.bandLbl[1].c_str(), m_rl.midStateTile,  m_rl.midSoloTile);
@@ -1418,7 +1603,8 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         std::snprintf(inTxt, sizeof(inTxt), "%+.1f dB", ep.bands[b].inGainDb);
         bool bandActive = ep.enabled && (ep.bands[b].state != dsp::PhatBandState::Mute);
         drawWheel(inPid, m_rl.bandInKnobX[r], m_rl.bandInKnobY[r], m_rl.bandInKnobR[r],
-                  bandActive, m_rl.bandInArc[r], MaximusTheme::kArcPreHover, inTxt);
+                  bandActive, m_rl.bandInArc[r], MaximusTheme::kArcPreHover, inTxt,
+                  m_rl.bandInHasStyle[r] ? &m_rl.bandInStyle[r] : nullptr, &m_rl.bandInLblStyle[r]);
     }
 
     const char* kKneeLabels[2] = {m_rl.kneeLabels[0].c_str(), m_rl.kneeLabels[1].c_str()};
@@ -1426,7 +1612,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     if (!m_rl.kneeHidden) FLWidgets::DrawFLSwitchSelector(c, m_rl.kneeSwitch, kKneeLabels, 2, ep.softKnee ? 0 : 1, false);
     if (!m_rl.rmsHidden)  FLWidgets::DrawFLSwitchSelector(c, m_rl.rmsSwitch,  kRmsLabels,  2, ep.rmsMode  ? 0 : 1, false);
 
-    const int activeMatrixHoverPid = (m_draggingParam >= 0) ? m_draggingParam : m_hoveredParam;
     if (!m_rl.ottMatrixHidden)
         FLWidgets::DrawFLPhatOttMatrix(c, m_rl.ottMatrix, ep, meters, activeMatrixHoverPid, true, &m_rl.matrixStyle);
 
@@ -1435,27 +1620,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     if (!m_rl.linHidden)   FLWidgets::DrawFLCircleBtn(c, m_rl.linCircleBtn, m_rl.linLbl, false, ep.linearPhase, false);
     if (!m_rl.ceilHidden)  FLWidgets::DrawFLMaximusCheckBox(c, m_rl.ceilCheck, m_rl.ceilLbl, ep.softCeiling, false, m_rl.ceilLedCol, ep.enabled);
 
-    if (!m_rl.presetHidden) {
-        const auto presets = dsp::GetPhatFactoryPresets();
-        std::string curPresetShort = presets[std::clamp(m_currentPresetIdx, 0, dsp::kNumPhatPresets - 1)].name;
-        auto parenPos = curPresetShort.find(" (");
-        if (parenPos != std::string::npos) curPresetShort = curPresetShort.substr(0, parenPos);
-        if (curPresetShort.size() > 10) curPresetShort = curPresetShort.substr(0, 10);
-        c.fillRoundedRect(static_cast<float>(m_rl.presetBadge.x),
-                          static_cast<float>(m_rl.presetBadge.y),
-                          static_cast<float>(m_rl.presetBadge.w),
-                          static_cast<float>(m_rl.presetBadge.h),
-                          3.5f, m_rl.presetBadgeBgCol);
-        QuickFontStyle pstFont{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.45f};
-        c.drawQuickText(static_cast<float>(m_rl.presetBadge.x) + 7.0f,
-                        static_cast<float>(m_rl.presetBadge.y) + 2.0f,
-                        curPresetShort, m_rl.labelTextCol, pstFont, TextAlign::Left);
-        {
-            float tx = static_cast<float>(m_rl.presetBadge.right()) - 8.5f;
-            float ty = m_rl.presetBadge.centerY();
-            c.fillTriangleAA(tx - 2.6f, ty - 1.4f, tx + 2.6f, ty - 1.4f, tx, ty + 2.2f, 0xFFB8C6C8);
-        }
-    }
+    if (!m_rl.presetHidden) drawPresetBadge();
 
     for (int r = 0; r < 3; ++r) {
         if (m_rl.bandOutHidden[r]) continue;
@@ -1465,17 +1630,18 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         std::snprintf(outTxt, sizeof(outTxt), "%+.1f dB", ep.bands[b].outGainDb);
         bool bandActive = ep.enabled && (ep.bands[b].state != dsp::PhatBandState::Mute);
         drawWheel(outPid, m_rl.bandOutKnobX[r], m_rl.bandOutKnobY[r], m_rl.bandOutKnobR[r],
-                  bandActive, m_rl.bandOutArc[r], MaximusTheme::kArcPostHover, outTxt);
+                  bandActive, m_rl.bandOutArc[r], MaximusTheme::kArcPostHover, outTxt,
+                  m_rl.bandOutHasStyle[r] ? &m_rl.bandOutStyle[r] : nullptr, &m_rl.bandOutLblStyle[r]);
     }
     if (!m_rl.linkHidden)
         FLWidgets::DrawFLMaximusCheckBox(c, m_rl.linkCheck, m_rl.linkLbl, m_linkBands, false, m_rl.linkLedCol, true);
 
-    if (!m_rl.masterHidden[0]) drawWheel(kPhatParam_Amount,        m_rl.masterKnobX[0], m_rl.masterKnobY[0], m_rl.masterKnobR[0], ep.enabled, m_rl.masterArc[0], MaximusTheme::kArcLimitHover, m_rl.masterLbl[0].c_str());
-    if (!m_rl.masterHidden[1]) drawWheel(kPhatParam_Time,          m_rl.masterKnobX[1], m_rl.masterKnobY[1], m_rl.masterKnobR[1], ep.enabled, m_rl.masterArc[1], MaximusTheme::kArcSageHover,  m_rl.masterLbl[1].c_str());
-    if (!m_rl.masterHidden[2]) drawWheel(kPhatParam_UpwardMacro,   m_rl.masterKnobX[2], m_rl.masterKnobY[2], m_rl.masterKnobR[2], ep.enabled, m_rl.masterArc[2], MaximusTheme::kArcCompHover,  m_rl.masterLbl[2].c_str());
-    if (!m_rl.masterHidden[3]) drawWheel(kPhatParam_DownwardMacro, m_rl.masterKnobX[3], m_rl.masterKnobY[3], m_rl.masterKnobR[3], ep.enabled, m_rl.masterArc[3], MaximusTheme::kArcSatHover,   m_rl.masterLbl[3].c_str());
-    if (!m_rl.masterHidden[4]) drawWheel(kPhatParam_MasterOut,     m_rl.masterKnobX[4], m_rl.masterKnobY[4], m_rl.masterKnobR[4], ep.enabled, m_rl.masterArc[4], MaximusTheme::kArcPostHover,  m_rl.masterLbl[4].c_str());
-    if (!m_rl.masterHidden[5]) drawWheel(kPhatParam_FloorGate,     m_rl.masterKnobX[5], m_rl.masterKnobY[5], m_rl.masterKnobR[5], ep.enabled, m_rl.masterArc[5], MaximusTheme::kArcGateHover,  m_rl.masterLbl[5].c_str());
+    if (!m_rl.masterHidden[0]) drawWheel(kPhatParam_Amount,        m_rl.masterKnobX[0], m_rl.masterKnobY[0], m_rl.masterKnobR[0], ep.enabled, m_rl.masterArc[0], MaximusTheme::kArcLimitHover, m_rl.masterLbl[0].c_str(), m_rl.masterHasStyle[0] ? &m_rl.masterStyle[0] : nullptr, &m_rl.masterLblStyle[0]);
+    if (!m_rl.masterHidden[1]) drawWheel(kPhatParam_Time,          m_rl.masterKnobX[1], m_rl.masterKnobY[1], m_rl.masterKnobR[1], ep.enabled, m_rl.masterArc[1], MaximusTheme::kArcSageHover,  m_rl.masterLbl[1].c_str(), m_rl.masterHasStyle[1] ? &m_rl.masterStyle[1] : nullptr, &m_rl.masterLblStyle[1]);
+    if (!m_rl.masterHidden[2]) drawWheel(kPhatParam_UpwardMacro,   m_rl.masterKnobX[2], m_rl.masterKnobY[2], m_rl.masterKnobR[2], ep.enabled, m_rl.masterArc[2], MaximusTheme::kArcCompHover,  m_rl.masterLbl[2].c_str(), m_rl.masterHasStyle[2] ? &m_rl.masterStyle[2] : nullptr, &m_rl.masterLblStyle[2]);
+    if (!m_rl.masterHidden[3]) drawWheel(kPhatParam_DownwardMacro, m_rl.masterKnobX[3], m_rl.masterKnobY[3], m_rl.masterKnobR[3], ep.enabled, m_rl.masterArc[3], MaximusTheme::kArcSatHover,   m_rl.masterLbl[3].c_str(), m_rl.masterHasStyle[3] ? &m_rl.masterStyle[3] : nullptr, &m_rl.masterLblStyle[3]);
+    if (!m_rl.masterHidden[4]) drawWheel(kPhatParam_MasterOut,     m_rl.masterKnobX[4], m_rl.masterKnobY[4], m_rl.masterKnobR[4], ep.enabled, m_rl.masterArc[4], MaximusTheme::kArcPostHover,  m_rl.masterLbl[4].c_str(), m_rl.masterHasStyle[4] ? &m_rl.masterStyle[4] : nullptr, &m_rl.masterLblStyle[4]);
+    if (!m_rl.masterHidden[5]) drawWheel(kPhatParam_FloorGate,     m_rl.masterKnobX[5], m_rl.masterKnobY[5], m_rl.masterKnobR[5], ep.enabled, m_rl.masterArc[5], MaximusTheme::kArcGateHover,  m_rl.masterLbl[5].c_str(), m_rl.masterHasStyle[5] ? &m_rl.masterStyle[5] : nullptr, &m_rl.masterLblStyle[5]);
 
     if (!m_rl.mixLblHidden)
         c.drawQuickText(m_rl.mixLblX, m_rl.mixLblY, m_rl.mixLbl,
@@ -1490,20 +1656,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     if (!m_rl.storeHidden) FLWidgets::DrawFLCircleBtn(c, m_rl.storeCircleBtn, "\xEF\x81\x9F", true, false, false);
     if (!m_rl.flipHidden)  FLWidgets::DrawFLCircleBtn(c, m_rl.flipCircleBtn,  "\xEF\x82\x92", true, m_spareFlipped, false);
 
-    static const std::unordered_set<std::string> kBuiltinIds = {
-        "visual_bevel", "left_toolbar_capsule", "opt_menu_btn", "freeze_btn", "vis_in_btn", "vis_out_btn",
-        "vis_ana_btn", "vis_all_btn", "speed_slider", "panoramic_monitor", "active_bevel",
-        "center_island", "macro_sub_island", "dynamics_matrix",
-        "hdr_sidechain", "hdr_split_input", "hdr_dynamics", "hdr_output", "hdr_master",
-        "lbl_source", "lbl_mix", "version_corner",
-        "ext_sc_check", "sc_listen_btn", "sc_digi_wheel", "sc_gain_knob", "sc_mix_knob", "enable_check", "zoom_pill",
-        "high_state_tile", "mid_state_tile", "low_state_tile", "high_solo_tile", "mid_solo_tile", "low_solo_tile",
-        "high_split_digi", "low_split_digi", "high_in_knob", "mid_in_knob", "low_in_knob", "knee_switch", "rms_switch",
-        "slope_tabs", "lin_circle_btn", "ceil_check", "preset_badge",
-        "high_out_knob", "mid_out_knob", "low_out_knob", "link_check",
-        "amount_knob", "time_knob", "upward_knob", "down_knob", "master_out_knob", "floor_knob",
-        "mix_digi_wheel", "store_circle_btn", "flip_circle_btn"
-    };
     ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, m_selectedBand);
 }
 
@@ -1570,17 +1722,17 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         } else if (m_rl.enableCheck.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_Enabled);
         } else if (m_rl.highStateTile.contains(x, y)) {
-            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_HighBase + kPhatBand_State);
+            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_HighBase) + kPhatBand_State);
         } else if (m_rl.midStateTile.contains(x, y)) {
-            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_MidBase + kPhatBand_State);
+            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_MidBase) + kPhatBand_State);
         } else if (m_rl.lowStateTile.contains(x, y)) {
-            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_LowBase + kPhatBand_State);
+            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_LowBase) + kPhatBand_State);
         } else if (m_rl.highSoloTile.contains(x, y)) {
-            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_HighBase + kPhatBand_Solo);
+            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_HighBase) + kPhatBand_Solo);
         } else if (m_rl.midSoloTile.contains(x, y)) {
-            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_MidBase + kPhatBand_Solo);
+            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_MidBase) + kPhatBand_Solo);
         } else if (m_rl.lowSoloTile.contains(x, y)) {
-            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_LowBase + kPhatBand_Solo);
+            core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_LowBase) + kPhatBand_Solo);
         } else if (m_rl.kneeSwitch.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_SoftKnee);
         } else if (m_rl.rmsSwitch.contains(x, y)) {
@@ -1765,6 +1917,8 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         m_draggingParam = pid;
         m_dragStartY = y;
         m_dragStartNorm = core::NormalizeParam(m_params[pid].load(), kPhatSpecs[pid].minVal, kPhatSpecs[pid].maxVal);
+        m_magnetDrag.begin(m_dragStartNorm);
+        m_magnetLastY = y;
         m_draggingAllBandsLinked = ((m_linkBands || mods.shift) && pid < 30);
         if (m_draggingAllBandsLinked) {
             int sub = pid % kPhatBand_Stride;
@@ -1830,7 +1984,31 @@ void FruityPhatPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
             }
         } else {
             const auto& spec = kPhatSpecs[m_draggingParam];
-            int raw = core::DenormalizeParam(m_dragStartNorm + delta, spec.minVal, spec.maxVal);
+            const core::MagnetSpec* mag = nullptr;
+            if (m_draggingParam == kPhatParam_ScGain) mag = &m_rl.scGainMagnet;
+            else if (m_draggingParam == kPhatParam_ScMix) mag = &m_rl.scMixMagnet;
+            else if (m_draggingParam == static_cast<int>(kPhatParam_HighBase) + kPhatBand_InGain) mag = &m_rl.bandInMagnet[0];
+            else if (m_draggingParam == static_cast<int>(kPhatParam_MidBase)  + kPhatBand_InGain) mag = &m_rl.bandInMagnet[1];
+            else if (m_draggingParam == static_cast<int>(kPhatParam_LowBase)  + kPhatBand_InGain) mag = &m_rl.bandInMagnet[2];
+            else if (m_draggingParam == static_cast<int>(kPhatParam_HighBase) + kPhatBand_OutGain) mag = &m_rl.bandOutMagnet[0];
+            else if (m_draggingParam == static_cast<int>(kPhatParam_MidBase)  + kPhatBand_OutGain) mag = &m_rl.bandOutMagnet[1];
+            else if (m_draggingParam == static_cast<int>(kPhatParam_LowBase)  + kPhatBand_OutGain) mag = &m_rl.bandOutMagnet[2];
+            else if (m_draggingParam == kPhatParam_Amount) mag = &m_rl.masterMagnet[0];
+            else if (m_draggingParam == kPhatParam_Time) mag = &m_rl.masterMagnet[1];
+            else if (m_draggingParam == kPhatParam_UpwardMacro) mag = &m_rl.masterMagnet[2];
+            else if (m_draggingParam == kPhatParam_DownwardMacro) mag = &m_rl.masterMagnet[3];
+            else if (m_draggingParam == kPhatParam_MasterOut) mag = &m_rl.masterMagnet[4];
+            else if (m_draggingParam == kPhatParam_FloorGate) mag = &m_rl.masterMagnet[5];
+            float nextNorm = 0.0f;
+            if (mag && mag->isActive()) {
+                const float incDeltaPx = static_cast<float>(m_magnetLastY - y);
+                m_magnetLastY = y;
+                nextNorm = m_magnetDrag.advance(incDeltaPx, sensitivity, *mag, mods.ctrl);
+            } else {
+                nextNorm = m_dragStartNorm + delta;
+                m_magnetLastY = y;
+            }
+            int raw = core::DenormalizeParam(nextNorm, spec.minVal, spec.maxVal);
             setParamFromUI(m_draggingParam, raw);
         }
         return;
@@ -1923,14 +2101,8 @@ ui::CursorKind FruityPhatPlugin::onQueryCursor(int x, int y) const noexcept {
     if (m_draggingParam >= 0 || m_graphDrag == GraphDragKind::SpeedSlider || m_graphDrag == GraphDragKind::ScDigiWheel) {
         return ui::CursorKind::SizeNS;
     }
-    // Vertical-drag controls: all knobs, DigiWheels, vertical SpeedSlider, and numeric cells in Dynamics matrix
-    if (hitTestKnobOrControl(x, y) >= 0 ||
-        m_rl.scDigiWheel.contains(x, y) ||
-        m_rl.speedTrack.contains(x, y)) {
-        return ui::CursorKind::SizeNS;
-    }
-    // Horizontal-drag threshold bars inside Dynamics matrix
-    if (m_rl.ottMatrix.contains(x, y)) {
+    // Horizontal-drag threshold bars inside Dynamics matrix take priority
+    if (!m_rl.ottMatrixHidden && m_rl.ottMatrix.contains(x, y)) {
         const auto gm = ui::FLWidgets::ComputeOttMatrixGeometry(m_rl.ottMatrix);
         for (int row = 0; row < 3; ++row) {
             if (y >= gm.laneY[row] && y < gm.laneY[row] + gm.laneH[row] &&
@@ -1939,21 +2111,10 @@ ui::CursorKind FruityPhatPlugin::onQueryCursor(int x, int y) const noexcept {
             }
         }
     }
-    // Clickable buttons, tabs, switches, checkboxes, preset selector
-    if (m_rl.optMenuBtn.contains(x, y) || m_rl.freezeBtn.contains(x, y) ||
-        m_rl.visInBtn.contains(x, y)   || m_rl.visOutBtn.contains(x, y) ||
-        m_rl.visAnaBtn.contains(x, y)  || m_rl.visAllBtn.contains(x, y) ||
-        m_rl.extScCheck.contains(x, y) || m_rl.scListenBtn.contains(x, y) ||
-        m_rl.enableCheck.contains(x, y)|| m_rl.zoomPill.contains(x, y) ||
-        m_rl.highStateTile.contains(x, y) || m_rl.highSoloTile.contains(x, y) ||
-        m_rl.midStateTile.contains(x, y)  || m_rl.midSoloTile.contains(x, y) ||
-        m_rl.lowStateTile.contains(x, y)  || m_rl.lowSoloTile.contains(x, y) ||
-        m_rl.kneeSwitch.contains(x, y) || m_rl.rmsSwitch.contains(x, y) ||
-        m_rl.slopeTabs.contains(x, y)  || m_rl.linCircleBtn.contains(x, y) ||
-        m_rl.ceilCheck.contains(x, y)  || m_rl.presetBadge.contains(x, y) ||
-        m_rl.linkCheck.contains(x, y)  || m_rl.storeCircleBtn.contains(x, y) ||
-        m_rl.flipCircleBtn.contains(x, y)) {
-        return ui::CursorKind::Hand;
+    const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
+    if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
+        const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
+        if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
     }
     return ui::CursorKind::Arrow;
 }

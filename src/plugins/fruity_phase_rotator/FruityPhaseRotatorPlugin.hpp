@@ -9,6 +9,7 @@
 #include "fp_plugclass.h"
 
 #include "../../core/FLParamDescriptor.hpp"
+#include "../../core/MagnetKnob.hpp"
 #include "../../dsp/PhaseRotatorEngine.hpp"
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
@@ -16,6 +17,7 @@
 
 #include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
+#include "../../ui/visualizers/FLVisualizers.hpp"
 #include <unordered_set>
 
 namespace fwt::plugins {
@@ -124,6 +126,9 @@ public:
     void applyFactoryPreset(int presetIdx);
     void setViewMode(PhaseRotatorViewMode mode) noexcept { m_viewMode = mode; m_irCacheDirty = true; }
     void setHeatmapMode(PhaseRotatorHeatmapMode mode) noexcept { m_heatmapMode = mode; }
+    void setHeatmapPosition(ui::visualizers::PEQ2HeatmapPosition pos) noexcept { m_rl.analyzer.heatmapPosition = pos; }
+    const ui::visualizers::PEQ2AnalyzerSpec& analyzerSpec() const noexcept { return m_rl.analyzer; }
+    void updateSpectrumForTest() noexcept { updateHeatmapSpectrum(); }
     void setSelectedBand(int bandIdx) noexcept { m_selectedBand = std::clamp(bandIdx, 0, dsp::kPhaseRotatorNumBands - 1); }
     void setBandOrder(const std::array<int, dsp::kPhaseRotatorNumBands>& order) noexcept;
     std::array<int, dsp::kPhaseRotatorNumBands> bandOrder() const noexcept { return m_bandOrder; }
@@ -137,7 +142,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPRLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kPRParam_Count>& paramSpecs() noexcept;
@@ -166,6 +171,7 @@ private:
     void drawBottomDeck(ui::VectorCanvas& c, const dsp::PhaseRotatorParams& ep);
     void showPresetPopup(int x, int y);
     void showSidechainPopup(int x, int y);
+    void showAnalyzerOptionsPopup(int x, int y);
     void resolveLayoutFromDoc() noexcept;
 
     int hitTestKnob(int x, int y) const noexcept;
@@ -196,10 +202,12 @@ private:
         ui::RectI zoomPill{622, 5, 48, 22};
         ui::RectI enableHit{676, 5, 96, 22};
         std::string prevLbl = "<", nextLbl = ">";
+        ui::FLWidgets::StepButtonParts prevBtnParts{}, nextBtnParts{};
         std::string tabDelayLbl = "DELAY", tabPhaseLbl = "PHASE", tabImpulseLbl = "IMPULSE";
         std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         bool topHidden[10]{}; // prev, preset, next, delay, phase, impulse, heat, sc, zoom, enable
+        bool customZOrder = false;
 
         ui::RectI graphPanel{6, 34, 554, 270};
         ui::RectI plotRect{34, 42, 520, 236};
@@ -217,6 +225,7 @@ private:
         float curveWidth = 2.0f;
         bool showGrid = true;
         std::array<std::string, 7> regionLabels{"SUB", "BASS", "LOW MID", "MID", "HIGH MID", "PRESENCE", "BRILLIANCE"};
+        ui::visualizers::PEQ2AnalyzerSpec analyzer{};
 
         ui::RectI rackPanel{566, 34, 208, 270};
         bool rackPanelHidden = false, bandRackHidden = false;
@@ -230,6 +239,19 @@ private:
         int faderY = 64, faderH = 140, faderW = 20;
         float rackFreqKnobY = 232.0f, rackPinchKnobY = 259.0f, rackKnobR = 8.5f;
         int topoBtnY = 272, topoBtnH = 14, orderBtnY = 288, orderBtnH = 13;
+        struct PerBandRackOverride {
+            float offsetX = 0.0f;
+            float headerOffX = 0.0f, headerOffY = 0.0f, headerTextOffY = 0.0f;
+            float faderOffX = 0.0f, faderOffY = 0.0f;
+            float stageOffY = 0.0f;
+            float freqOffY = 0.0f, pinchOffY = 0.0f;
+            float topoOffY = 0.0f, orderOffY = 0.0f;
+            float numFontSize = 0.0f, stageFontSize = 0.0f;
+            ui::Color numColor = 0, color = 0;
+            std::string label;
+            bool hidden = false;
+        };
+        std::array<PerBandRackOverride, 6> rackBands{};
 
         ui::RectI bandPanel{6, 310, 322, 124};
         ui::RectI bandAccentBar{14, 318, 4, 12};
@@ -247,6 +269,9 @@ private:
         float bandKnobR[6]{12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f};
         float bandReadoutY[6]{418.0f, 418.0f, 418.0f, 418.0f, 418.0f, 418.0f};
         float bandLabelOffY[6]{}, bandLabelFs[6]{}; ui::Color bandLabelCol[6]{};
+        ui::FLWidgets::KnobLabelStyle bandLblStyle[6]{};
+        ui::KnobStyle bandKnobStyle[6]{}; bool bandKnobHasStyle[6]{};
+        core::MagnetSpec bandMagnet[6]{};
         std::string bandKnobLabels[6]{"FREQ", "AMOUNT", "PINCH", "SPREAD", "STEREO", "MIX"};
         bool bandKnobHidden[6]{};
         bool bandPanelHidden = false, bandAccentHidden = false, bandTitleHidden = false;
@@ -260,19 +285,23 @@ private:
         ui::RectI modOptBtn{530, 315, 64, 18};
         float subSafeX = 363.0f, subSafeY = 372.0f, subSafeR = 12.0f, subSafeReadY = 418.0f;
         float subSafeLblOffY = 0.0f, subSafeLblFs = 0.0f; ui::Color subSafeLblCol = 0; std::string subSafeLbl = "SUBSAFE";
+        ui::FLWidgets::KnobLabelStyle subSafeLblStyle{}; ui::KnobStyle subSafeStyle{}; bool subSafeHasStyle = false; core::MagnetSpec subSafeMagnet{};
         float pitchX = 411.0f, pitchY = 372.0f, pitchR = 12.0f, pitchReadY = 418.0f;
         float pitchLblOffY = 0.0f, pitchLblFs = 0.0f; ui::Color pitchLblCol = 0; std::string pitchLbl = "PITCH";
+        ui::FLWidgets::KnobLabelStyle pitchLblStyle{}; ui::KnobStyle pitchStyle{}; bool pitchHasStyle = false; core::MagnetSpec pitchMagnet{};
         float envKnobX[3]{465.0f, 515.0f, 565.0f};
         float envKnobY[3]{372.0f, 372.0f, 372.0f};
         float envKnobR[3]{12.0f, 12.0f, 12.0f};
         float envReadY[3]{418.0f, 418.0f, 418.0f};
         float envLblOffY[3]{}, envLblFs[3]{}; ui::Color envLblCol[3]{};
+        ui::FLWidgets::KnobLabelStyle envLblStyle[3]{}; ui::KnobStyle envStyle[3]{}; bool envHasStyle[3]{}; core::MagnetSpec envMagnet[3]{};
         std::string envKnobLbl[3]{"DEPTH", "ATT", "REL"};
         float lfoKnobX[2]{465.0f, 515.0f};
         float lfoKnobY[2]{372.0f, 372.0f};
         float lfoKnobR[2]{12.0f, 12.0f};
         float lfoReadY[2]{418.0f, 418.0f};
         float lfoLblOffY[2]{}, lfoLblFs[2]{}; ui::Color lfoLblCol[2]{};
+        ui::FLWidgets::KnobLabelStyle lfoLblStyle[2]{}; ui::KnobStyle lfoStyle[2]{}; bool lfoHasStyle[2]{}; core::MagnetSpec lfoMagnet[2]{};
         std::string lfoKnobLbl[2]{"DEPTH", "RATE"};
         ui::RectI modDstDrop{539, 364, 56, 20};
         std::string modDstCaption = "TARGET";
@@ -290,8 +319,10 @@ private:
         ui::RectI dcBtn{728, 315, 36, 18}; std::string dcLbl = "DC";
         float mixKnobX = 639.0f, mixKnobY = 372.0f, mixKnobR = 13.5f, mixReadY = 418.0f;
         float mixLblOffY = 0.0f, mixLblFs = 0.0f; ui::Color mixLblCol = 0; std::string mixLbl = "MIX";
+        ui::FLWidgets::KnobLabelStyle mixLblStyle{}; ui::KnobStyle mixStyle{}; bool mixHasStyle = false; core::MagnetSpec mixMagnet{};
         float outKnobX = 695.0f, outKnobY = 372.0f, outKnobR = 13.5f, outReadY = 418.0f;
         float outLblOffY = 0.0f, outLblFs = 0.0f; ui::Color outLblCol = 0; std::string outLbl = "OUT";
+        ui::FLWidgets::KnobLabelStyle outLblStyle{}; ui::KnobStyle outStyle{}; bool outHasStyle = false; core::MagnetSpec outMagnet{};
         ui::RectI meterRect{736, 344, 22, 74};
         bool masterPanelHidden = false, masterTitleHidden = false, ceilHidden = false, dcHidden = false;
         bool mixHidden = false, outHidden = false, meterHidden = false;
@@ -369,6 +400,8 @@ private:
     int m_dragStartX = 0;
     int m_dragStartY = 0;
     int m_dragStartRaw = 0;
+    core::MagnetDragState m_magnetDrag{};
+    int m_magnetLastY = 0;
     int m_dragStartFreqRaw = 0;
     int m_dragStartAmtRaw = 0;
 

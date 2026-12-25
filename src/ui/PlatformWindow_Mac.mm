@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "fp_plugclass.h"
+
 namespace fwt::ui {
 
 namespace {
@@ -34,7 +36,8 @@ KeyModifiers macModsFromEvent(NSEvent* ev) noexcept {
     KeyModifiers m;
     NSEventModifierFlags flags = ev ? [ev modifierFlags] : [NSEvent modifierFlags];
     m.shift = (flags & NSEventModifierFlagShift) != 0;
-    m.ctrl  = (flags & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) != 0;
+    // On macOS M1, Cmd is the fine-precision / magnet-bypass modifier; bare Ctrl+Click opens context menu.
+    m.ctrl  = (flags & NSEventModifierFlagCommand) != 0;
     m.alt   = (flags & NSEventModifierFlagOption) != 0;
     return m;
 }
@@ -198,6 +201,13 @@ struct MacBridge {
             pw->m_activeCursor       = CursorKind::SizeNWSE;
             applyMacCursor(CursorKind::SizeNWSE);
             [v setNeedsDisplay:YES];
+            return;
+        }
+
+        // Standard MacBook trackpad Control+Click -> context menu (without drag)
+        const NSEventModifierFlags rawFlags = ev ? [ev modifierFlags] : 0;
+        if ((rawFlags & NSEventModifierFlagControl) != 0 && (rawFlags & NSEventModifierFlagCommand) == 0) {
+            viewRightMouseDown(self, nullptr, ev);
             return;
         }
 
@@ -791,5 +801,78 @@ std::string PlatformWindow::openWavFileDialog(const std::string& initialDir) {
 }
 
 } // namespace fwt::ui
+
+namespace fwt::core {
+
+static const char* kFwtMenuHandlerAssocKey = "fwt_picked_menu_idx";
+
+static void fwtMenuPickImp(id self, SEL, id sender) {
+    if (sender && [sender respondsToSelector:@selector(tag)]) {
+        NSInteger idx = [sender tag];
+        objc_setAssociatedObject(self, kFwtMenuHandlerAssocKey, @(idx), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static id fwtCreateMenuHandler() {
+    static constexpr const char* kClsName = "FWTParamMenuHandler_v1";
+    Class cls = objc_getClass(kClsName);
+    if (!cls) {
+        cls = objc_allocateClassPair([NSObject class], kClsName, 0);
+        if (cls) {
+            class_addMethod(cls, @selector(onMenuPick:), reinterpret_cast<IMP>(fwtMenuPickImp), "v@:@");
+            objc_registerClassPair(cls);
+        }
+    }
+    if (!cls) return nil;
+    id inst = [[cls alloc] init];
+    objc_setAssociatedObject(inst, kFwtMenuHandlerAssocKey, @(-1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return inst;
+}
+
+void ShowMacFallbackParamMenu(TFruityPlugHost* host, TPluginTag tag, int paramIndex) noexcept {
+    if (!host) return;
+    @autoreleasepool {
+        NSMenu* menu = [[NSMenu alloc] initWithTitle:@""];
+        [menu setAutoenablesItems:NO];
+        id handler = fwtCreateMenuHandler();
+        if (!handler) return;
+
+        int n = 0;
+        while (n < 128) {
+            auto* entry = reinterpret_cast<PParamMenuEntry>(
+                host->Dispatcher(tag, FHD_GetParamMenuEntry, paramIndex, n));
+            if (!entry || !entry->Name) break;
+
+            if (std::strcmp(entry->Name, "-") == 0) {
+                [menu addItem:[NSMenuItem separatorItem]];
+            } else {
+                NSString* title = [NSString stringWithUTF8String:entry->Name];
+                if (!title) title = @"?";
+                NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title
+                                                              action:sel_registerName("onMenuPick:")
+                                                       keyEquivalent:@""];
+                [item setTarget:handler];
+                [item setTag:n];
+                [item setEnabled:((entry->Flags & FHP_Disabled) == 0)];
+                if (entry->Flags & FHP_Checked) {
+                    [item setState:NSControlStateValueOn];
+                }
+                [menu addItem:item];
+            }
+            ++n;
+        }
+
+        if (n > 0) {
+            const NSPoint screenPt = [NSEvent mouseLocation];
+            [menu popUpMenuPositioningItem:nil atLocation:screenPt inView:nil];
+            NSNumber* picked = objc_getAssociatedObject(handler, kFwtMenuHandlerAssocKey);
+            if (picked && [picked integerValue] >= 0) {
+                host->Dispatcher(tag, FHD_ParamMenu, paramIndex, static_cast<intptr_t>([picked integerValue]));
+            }
+        }
+    }
+}
+
+} // namespace fwt::core
 
 #endif // __APPLE__

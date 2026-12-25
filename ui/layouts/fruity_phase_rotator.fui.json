@@ -89,7 +89,19 @@
         "tokenTextOffsetY": -5.0,
         "curveWidth": 2.0,
         "showGrid": true,
-        "regionLabels": ["SUB", "BASS", "LOW MID", "MID", "HIGH MID", "PRESENCE", "BRILLIANCE"]
+        "regionLabels": ["SUB", "BASS", "LOW MID", "MID", "HIGH MID", "PRESENCE", "BRILLIANCE"],
+        "phaseRotation": true,
+        "monitorMode": "output",
+        "histogramEnabled": true,
+        "rangeDb": 72.0,
+        "pivotSlopeDbOct": 4.5,
+        "freqPrecision": 2,
+        "timeSmoothing": "medium",
+        "averageMode": false,
+        "heatmapEnabled": true,
+        "enhancedFrequency": true,
+        "highPrecision": true,
+        "heatmapPosition": "bottom"
       }
     },
     {

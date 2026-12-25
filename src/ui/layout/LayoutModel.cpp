@@ -53,6 +53,21 @@ Color ThemeSpec::resolveColor(std::string_view tokenOrHex, Color fallback, int s
     }
     if (tokenOrHex[0] == '@') {
         std::string_view key = tokenOrHex.substr(1);
+        if (key == "fl.trackColor") {
+            return hasHostTrackColor ? hostTrackColor : fallback;
+        }
+        if (key == "accent" && hasHostTrackColor &&
+            coherence.is_object() && coherence.value("followFLHostColors", false)) {
+            return hostTrackColor | 0xFF000000u;
+        }
+        if (key.rfind("fl.voice.", 0) == 0) {
+            const std::string numStr(key.substr(9));
+            char* endp = nullptr;
+            long idx = std::strtol(numStr.c_str(), &endp, 10);
+            if (endp && *endp == '\0' && idx >= 1 && idx <= 16) {
+                return hasHostVoiceColors ? hostVoiceColors[static_cast<size_t>(idx - 1)] : fallback;
+            }
+        }
         if (key == "band.selected") {
             const int b = std::clamp(selectedBand, 0, 5) + 1;
             std::string bkey = "band." + std::to_string(b);
@@ -79,7 +94,13 @@ bool ThemeSpec::hasColorToken(std::string_view tokenOrHex) const noexcept {
     }
     if (tokenOrHex[0] == '@') {
         std::string_view key = tokenOrHex.substr(1);
-        if (key == "band.selected") return true;
+        if (key == "band.selected" || key == "fl.trackColor") return true;
+        if (key.rfind("fl.voice.", 0) == 0) {
+            const std::string numStr(key.substr(9));
+            char* endp = nullptr;
+            long idx = std::strtol(numStr.c_str(), &endp, 10);
+            if (endp && *endp == '\0' && idx >= 1 && idx <= 16) return true;
+        }
         return colors.find(std::string(key)) != colors.end();
     }
     return false;
@@ -229,7 +250,8 @@ RectI WidgetSpec::boundingRect() const noexcept {
 }
 
 bool WidgetSpec::isInteractive() const noexcept {
-    if (type == "fl.panel" || type == "fl.native.panel" || type == "fl.accentBar" || type == "fl.divider" ||
+    if (type == "fl.panel" || type == "fl.native.panel" || type == "fl.native.bevel" ||
+        type == "fl.native.label" || type == "fl.accentBar" || type == "fl.divider" ||
         type == "fl.text" || type == "fl.sectionTitle" || type == "fl.versionCorner" ||
         type == "pr.stereoMeter") {
         return false;
@@ -285,12 +307,26 @@ std::string WidgetSpec::effectiveStyle(std::string_view propFallback) const {
     return propString(propFallback, "");
 }
 
+const nlohmann::ordered_json* WidgetSpec::findPart(std::string_view key) const noexcept {
+    if (!parts.is_object()) return nullptr;
+    auto it = parts.find(std::string(key));
+    if (it == parts.end()) return nullptr;
+    return &(*it);
+}
+
 void LayoutDoc::rebuildIndex() {
     indexById.clear();
     indexById.reserve(widgets.size());
     for (size_t i = 0; i < widgets.size(); ++i) {
         if (!widgets[i].id.empty()) {
             indexById[widgets[i].id] = i;
+        }
+    }
+    folderIndexById.clear();
+    folderIndexById.reserve(folders.size());
+    for (size_t i = 0; i < folders.size(); ++i) {
+        if (!folders[i].id.empty()) {
+            folderIndexById[folders[i].id] = i;
         }
     }
 }
@@ -305,6 +341,89 @@ WidgetSpec* LayoutDoc::findWidgetMut(std::string_view id) noexcept {
     auto it = indexById.find(std::string(id));
     if (it == indexById.end() || it->second >= widgets.size()) return nullptr;
     return &widgets[it->second];
+}
+
+const FolderSpec* LayoutDoc::findFolder(std::string_view id) const noexcept {
+    if (id.empty()) return nullptr;
+    auto it = folderIndexById.find(std::string(id));
+    if (it != folderIndexById.end() && it->second < folders.size()) return &folders[it->second];
+    for (const auto& f : folders) {
+        if (f.id == id) return &f;
+    }
+    return nullptr;
+}
+
+FolderSpec* LayoutDoc::findFolderMut(std::string_view id) noexcept {
+    if (id.empty()) return nullptr;
+    auto it = folderIndexById.find(std::string(id));
+    if (it != folderIndexById.end() && it->second < folders.size()) return &folders[it->second];
+    for (auto& f : folders) {
+        if (f.id == id) return &f;
+    }
+    return nullptr;
+}
+
+bool LayoutDoc::hasFolderCycle(std::string_view folderId, std::string_view candidateParentId) const noexcept {
+    if (candidateParentId.empty()) return false;
+    if (folderId == candidateParentId) return true;
+    std::string cur(candidateParentId);
+    for (int depth = 0; depth < 64 && !cur.empty(); ++depth) {
+        if (cur == folderId) return true;
+        const FolderSpec* f = findFolder(cur);
+        if (!f) return false;
+        cur = f->parentId;
+    }
+    return !cur.empty(); // depth overflow treated as cycle; empty cur reached root cleanly
+}
+
+bool LayoutDoc::isFolderHiddenRecursive(std::string_view folderId) const noexcept {
+    std::string cur(folderId);
+    for (int depth = 0; depth < 64 && !cur.empty(); ++depth) {
+        const FolderSpec* f = findFolder(cur);
+        if (!f) return false;
+        if (f->hidden) return true;
+        cur = f->parentId;
+    }
+    return false;
+}
+
+bool LayoutDoc::isFolderLockedRecursive(std::string_view folderId) const noexcept {
+    std::string cur(folderId);
+    for (int depth = 0; depth < 64 && !cur.empty(); ++depth) {
+        const FolderSpec* f = findFolder(cur);
+        if (!f) return false;
+        if (f->locked) return true;
+        cur = f->parentId;
+    }
+    return false;
+}
+
+bool LayoutDoc::isWidgetEffectivelyHidden(const WidgetSpec& w) const noexcept {
+    if (w.hidden) return true;
+    if (!w.folderId.empty()) return isFolderHiddenRecursive(w.folderId);
+    return false;
+}
+
+bool LayoutDoc::isWidgetEffectivelyLocked(const WidgetSpec& w) const noexcept {
+    if (w.locked) return true;
+    if (!w.folderId.empty()) return isFolderLockedRecursive(w.folderId);
+    return false;
+}
+
+const char* styleScopeToString(StyleScope s) noexcept {
+    switch (s) {
+        case StyleScope::Global: return "global";
+        case StyleScope::Class:  return "class";
+        case StyleScope::Local:  return "local";
+        default:                 return "global";
+    }
+}
+
+bool parseStyleScope(std::string_view s, StyleScope& out) noexcept {
+    if (s == "global") { out = StyleScope::Global; return true; }
+    if (s == "class")  { out = StyleScope::Class; return true; }
+    if (s == "local")  { out = StyleScope::Local; return true; }
+    return false;
 }
 
 const char* cursorKindToString(CursorKind k) noexcept {
@@ -440,6 +559,67 @@ KnobStyle ThemeSpec::defaultKnobStyle() const {
     auto it = knobStyles.find("default");
     if (it != knobStyles.end() && it->is_object()) return knobStyleFromJson(*it);
     return KnobStyle{};
+}
+
+bool ThemeSpec::resolveWidgetKnobStyle(const WidgetSpec& w, KnobStyle& out) const {
+    if (w.styleScope == StyleScope::Local) {
+        if (const auto* ksJson = w.findPart("knobStyle"); ksJson && ksJson->is_object()) {
+            out = knobStyleFromJson(*ksJson, defaultKnobStyle());
+            return true;
+        }
+        const std::string eff = w.effectiveStyle("knobStyle");
+        if (!eff.empty() && resolveKnobStyle(eff, out)) return true;
+        out = defaultKnobStyle();
+        return true;
+    }
+    if (w.styleScope == StyleScope::Class && !w.styleClass.empty()) {
+        if (styleClasses.is_object()) {
+            auto it = styleClasses.find(w.styleClass);
+            if (it != styleClasses.end()) {
+                if (it->is_object()) {
+                    if (it->contains("knobStyle") && (*it)["knobStyle"].is_object()) {
+                        out = knobStyleFromJson((*it)["knobStyle"], defaultKnobStyle());
+                        return true;
+                    }
+                    out = knobStyleFromJson(*it, defaultKnobStyle());
+                    return true;
+                }
+                if (it->is_string() && resolveKnobStyle(it->get<std::string>(), out)) {
+                    return true;
+                }
+            }
+        }
+        if (resolveKnobStyle(w.styleClass, out)) return true;
+    }
+    const std::string eff = w.effectiveStyle("knobStyle");
+    if (!eff.empty() && resolveKnobStyle(eff, out)) return true;
+    out = defaultKnobStyle();
+    return false;
+}
+
+Color ThemeSpec::darkestSurfaceColor() const noexcept {
+    static const char* const kSurfaceKeys[] = {
+        "tabStripBg", "panelToolbar", "panelMain", "visualBevel",
+        "capsuleBg", "graphBg", "plotBg", "grooveDark", "dividerDark"
+    };
+    bool found = false;
+    Color best = 0xFF262B30u;
+    float bestLum = 1e9f;
+    for (const char* k : kSurfaceKeys) {
+        auto it = colors.find(k);
+        if (it == colors.end()) continue;
+        const Color c = it->second;
+        const float r = static_cast<float>((c >> 16) & 0xFFu);
+        const float g = static_cast<float>((c >> 8) & 0xFFu);
+        const float b = static_cast<float>(c & 0xFFu);
+        const float lum = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+        if (!found || lum < bestLum) {
+            best = c;
+            bestLum = lum;
+            found = true;
+        }
+    }
+    return best;
 }
 
 } // namespace fwt::ui::layout

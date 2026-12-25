@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.21 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.26 LANGUAGES CXX)
 
 option(FWT_BUILD_PLUGINS "Build native FL Studio shared plugin libraries" ON)
 option(FWT_BUILD_DEV_PLUGINS "Build * Dev live hot-reload FL Studio plugins" ON)
@@ -104,6 +104,7 @@ add_library(fwt_layout STATIC
     src/ui/layout/LayoutHitTest.cpp
     src/ui/layout/LayoutRenderer.cpp
     src/ui/layout/DevHotReload.cpp
+    src/ui/visualizers/FLVisualizers.cpp
     "${FWT_EMBEDDED_LAYOUTS_HDR}"
 )
 target_include_directories(fwt_layout PUBLIC

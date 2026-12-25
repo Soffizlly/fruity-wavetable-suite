@@ -10,6 +10,7 @@
 #include "fp_plugclass.h"
 
 #include "../../core/FLParamDescriptor.hpp"
+#include "../../core/MagnetKnob.hpp"
 #include "../../dsp/WarpDistortionEngine.hpp"
 #include "../../dsp/WarpFunctions.hpp"
 #include "../../link/FruityLinkHub.hpp"
@@ -120,7 +121,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedWrapLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; recomputePolarityBadgeRects(); ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kWrapParam_Count>& paramSpecs() noexcept;
@@ -150,6 +151,12 @@ private:
         bool knobHidden[kWrapParam_Count]{};
         ui::Color knobArc[kWrapParam_Count]{};
         std::string knobLabel[kWrapParam_Count]{};
+        ui::KnobStyle knobStyle[kWrapParam_Count]{};
+        bool knobHasStyle[kWrapParam_Count]{};
+        ui::FLWidgets::KnobLabelStyle knobLblStyle[kWrapParam_Count]{};
+        core::MagnetSpec knobMagnet[kWrapParam_Count]{};
+        ui::FLWidgets::StepButtonParts resetBtnParts{};
+        bool customZOrder = false;
         std::string polNames[3]{"-/+", "+", "-"};
         std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
@@ -238,6 +245,8 @@ private:
     int m_draggingParam = -1;
     int m_dragStartY = 0;
     float m_dragStartNorm = 0.0f;
+    core::MagnetDragState m_magnetDrag{};
+    int m_magnetLastY = 0;
 
     static int polarizableSlotForParam(int paramIdx) noexcept;
     static int paramForPolarizableSlot(int slot) noexcept;

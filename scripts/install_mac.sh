@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fruity Wavetable & Dynamics Suite (v0.1.21 beta) - One-Command macOS Apple Silicon / Universal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.26 beta) - One-Command macOS Apple Silicon / Universal Installer
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_mac.sh | bash
 # Optional * Dev live hot-reload plugins:
@@ -25,20 +25,20 @@ fi
 FL_FRUITY="$TARGET_APP/Contents/Resources/FL/Plugins/Fruity"
 INSTALL_DEV="${FWT_DEV:-0}"
 echo ""
-echo "=== Fruity Wavetable & Dynamics Suite v0.1.21 beta - macOS Installer ==="
+echo "=== Fruity Wavetable & Dynamics Suite v0.1.26 beta - macOS Installer ==="
 echo "Detected FL Studio: $TARGET_APP"
 
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 
-ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.21-beta/FruityWavetableSuite-MacUniversal.zip"
-echo "Downloading v0.1.21 beta native macOS Universal2 (_x64.dylib) binaries..."
+ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.26-beta/FruityWavetableSuite-MacUniversal.zip"
+echo "Downloading v0.1.26 beta native macOS Universal2 (_x64.dylib) binaries..."
 curl -fsSL "$ZIP_URL" -o "$STAGING/mac.zip"
 unzip -q "$STAGING/mac.zip" -d "$STAGING/bin"
 
 if [[ "$INSTALL_DEV" == "1" ]]; then
-    DEV_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.21-beta/FruityWavetableSuite-Dev-MacUniversal.zip"
-    echo "Downloading v0.1.21 beta * Dev Hot-Reload binaries..."
+    DEV_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.26-beta/FruityWavetableSuite-Dev-MacUniversal.zip"
+    echo "Downloading v0.1.26 beta * Dev Hot-Reload binaries..."
     curl -fsSL "$DEV_URL" -o "$STAGING/mac_dev.zip"
     unzip -q "$STAGING/mac_dev.zip" -d "$STAGING/bin"
 fi
@@ -72,6 +72,6 @@ if [[ "$INSTALL_DEV" == "1" ]]; then
 fi
 
 echo ""
-echo "[OK] Installed v0.1.21 beta native macOS plugins into:"
+echo "[OK] Installed v0.1.26 beta native macOS plugins into:"
 echo "     $FL_FRUITY"
-echo "Restart FL Studio completely so the new v0.1.21 beta plugins load!"
+echo "Restart FL Studio completely so the new v0.1.26 beta plugins load!"

@@ -8,6 +8,7 @@
 #include "fp_plugclass.h"
 
 #include "../../core/FLParamDescriptor.hpp"
+#include "../../core/MagnetKnob.hpp"
 #include "../../dsp/AudioUnisonEngine.hpp"
 #include "../../dsp/UnisonDistributor.hpp"
 #include "../../link/FruityLinkHub.hpp"
@@ -88,7 +89,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedUnisonLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kUnisonParam_Count>& paramSpecs() noexcept;
@@ -145,6 +146,12 @@ private:
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         float detuneLblOffY = 0.0f, detuneLblFs = 0.0f, blendLblOffY = 0.0f, blendLblFs = 0.0f;
         float bottomLblOffY[6]{}, bottomLblFs[6]{};
+        ui::KnobStyle detuneStyle{}, blendStyle{}, bottomKnobStyle[6]{};
+        bool detuneHasStyle = false, blendHasStyle = false, bottomHasStyle[6]{};
+        ui::FLWidgets::KnobLabelStyle detuneLblStyle{}, blendLblStyle{}, bottomLblStyle[6]{};
+        core::MagnetSpec detuneMagnet{}, blendMagnet{}, bottomMagnet[6]{};
+        ui::FLWidgets::ReadoutParts boxParts[3]{};
+        bool customZOrder = false;
     };
 
     ResolvedUnisonLayout m_rl;
@@ -184,6 +191,8 @@ private:
     int m_draggingParam = -1;
     int m_dragStartY = 0;
     float m_dragStartNorm = 0.0f;
+    core::MagnetDragState m_magnetDrag{};
+    int m_magnetLastY = 0;
 
     dsp::UnisonParams buildUnisonParams() const noexcept;
     void ensureAutoLink() noexcept;

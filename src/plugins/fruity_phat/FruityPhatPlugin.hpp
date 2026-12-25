@@ -9,6 +9,7 @@
 #include "fp_plugclass.h"
 
 #include "../../core/FLParamDescriptor.hpp"
+#include "../../core/MagnetKnob.hpp"
 #include "../../dsp/PhatDynamicsEngine.hpp"
 #include "../../dsp/PhatPresets.hpp"
 #include "../../ui/FLWidgets.hpp"
@@ -127,7 +128,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedPhatLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kPhatParam_Count>& paramSpecs() noexcept;
@@ -259,6 +260,11 @@ private:
         float scGainLblOffY = 0.0f, scGainLblFs = 0.0f, scMixLblOffY = 0.0f, scMixLblFs = 0.0f;
         float bandInLblOffY[3]{}, bandInLblFs[3]{}, bandOutLblOffY[3]{}, bandOutLblFs[3]{};
         float masterLblOffY[6]{}, masterLblFs[6]{};
+        ui::FLWidgets::KnobLabelStyle scGainLblStyle{}, scMixLblStyle{}, bandInLblStyle[3]{}, bandOutLblStyle[3]{}, masterLblStyle[6]{};
+        ui::KnobStyle scGainStyle{}, scMixStyle{}, bandInStyle[3]{}, bandOutStyle[3]{}, masterStyle[6]{};
+        bool scGainHasStyle = false, scMixHasStyle = false, bandInHasStyle[3]{}, bandOutHasStyle[3]{}, masterHasStyle[6]{};
+        core::MagnetSpec scGainMagnet{}, scMixMagnet{}, bandInMagnet[3]{}, bandOutMagnet[3]{}, masterMagnet[6]{};
+        bool customZOrder = false;
     };
 
     ResolvedPhatLayout m_rl;
@@ -305,6 +311,8 @@ private:
     std::array<float, 3> m_linkedDragStartNorms{};
     int m_dragStartY = 0;
     float m_dragStartNorm = 0.0f;
+    core::MagnetDragState m_magnetDrag{};
+    int m_magnetLastY = 0;
 
     enum class GraphDragKind : int {
         None = 0,

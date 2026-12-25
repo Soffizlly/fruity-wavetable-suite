@@ -1,6 +1,8 @@
 #include "FruityWrapPlugin.hpp"
 #include "../../core/Version.hpp"
 #include "../../ui/layout/LayoutJson.hpp"
+#include "../../ui/layout/LayoutHitTest.hpp"
+#include "../../ui/layout/WidgetParts.hpp"
 #include "EmbeddedLayouts.hpp"
 
 #include <algorithm>
@@ -217,6 +219,19 @@ bool FruityWrapPlugin::getKnobInfo(int paramIdx, float& outX, float& outY, float
     return true;
 }
 
+void FruityWrapPlugin::resetToHardcodedReferenceLayout() noexcept {
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_default);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wrap);
+    if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    m_layoutDoc.rebuildIndex();
+    m_rl = ResolvedWrapLayout{};
+    m_canvasW = kEditorWidth;
+    m_canvasH = kEditorHeight;
+    recomputePolarityBadgeRects();
+    ++m_layoutRevision;
+}
+
 void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     ResolvedWrapLayout r{};
     r.panelMainCol    = m_themeSpec.resolveColor("@panelMain", ui::FLTheme::kPanelMain);
@@ -229,14 +244,14 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
-            if (hid) *hid = w->hidden;
+            if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
         }
     };
     auto readPt = [&](const char* id, float& px, float& py, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Point) { px = w->posX; py = w->posY; }
-            if (hid) *hid = w->hidden;
+            if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
         }
@@ -246,13 +261,15 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Circle) {
                 r.knobX[pid] = w->cx; r.knobY[pid] = w->cy; r.knobR[pid] = w->radius;
             }
-            r.knobHidden[pid] = w->hidden;
+            r.knobHidden[pid] = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (!w->arcColor.empty()) r.knobArc[pid] = m_themeSpec.resolveColor(w->arcColor, r.accentCol);
             if (!w->label.empty()) r.knobLabel[pid] = w->label;
-            r.knobLblOffY[pid] = w->propFloat("labelOffsetY", 0.0f);
-            r.knobLblFs[pid]   = w->propFloat("labelFontSize", 0.0f);
-            std::string lc = w->propString("labelColor", "");
-            if (!lc.empty()) r.knobLblCol[pid] = m_themeSpec.resolveColor(lc, 0xFFC2C7CCu);
+            r.knobHasStyle[pid] = m_themeSpec.resolveWidgetKnobStyle(*w, r.knobStyle[pid]);
+            r.knobLblStyle[pid] = ui::layout::resolveKnobLabelStyle(*w, m_themeSpec, 0);
+            r.knobLblOffY[pid]  = r.knobLblStyle[pid].offsetY;
+            r.knobLblFs[pid]    = r.knobLblStyle[pid].fontSize;
+            r.knobLblCol[pid]   = r.knobLblStyle[pid].color;
+            r.knobMagnet[pid]   = w->magnet;
         }
     };
 
@@ -324,6 +341,25 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     readKnob("decimate_knob", kWrapParam_Decimate);
     readKnob("mix_knob",      kWrapParam_DryWetMix);
     readKnob("out_gain_knob", kWrapParam_OutGain);
+
+    if (const auto* w = m_layoutDoc.findWidget("reset_btn")) {
+        r.resetBtnParts = ui::layout::resolveStepButtonParts(*w, m_themeSpec, 0);
+    }
+    static const std::vector<std::pair<const char*, int>> kDefZ = {
+        {"phase_panel", 1}, {"fm_panel", 1}, {"am_panel", 1}, {"rm_panel", 1}, {"dist_panel", 1},
+        {"lbl_link", 5}, {"lbl_from", 5}, {"lbl_range", 5},
+        {"title_phase", 5}, {"title_fm", 5}, {"title_am", 5}, {"title_rm", 5}, {"title_dist", 5},
+        {"version_corner", 5}, {"dist_scope", 10},
+        {"target_drop", 20}, {"from_drop", 20}, {"global_polarity_box", 20},
+        {"reset_btn", 20}, {"zoom_pill", 20}, {"enable_hit", 20}, {"dist_mode_drop", 20},
+        {"sync_knob", 20}, {"bend_knob", 20}, {"formant_knob", 20}, {"pwm_knob", 20},
+        {"asym_knob", 20}, {"flip_knob", 20}, {"mirror_knob", 20}, {"quantize_knob", 20},
+        {"fm_from_knob", 20}, {"fm_self_knob", 20}, {"am_from_knob", 20}, {"am_self_knob", 20},
+        {"rm_from_knob", 20}, {"rm_self_knob", 20},
+        {"drive_knob", 20}, {"shape_knob", 20}, {"bias_knob", 20}, {"tone_knob", 20},
+        {"crush_knob", 20}, {"decimate_knob", 20}, {"mix_knob", 20}, {"out_gain_knob", 20},
+    };
+    r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
     m_rl = std::move(r);
 }
@@ -714,7 +750,52 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
             return PT_Default;
 
         case FPD_GetGUIColor:
-            return 0x2B3137;
+            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
+
+        case FPD_ColorsHaveChanged:
+            if (m_host) {
+                for (int vi = 0; vi < 16; ++vi) {
+                    const intptr_t cval = m_host->Dispatcher(HostTag, FHD_GetColorRGBValue, vi, CP_VoiceColors);
+                    if (cval > 0) m_themeSpec.hostVoiceColors[vi] = core::DelphiTColorToColor(cval);
+                }
+                const intptr_t trk = m_host->Dispatcher(HostTag, FHD_GetColorRGBValue, 0, CI_TrackColor);
+                if (trk > 0) m_themeSpec.hostTrackColor = core::DelphiTColorToColor(trk);
+                resolveLayoutFromDoc();
+                ++m_layoutRevision;
+                m_window.requestRepaint();
+            }
+            return 0;
+
+        case FPD_ConvertStringToValue:
+            if (Value != 0) {
+                auto* cv = reinterpret_cast<PConvertStringToValueData>(Value);
+                if (cv && cv->StringValue && cv->ParamIndex >= 0 && cv->ParamIndex < kWrapParam_Count) {
+                    double num = 0.0;
+                    std::string unit;
+                    if (core::ParseUnitNumber(cv->StringValue, num, unit)) {
+                        const int pid = cv->ParamIndex;
+                        const auto& sp = kWrapSpecs[static_cast<size_t>(pid)];
+                        int raw = 0;
+                        if (pid == kWrapParam_OutGain) {
+                            raw = static_cast<int>(std::lround(num * 100.0));
+                        } else if (polarizableSlotForParam(pid) >= 0) {
+                            const float signedVal = static_cast<float>(std::clamp(num * 0.01, -1.0, 1.0));
+                            const float norm = dsp::MapSignedToPolarizedKnob(signedVal, knobPolarityMode(pid));
+                            raw = core::DenormalizeParam(norm, sp.minVal, sp.maxVal);
+                        } else if (pid == kWrapParam_Sync) {
+                            const double u = std::clamp((num - 1.0) / 15.0, 0.0, 1.0);
+                            raw = static_cast<int>(std::lround(u * 10000.0));
+                        } else if (sp.flParamType == PT_Percent) {
+                            raw = static_cast<int>(std::lround(num * 100.0));
+                        } else {
+                            raw = static_cast<int>(std::lround(num));
+                        }
+                        cv->ConvertedData = static_cast<double>(std::clamp(raw, sp.minVal, sp.maxVal));
+                        return 1;
+                    }
+                }
+            }
+            return 0;
 
         case FPD_UseIncreasedMIDIResolution:
             return 1;
@@ -1172,155 +1253,43 @@ int FruityWrapPlugin::hitTestKnob(int x, int y) const noexcept {
 void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
     ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
-    const uint64_t kBackdropKey = 0x5752505F42473130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
-    if (!c.restoreBackdrop(kBackdropKey)) {
-        c.clear(m_rl.panelMainCol);
+    static const std::unordered_set<std::string> kBuiltinIds = {
+        "phase_panel", "fm_panel", "am_panel", "rm_panel", "dist_panel",
+        "lbl_link", "lbl_from", "lbl_range", "title_phase", "title_fm", "title_am", "title_rm", "title_dist",
+        "version_corner", "target_drop", "from_drop", "global_polarity_box", "reset_btn", "zoom_pill", "enable_hit",
+        "dist_mode_drop", "dist_scope",
+        "sync_knob", "bend_knob", "formant_knob", "pwm_knob", "asym_knob", "flip_knob", "mirror_knob", "quantize_knob",
+        "fm_from_knob", "fm_self_knob", "am_from_knob", "am_self_knob", "rm_from_knob", "rm_self_knob",
+        "drive_knob", "shape_knob", "bias_knob", "tone_knob", "crush_knob", "decimate_knob", "mix_knob", "out_gain_knob"
+    };
+    const auto zOrder = ui::layout::buildZSortedVisibleWidgets(m_layoutDoc);
+    const size_t prefixCount = m_rl.customZOrder ? ui::layout::computeStaticPrefixCount(zOrder) : 0;
 
-        // 1. Static Top FL Studio Toolbar Strip (#2E343A) + Labels
-        c.fillRect(0, 0, kEditorWidth, 36, m_rl.panelToolbarCol);
-        c.fillRect(0, 35, kEditorWidth, 1, m_rl.grooveDarkCol);
-
-        ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
-        if (!m_rl.lblHidden[0]) c.drawQuickText(m_rl.lblLinkX,  m_rl.lblLinkY,  m_rl.lblLink,  m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
-        if (!m_rl.lblHidden[1]) c.drawQuickText(m_rl.lblFromX,  m_rl.lblFromY,  m_rl.lblFrom,  m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
-        if (!m_rl.lblHidden[2]) c.drawQuickText(m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
-
-        // 2. Static Ogun/Sytrus VB_PlainRounded Hardware Islands + Radial Satin Lighting
-        if (!m_rl.panelHidden[0]) c.drawFLFlatPanel(m_rl.phasePanel.x, m_rl.phasePanel.y, m_rl.phasePanel.w, m_rl.phasePanel.h, m_rl.panelMainCol);
-        if (!m_rl.panelHidden[1]) c.drawFLFlatPanel(m_rl.fmPanel.x,    m_rl.fmPanel.y,    m_rl.fmPanel.w,    m_rl.fmPanel.h,    m_rl.panelMainCol);
-        if (!m_rl.panelHidden[2]) c.drawFLFlatPanel(m_rl.amPanel.x,    m_rl.amPanel.y,    m_rl.amPanel.w,    m_rl.amPanel.h,    m_rl.panelMainCol);
-        if (!m_rl.panelHidden[3]) c.drawFLFlatPanel(m_rl.rmPanel.x,    m_rl.rmPanel.y,    m_rl.rmPanel.w,    m_rl.rmPanel.h,    m_rl.panelMainCol);
-        if (!m_rl.panelHidden[4]) c.drawFLFlatPanel(m_rl.distPanel.x,  m_rl.distPanel.y,  m_rl.distPanel.w,  m_rl.distPanel.h,  m_rl.panelMainCol);
-
-        c.applyFLVectorGradient(ui::RectI{0, 36, kEditorWidth, kEditorHeight - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
-
-        if (!m_rl.titleHidden[0]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
-        if (!m_rl.titleHidden[1]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleFmX,    m_rl.titleFmY,    m_rl.titleFm);
-        if (!m_rl.titleHidden[2]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleAmX,    m_rl.titleAmY,    m_rl.titleAm);
-        if (!m_rl.titleHidden[3]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleRmX,    m_rl.titleRmY,    m_rl.titleRm);
-        if (!m_rl.titleHidden[4]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleDistX,  m_rl.titleDistY,  m_rl.titleDist);
-        if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol);
-
-        // Pre-bake Distortion Scope background/grid + all 22 FL Studio Straight-Bevel Knob bodies!
-        if (!m_rl.distScopeHidden) {
-            const auto& sc = m_rl.distScope;
-            c.fillRect(sc.x, sc.y, sc.w, sc.h, m_rl.graphBgCol);
-            c.strokeRect1px(sc.x, sc.y, sc.w, sc.h, m_rl.grooveDarkCol);
-            ui::RectI inner{sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2};
-            c.pushClip(inner);
-            for (int gx = 1; gx < 8; ++gx) {
-                int px = inner.x + (inner.w * gx) / 8;
-                c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
-            }
-            for (int gy = 1; gy < 4; ++gy) {
-                int py = inner.y + (inner.h * gy) / 4;
-                c.fillRect(inner.x, py, inner.w, 1, (gy == 2) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
-            }
-            c.drawLineAA(static_cast<float>(inner.x), static_cast<float>(inner.bottom() - 1),
-                         static_cast<float>(inner.right() - 1), static_cast<float>(inner.y),
-                         1.0f, 0x38788694);
-            c.resetClip();
+    auto drawScopeGrid = [&]() {
+        const auto& sc = m_rl.distScope;
+        c.fillRect(sc.x, sc.y, sc.w, sc.h, m_rl.graphBgCol);
+        c.strokeRect1px(sc.x, sc.y, sc.w, sc.h, m_rl.grooveDarkCol);
+        ui::RectI inner{sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2};
+        c.pushClip(inner);
+        for (int gx = 1; gx < 8; ++gx) {
+            int px = inner.x + (inner.w * gx) / 8;
+            c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
         }
-        auto bakeKnob = [&](int pid, bool bakedEn) {
-            float kx = 0.0f, ky = 0.0f, kr = 12.5f;
-            bool hid = false;
-            ui::Color arc = m_rl.accentCol;
-            if (getKnobInfo(pid, kx, ky, kr, &hid, &arc) && !hid) {
-                ui::FLWidgets::DrawFLKnobStaticBody(c, kx, ky, kr, bakedEn, arc);
-            }
-        };
-        for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) bakeKnob(i, true);
-        for (int i = kWrapParam_FmFrom; i <= kWrapParam_RmSelf; ++i) bakeKnob(i, !isFromParam(i));
-        for (int k = 0; k < 8; ++k) bakeKnob(WrapLayout::kDistGridParams[k], true);
-
-        c.saveBackdrop(kBackdropKey);
-    }
-
-    const dsp::WarpParams wp = buildWarpParams();
-    const bool enabled   = wp.enabled;
-    const bool fromAvail = wp.hasExternalFrom;
-
-    if (!m_rl.topHidden[0]) {
-        const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
-        std::string targetTxt;
-        if (tgtUid != 0 && link::FruityLinkHub::Instance().isWavetableActive(tgtUid)) {
-            const std::string base = resolveScopedLabel(tgtUid, m_inPatcher ? "Patcher Audio" : "Audio In (Mixer)");
-            targetTxt = m_cableAutoLinked.load(std::memory_order_relaxed) ? ("Cable: " + base) : base;
-        } else {
-            targetTxt = m_inPatcher ? "Patcher Audio In" : "Audio In (Mixer)";
+        for (int gy = 1; gy < 4; ++gy) {
+            int py = inner.y + (inner.h * gy) / 4;
+            c.fillRect(inner.x, py, inner.w, 1, (gy == 2) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
         }
-        ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetTxt, false);
-    }
-
-    if (!m_rl.topHidden[1]) {
-        std::string fromTxt = "None (Self Only)";
-        const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
-        const int curScIdx = m_scInputIndex.load(std::memory_order_relaxed);
-        if (modUid == kModFromSidechainAudioUid || (modUid == 0 && m_hasActiveSidechainAudio.load(std::memory_order_relaxed))) {
-            if (m_inPatcher) {
-                fromTxt = "Audio In 2 (Pin 2)";
-            } else if (curScIdx > 0) {
-                fromTxt = "SC: " + querySidechainInputName(curScIdx);
-            }
-        } else if (fromAvail && modUid != 0) {
-            fromTxt = resolveScopedLabel(modUid, "None (Self Only)");
-        }
-        ui::FLWidgets::DrawFLDropdown(c, m_rl.fromDrop, fromTxt, false);
-    }
-
-    // Global 3-way Knob Polarity Range Selector ("-/+ | + | -")
-    if (!m_rl.topHidden[2]) {
-        const auto& gb = m_rl.globalPolarityBox;
-        c.fillRoundedRect(static_cast<float>(gb.x), static_cast<float>(gb.y),
-                          static_cast<float>(gb.w), static_cast<float>(gb.h),
-                          2.5f, 0xFF1F2327);
-        c.strokeRect1px(gb.x, gb.y, gb.w, gb.h, m_rl.grooveDarkCol);
-
-        int sharedPol = static_cast<int>(m_polarities[0].load(std::memory_order_relaxed));
-        for (int s = 1; s < kNumPolarizableKnobs; ++s) {
-            if (static_cast<int>(m_polarities[s].load(std::memory_order_relaxed)) != sharedPol) {
-                sharedPol = -1;
-                break;
-            }
-        }
-        const char* kPolNames[3] = {m_rl.polNames[0].c_str(), m_rl.polNames[1].c_str(), m_rl.polNames[2].c_str()};
-        const int segW = gb.w / 3;
-        for (int m = 0; m < 3; ++m) {
-            int sx = gb.x + m * segW;
-            int sw = (m == 2) ? (gb.right() - sx) : segW;
-            bool act = (sharedPol == m);
-            if (act) {
-                c.fillRoundedRectGradient(static_cast<float>(sx + 1), static_cast<float>(gb.y + 1),
-                                          static_cast<float>(sw - 2), static_cast<float>(gb.h - 2),
-                                          2.0f, m_rl.accentCol, 0xFFD97D14, 0xFF191C20, 0.0f);
-            } else if (m > 0) {
-                c.fillRect(sx, gb.y + 3, 1, gb.h - 6, 0xFF2F353B);
-            }
-            ui::QuickFontStyle ps{ui::QuickFontFace::SegoeUI, 10.5f, 1.0f, act ? 0.65f : 0.40f, 0.0f, 0.0f};
-            c.drawQuickText(static_cast<float>(sx) + static_cast<float>(sw) * 0.5f,
-                            static_cast<float>(gb.y) + 3.5f,
-                            kPolNames[m], act ? 0xFF181B1E : 0xFFB8C0C8, ps, ui::TextAlign::Center);
-        }
-    }
-
-    if (!m_rl.topHidden[3]) ui::FLWidgets::DrawFLStepButton(c, m_rl.resetBtn, m_rl.resetLbl, false);
-    if (!m_rl.topHidden[4] || !m_rl.topHidden[5])
-        ui::FLWidgets::DrawFLTopEnableAndZoom(
-            c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom,
-            m_rl.enableHit, enabled, m_hoverEnable);
-
-    if (!m_rl.distModeHidden)
-        ui::FLWidgets::DrawFLDropdown(c, m_rl.distModeDrop,
-                                      dsp::WarpDistortionModeName(wp.distMode),
-                                      m_hoveredParam == kWrapParam_DistMode, true, enabled);
-
-    // 3. Live #212830 Gridded Waveshaper Transfer Curve + Real-Time Audio Scope (grid pre-baked in backdrop!)
-    if (!m_rl.distScopeHidden) {
+        c.drawLineAA(static_cast<float>(inner.x), static_cast<float>(inner.bottom() - 1),
+                     static_cast<float>(inner.right() - 1), static_cast<float>(inner.y),
+                     1.0f, 0x38788694);
+        c.resetClip();
+    };
+    auto drawScopeDynamic = [&]() {
+        const dsp::WarpParams wp = buildWarpParams();
+        const bool enabled = wp.enabled;
         const auto& sc = m_rl.distScope;
         ui::RectI inner{sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2};
         c.pushClip(inner);
-
-        // Live real-time post-warp/distortion audio oscilloscope trace (background slate-amber)
         std::array<float, dsp::WarpDistortionEngine::kScopeSize> scopeWave{};
         bool hasLiveSignal = false;
         m_dspEngine.copyScopeWaveform(scopeWave, hasLiveSignal);
@@ -1337,8 +1306,6 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             }
             c.drawPolylineAA(wPts.data(), dsp::WarpDistortionEngine::kScopeSize, 1.15f, 0x72D89844);
         }
-
-        // Exact Waveshaper & Bitcrusher Transfer Function y = f(x) over x in [-1, +1]
         constexpr int kCurvePts = 121;
         std::array<ui::PointF, kCurvePts> tPts{};
         const float midY = inner.centerY();
@@ -1354,17 +1321,21 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
         }
         c.fillWaveformToZero(tPts.data(), kCurvePts, midY, 0x2AF29927, 0x0AF29927);
         c.drawPolylineAA(tPts.data(), kCurvePts, m_rl.distCurveWidth, enabled ? m_rl.accentCol : 0xFF5D656D);
-
         c.resetClip();
-    }
-
-    // 4. Draw All Straight-Bevel FL Orange Knobs (with per-knob clickable [+/- | + | -] Polarity Micro-Badges!)
-    auto drawParamKnob = [&](int pid, bool knobEnabled) {
+    };
+    const dsp::WarpParams wp = buildWarpParams();
+    const bool enabled   = wp.enabled;
+    const bool fromAvail = wp.hasExternalFrom;
+    auto drawParamKnob = [&](int pid, bool knobEnabled, bool forceFull) {
         float kx = 0.0f, ky = 0.0f, kr = 12.5f;
         bool hid = false;
         ui::Color arc = m_rl.accentCol;
         const std::string* lblPtr = nullptr;
         if (!getKnobInfo(pid, kx, ky, kr, &hid, &arc, &lblPtr) || hid) return;
+
+        ui::KnobStyleScope ksScope(m_rl.knobHasStyle[pid] ? &m_rl.knobStyle[pid] : &fwtKnobStyle);
+        const auto* lsPtr = (m_rl.knobLblStyle[pid].overridden || !m_rl.knobLblStyle[pid].magnetTicks.empty())
+            ? &m_rl.knobLblStyle[pid] : nullptr;
 
         const auto& spec = kWrapSpecs[pid];
         const int raw = m_params[pid].load(std::memory_order_relaxed);
@@ -1386,13 +1357,13 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
         const bool isHov = (m_hoveredParam == pid || m_draggingParam == pid);
         const bool bakedEn = !isFromParam(pid);
         const std::string& lbl = lblPtr ? *lblPtr : std::string(spec.shortLabel);
-        if (!isHov && knobEnabled == bakedEn) {
+        if (!forceFull && !isHov && knobEnabled == bakedEn) {
             ui::FLWidgets::DrawFLKnobDynamicOverlay(
                 c, kx, ky, kr,
                 norm, drawCenteredArc, knobEnabled,
                 lbl, false, arc,
                 badgeTxt, badgeOutRect, badgeHov,
-                m_rl.knobLblOffY[pid], m_rl.knobLblFs[pid], m_rl.knobLblCol[pid]);
+                m_rl.knobLblStyle[pid].offsetY, m_rl.knobLblStyle[pid].fontSize, m_rl.knobLblStyle[pid].color, lsPtr);
         } else {
             char vbuf[32]{};
             formatParamValue(pid, raw, vbuf, sizeof(vbuf));
@@ -1401,29 +1372,201 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 norm, drawCenteredArc, knobEnabled, isHov,
                 lbl, vbuf, false, arc,
                 badgeTxt, badgeOutRect, badgeHov,
-                m_rl.knobLblOffY[pid], m_rl.knobLblFs[pid], m_rl.knobLblCol[pid]);
+                m_rl.knobLblStyle[pid].offsetY, m_rl.knobLblStyle[pid].fontSize, m_rl.knobLblStyle[pid].color, lsPtr);
         }
     };
-
-    for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) {
-        drawParamKnob(i, enabled);
-    }
-    for (int i = kWrapParam_FmFrom; i <= kWrapParam_RmSelf; ++i) {
-        drawParamKnob(i, enabled && (!isFromParam(i) || fromAvail));
-    }
-    for (int k = 0; k < 8; ++k) {
-        drawParamKnob(WrapLayout::kDistGridParams[k], enabled);
-    }
-
-    static const std::unordered_set<std::string> kBuiltinIds = {
-        "phase_panel", "fm_panel", "am_panel", "rm_panel", "dist_panel",
-        "lbl_link", "lbl_from", "lbl_range", "title_phase", "title_fm", "title_am", "title_rm", "title_dist",
-        "version_corner", "target_drop", "from_drop", "global_polarity_box", "reset_btn", "zoom_pill", "enable_hit",
-        "dist_mode_drop", "dist_scope",
-        "sync_knob", "bend_knob", "formant_knob", "pwm_knob", "asym_knob", "flip_knob", "mirror_knob", "quantize_knob",
-        "fm_from_knob", "fm_self_knob", "am_from_knob", "am_self_knob", "rm_from_knob", "rm_self_knob",
-        "drive_knob", "shape_knob", "bias_knob", "tone_knob", "crush_knob", "decimate_knob", "mix_knob", "out_gain_knob"
+    auto drawTargetDrop = [&]() {
+        const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
+        std::string targetTxt;
+        if (tgtUid != 0 && link::FruityLinkHub::Instance().isWavetableActive(tgtUid)) {
+            const std::string base = resolveScopedLabel(tgtUid, m_inPatcher ? "Patcher Audio" : "Audio In (Mixer)");
+            targetTxt = m_cableAutoLinked.load(std::memory_order_relaxed) ? ("Cable: " + base) : base;
+        } else {
+            targetTxt = m_inPatcher ? "Patcher Audio In" : "Audio In (Mixer)";
+        }
+        ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetTxt, false);
     };
+    auto drawFromDrop = [&]() {
+        std::string fromTxt = "None (Self Only)";
+        const uint64_t modUid = m_modFromWtUid.load(std::memory_order_relaxed);
+        const int curScIdx = m_scInputIndex.load(std::memory_order_relaxed);
+        if (modUid == kModFromSidechainAudioUid || (modUid == 0 && m_hasActiveSidechainAudio.load(std::memory_order_relaxed))) {
+            if (m_inPatcher) fromTxt = "Audio In 2 (Pin 2)";
+            else if (curScIdx > 0) fromTxt = "SC: " + querySidechainInputName(curScIdx);
+        } else if (fromAvail && modUid != 0) {
+            fromTxt = resolveScopedLabel(modUid, "None (Self Only)");
+        }
+        ui::FLWidgets::DrawFLDropdown(c, m_rl.fromDrop, fromTxt, false);
+    };
+    auto drawGlobalPol = [&]() {
+        const auto& gb = m_rl.globalPolarityBox;
+        c.fillRoundedRect(static_cast<float>(gb.x), static_cast<float>(gb.y),
+                          static_cast<float>(gb.w), static_cast<float>(gb.h),
+                          2.5f, 0xFF1F2327);
+        c.strokeRect1px(gb.x, gb.y, gb.w, gb.h, m_rl.grooveDarkCol);
+        int sharedPol = static_cast<int>(m_polarities[0].load(std::memory_order_relaxed));
+        for (int s = 1; s < kNumPolarizableKnobs; ++s) {
+            if (static_cast<int>(m_polarities[s].load(std::memory_order_relaxed)) != sharedPol) { sharedPol = -1; break; }
+        }
+        const char* kPolNames[3] = {m_rl.polNames[0].c_str(), m_rl.polNames[1].c_str(), m_rl.polNames[2].c_str()};
+        const int segW = gb.w / 3;
+        for (int m = 0; m < 3; ++m) {
+            int sx = gb.x + m * segW;
+            int sw = (m == 2) ? (gb.right() - sx) : segW;
+            bool act = (sharedPol == m);
+            if (act) {
+                c.fillRoundedRectGradient(static_cast<float>(sx + 1), static_cast<float>(gb.y + 1),
+                                          static_cast<float>(sw - 2), static_cast<float>(gb.h - 2),
+                                          2.0f, m_rl.accentCol, 0xFFD97D14, 0xFF191C20, 0.0f);
+            } else if (m > 0) {
+                c.fillRect(sx, gb.y + 3, 1, gb.h - 6, 0xFF2F353B);
+            }
+            ui::QuickFontStyle ps{ui::QuickFontFace::SegoeUI, 10.5f, 1.0f, act ? 0.65f : 0.40f, 0.0f, 0.0f};
+            c.drawQuickText(static_cast<float>(sx) + static_cast<float>(sw) * 0.5f,
+                            static_cast<float>(gb.y) + 3.5f,
+                            kPolNames[m], act ? 0xFF181B1E : 0xFFB8C0C8, ps, ui::TextAlign::Center);
+        }
+    };
+    auto drawStaticToolbar = [&]() {
+        c.clear(m_rl.panelMainCol);
+        c.fillRect(0, 0, m_canvasW, 36, m_rl.panelToolbarCol);
+        c.fillRect(0, 35, m_canvasW, 1, m_rl.grooveDarkCol);
+    };
+    ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
+
+    auto knobIdToParam = [](const std::string& id) noexcept -> int {
+        if (id == "sync_knob") return kWrapParam_Sync;
+        if (id == "bend_knob") return kWrapParam_Bend;
+        if (id == "formant_knob") return kWrapParam_Formant;
+        if (id == "pwm_knob") return kWrapParam_PWM;
+        if (id == "asym_knob") return kWrapParam_Asym;
+        if (id == "flip_knob") return kWrapParam_Flip;
+        if (id == "mirror_knob") return kWrapParam_Mirror;
+        if (id == "quantize_knob") return kWrapParam_Quantize;
+        if (id == "fm_from_knob") return kWrapParam_FmFrom;
+        if (id == "fm_self_knob") return kWrapParam_FmSelf;
+        if (id == "am_from_knob") return kWrapParam_AmFrom;
+        if (id == "am_self_knob") return kWrapParam_AmSelf;
+        if (id == "rm_from_knob") return kWrapParam_RmFrom;
+        if (id == "rm_self_knob") return kWrapParam_RmSelf;
+        if (id == "drive_knob") return kWrapParam_DistDrive;
+        if (id == "shape_knob") return kWrapParam_DistShape;
+        if (id == "bias_knob") return kWrapParam_DistBias;
+        if (id == "tone_knob") return kWrapParam_Tone;
+        if (id == "crush_knob") return kWrapParam_Crush;
+        if (id == "decimate_knob") return kWrapParam_Decimate;
+        if (id == "mix_knob") return kWrapParam_DryWetMix;
+        if (id == "out_gain_knob") return kWrapParam_OutGain;
+        return -1;
+    };
+
+    const uint64_t kBackdropKey = 0x5752505F42473130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL) ^ (m_rl.customZOrder ? 0xA55A0001ULL : 0ULL);
+    if (!c.restoreBackdrop(kBackdropKey)) {
+        drawStaticToolbar();
+        if (m_rl.customZOrder) {
+            for (size_t idx = 0; idx < prefixCount; ++idx) {
+                const auto* w = zOrder[idx];
+                const auto& id = w->id;
+                if (id == "phase_panel") c.drawFLFlatPanel(m_rl.phasePanel.x, m_rl.phasePanel.y, m_rl.phasePanel.w, m_rl.phasePanel.h, m_rl.panelCols[0]);
+                else if (id == "fm_panel") c.drawFLFlatPanel(m_rl.fmPanel.x, m_rl.fmPanel.y, m_rl.fmPanel.w, m_rl.fmPanel.h, m_rl.panelCols[1]);
+                else if (id == "am_panel") c.drawFLFlatPanel(m_rl.amPanel.x, m_rl.amPanel.y, m_rl.amPanel.w, m_rl.amPanel.h, m_rl.panelCols[2]);
+                else if (id == "rm_panel") c.drawFLFlatPanel(m_rl.rmPanel.x, m_rl.rmPanel.y, m_rl.rmPanel.w, m_rl.rmPanel.h, m_rl.panelCols[3]);
+                else if (id == "dist_panel") c.drawFLFlatPanel(m_rl.distPanel.x, m_rl.distPanel.y, m_rl.distPanel.w, m_rl.distPanel.h, m_rl.panelCols[4]);
+                else if (id == "lbl_link") c.drawQuickText(m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+                else if (id == "lbl_from") c.drawQuickText(m_rl.lblFromX, m_rl.lblFromY, m_rl.lblFrom, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+                else if (id == "lbl_range") c.drawQuickText(m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+                else if (id == "title_phase") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
+                else if (id == "title_fm") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleFmX, m_rl.titleFmY, m_rl.titleFm);
+                else if (id == "title_am") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleAmX, m_rl.titleAmY, m_rl.titleAm);
+                else if (id == "title_rm") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleRmX, m_rl.titleRmY, m_rl.titleRm);
+                else if (id == "title_dist") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleDistX, m_rl.titleDistY, m_rl.titleDist);
+                else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
+                else if (!kBuiltinIds.count(id)) ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0);
+            }
+            c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, std::max(0, m_canvasH - 36)}, -70.0f, 10.0f, 0.46f, 0.40f);
+        } else {
+            if (!m_rl.lblHidden[0]) c.drawQuickText(m_rl.lblLinkX,  m_rl.lblLinkY,  m_rl.lblLink,  m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+            if (!m_rl.lblHidden[1]) c.drawQuickText(m_rl.lblFromX,  m_rl.lblFromY,  m_rl.lblFrom,  m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+            if (!m_rl.lblHidden[2]) c.drawQuickText(m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+            if (!m_rl.panelHidden[0]) c.drawFLFlatPanel(m_rl.phasePanel.x, m_rl.phasePanel.y, m_rl.phasePanel.w, m_rl.phasePanel.h, m_rl.panelCols[0]);
+            if (!m_rl.panelHidden[1]) c.drawFLFlatPanel(m_rl.fmPanel.x,    m_rl.fmPanel.y,    m_rl.fmPanel.w,    m_rl.fmPanel.h,    m_rl.panelCols[1]);
+            if (!m_rl.panelHidden[2]) c.drawFLFlatPanel(m_rl.amPanel.x,    m_rl.amPanel.y,    m_rl.amPanel.w,    m_rl.amPanel.h,    m_rl.panelCols[2]);
+            if (!m_rl.panelHidden[3]) c.drawFLFlatPanel(m_rl.rmPanel.x,    m_rl.rmPanel.y,    m_rl.rmPanel.w,    m_rl.rmPanel.h,    m_rl.panelCols[3]);
+            if (!m_rl.panelHidden[4]) c.drawFLFlatPanel(m_rl.distPanel.x,  m_rl.distPanel.y,  m_rl.distPanel.w,  m_rl.distPanel.h,  m_rl.panelCols[4]);
+            c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, std::max(0, m_canvasH - 36)}, -70.0f, 10.0f, 0.46f, 0.40f);
+            if (!m_rl.titleHidden[0]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
+            if (!m_rl.titleHidden[1]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleFmX,    m_rl.titleFmY,    m_rl.titleFm);
+            if (!m_rl.titleHidden[2]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleAmX,    m_rl.titleAmY,    m_rl.titleAm);
+            if (!m_rl.titleHidden[3]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleRmX,    m_rl.titleRmY,    m_rl.titleRm);
+            if (!m_rl.titleHidden[4]) ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleDistX,  m_rl.titleDistY,  m_rl.titleDist);
+            if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
+            if (!m_rl.distScopeHidden) drawScopeGrid();
+            auto bakeKnob = [&](int pid, bool bakedEn) {
+                float kx = 0.0f, ky = 0.0f, kr = 12.5f;
+                bool hid = false;
+                ui::Color arc = m_rl.accentCol;
+                if (getKnobInfo(pid, kx, ky, kr, &hid, &arc) && !hid) {
+                    ui::KnobStyleScope ksScope(m_rl.knobHasStyle[pid] ? &m_rl.knobStyle[pid] : &fwtKnobStyle);
+                    ui::FLWidgets::DrawFLKnobStaticBody(c, kx, ky, kr, bakedEn, arc);
+                }
+            };
+            for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) bakeKnob(i, true);
+            for (int i = kWrapParam_FmFrom; i <= kWrapParam_RmSelf; ++i) bakeKnob(i, !isFromParam(i));
+            for (int k = 0; k < 8; ++k) bakeKnob(WrapLayout::kDistGridParams[k], true);
+        }
+        c.saveBackdrop(kBackdropKey);
+    }
+
+    if (m_rl.customZOrder) {
+        for (size_t idx = prefixCount; idx < zOrder.size(); ++idx) {
+            const auto* w = zOrder[idx];
+            const auto& id = w->id;
+            if (!kBuiltinIds.count(id)) {
+                ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0);
+            } else if (id == "phase_panel") c.drawFLFlatPanel(m_rl.phasePanel.x, m_rl.phasePanel.y, m_rl.phasePanel.w, m_rl.phasePanel.h, m_rl.panelCols[0]);
+            else if (id == "fm_panel") c.drawFLFlatPanel(m_rl.fmPanel.x, m_rl.fmPanel.y, m_rl.fmPanel.w, m_rl.fmPanel.h, m_rl.panelCols[1]);
+            else if (id == "am_panel") c.drawFLFlatPanel(m_rl.amPanel.x, m_rl.amPanel.y, m_rl.amPanel.w, m_rl.amPanel.h, m_rl.panelCols[2]);
+            else if (id == "rm_panel") c.drawFLFlatPanel(m_rl.rmPanel.x, m_rl.rmPanel.y, m_rl.rmPanel.w, m_rl.rmPanel.h, m_rl.panelCols[3]);
+            else if (id == "dist_panel") c.drawFLFlatPanel(m_rl.distPanel.x, m_rl.distPanel.y, m_rl.distPanel.w, m_rl.distPanel.h, m_rl.panelCols[4]);
+            else if (id == "lbl_link") c.drawQuickText(m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+            else if (id == "lbl_from") c.drawQuickText(m_rl.lblFromX, m_rl.lblFromY, m_rl.lblFrom, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+            else if (id == "lbl_range") c.drawQuickText(m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange, m_rl.textLabelCol, barLblSt, ui::TextAlign::Left);
+            else if (id == "title_phase") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
+            else if (id == "title_fm") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleFmX, m_rl.titleFmY, m_rl.titleFm);
+            else if (id == "title_am") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleAmX, m_rl.titleAmY, m_rl.titleAm);
+            else if (id == "title_rm") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleRmX, m_rl.titleRmY, m_rl.titleRm);
+            else if (id == "title_dist") ui::FLWidgets::DrawFLSectionTitle(c, m_rl.titleDistX, m_rl.titleDistY, m_rl.titleDist);
+            else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
+            else if (id == "target_drop") drawTargetDrop();
+            else if (id == "from_drop") drawFromDrop();
+            else if (id == "global_polarity_box") drawGlobalPol();
+            else if (id == "reset_btn") ui::FLWidgets::DrawFLStepButton(c, m_rl.resetBtn, m_rl.resetLbl, false, m_rl.resetBtnParts.overridden ? &m_rl.resetBtnParts : nullptr);
+            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, enabled, false);
+            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, enabled, m_hoverEnable);
+            else if (id == "dist_mode_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.distModeDrop, dsp::WarpDistortionModeName(wp.distMode), m_hoveredParam == kWrapParam_DistMode, true, enabled);
+            else if (id == "dist_scope") { drawScopeGrid(); drawScopeDynamic(); }
+            else {
+                const int kpid = knobIdToParam(id);
+                if (kpid >= 0) drawParamKnob(kpid, enabled && (!isFromParam(kpid) || fromAvail), true);
+            }
+        }
+        return;
+    }
+
+    if (!m_rl.topHidden[0]) drawTargetDrop();
+    if (!m_rl.topHidden[1]) drawFromDrop();
+    if (!m_rl.topHidden[2]) drawGlobalPol();
+    if (!m_rl.topHidden[3]) ui::FLWidgets::DrawFLStepButton(c, m_rl.resetBtn, m_rl.resetLbl, false, m_rl.resetBtnParts.overridden ? &m_rl.resetBtnParts : nullptr);
+    if (!m_rl.topHidden[4] || !m_rl.topHidden[5])
+        ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, m_rl.enableHit, enabled, m_hoverEnable);
+    if (!m_rl.distModeHidden)
+        ui::FLWidgets::DrawFLDropdown(c, m_rl.distModeDrop, dsp::WarpDistortionModeName(wp.distMode), m_hoveredParam == kWrapParam_DistMode, true, enabled);
+    if (!m_rl.distScopeHidden) drawScopeDynamic();
+
+    for (int i = kWrapParam_Sync; i <= kWrapParam_Quantize; ++i) drawParamKnob(i, enabled, false);
+    for (int i = kWrapParam_FmFrom; i <= kWrapParam_RmSelf; ++i) drawParamKnob(i, enabled && (!isFromParam(i) || fromAvail), false);
+    for (int k = 0; k < 8; ++k) drawParamKnob(WrapLayout::kDistGridParams[k], enabled, false);
+
     ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
 }
 
@@ -1590,6 +1733,8 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         m_dragStartY = y;
         m_dragStartNorm = core::NormalizeParam(
             m_params[pid].load(), kWrapSpecs[pid].minVal, kWrapSpecs[pid].maxVal);
+        m_magnetDrag.begin(m_dragStartNorm);
+        m_magnetLastY = y;
         sendParamHint(pid);
     }
 }
@@ -1598,8 +1743,17 @@ void FruityWrapPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
     if (m_draggingParam >= 0) {
         const auto& spec = kWrapSpecs[m_draggingParam];
         float sensitivity = mods.ctrl ? 650.0f : 165.0f;
-        float delta = static_cast<float>(m_dragStartY - y) / sensitivity;
-        int raw = core::DenormalizeParam(m_dragStartNorm + delta, spec.minVal, spec.maxVal);
+        float nextNorm = 0.0f;
+        if (m_rl.knobMagnet[m_draggingParam].isActive()) {
+            const float incDeltaPx = static_cast<float>(m_magnetLastY - y);
+            m_magnetLastY = y;
+            nextNorm = m_magnetDrag.advance(incDeltaPx, sensitivity, m_rl.knobMagnet[m_draggingParam], mods.ctrl);
+        } else {
+            float delta = static_cast<float>(m_dragStartY - y) / sensitivity;
+            nextNorm = m_dragStartNorm + delta;
+            m_magnetLastY = y;
+        }
+        int raw = core::DenormalizeParam(nextNorm, spec.minVal, spec.maxVal);
         setParamFromUI(m_draggingParam, raw);
         return;
     }
@@ -1665,15 +1819,10 @@ void FruityWrapPlugin::onMouseLeave() {
 ui::CursorKind FruityWrapPlugin::onQueryCursor(int x, int y) const noexcept {
     if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
     if (hitTestPolarityBadge(x, y) >= 0) return ui::CursorKind::Hand;
-    if (hitTestKnob(x, y) >= 0) return ui::CursorKind::SizeNS;
-    if (m_rl.targetDrop.contains(x, y) ||
-        m_rl.fromDrop.contains(x, y) ||
-        m_rl.globalPolarityBox.contains(x, y) ||
-        m_rl.resetBtn.contains(x, y) ||
-        m_rl.distModeDrop.contains(x, y) ||
-        m_rl.enableHit.contains(x, y) ||
-        m_rl.zoomPill.contains(x, y)) {
-        return ui::CursorKind::Hand;
+    const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
+    if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
+        const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
+        if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
     }
     return ui::CursorKind::Arrow;
 }

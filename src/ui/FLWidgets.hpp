@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "../dsp/OscillatorEngine.hpp"
 #include "../dsp/PhatDynamicsEngine.hpp"
@@ -10,6 +11,62 @@
 #include "VectorCanvas.hpp"
 
 namespace fwt::ui::FLWidgets {
+
+    struct KnobLabelStyle {
+        bool overridden = false;
+        std::string anchor = "bottom"; // bottom | top | left | right | free
+        float offsetX = 0.0f;
+        float offsetY = 0.0f;
+        QuickFontFace fontFace = QuickFontFace::OpenSansCondLight;
+        bool hasFontFace = false;
+        float fontSize = 0.0f;
+        float weight = -1.0f;
+        float italic = -99.0f;
+        float tracking = -99.0f;
+        Color color = 0;
+        Color hoverColor = 0;
+        bool hidden = false;
+        std::vector<float> magnetTicks; // normalized 0..1 detent marks
+    };
+
+    struct StepButtonParts {
+        bool overridden = false;
+        Color topColor = 0;
+        Color botColor = 0;
+        Color hoverTop = 0;
+        Color hoverBot = 0;
+        Color borderColor = 0;
+        float borderWidth = 1.0f;
+        float radius = 2.0f;
+        float iconOffsetX = 0.0f;
+        float iconOffsetY = 0.0f;
+        float iconSize = 13.5f;
+        Color iconColor = 0;
+        Color iconHoverColor = 0;
+        bool iconHidden = false;
+        std::string iconGlyph;
+    };
+
+    struct ReadoutParts {
+        bool overridden = false;
+        float labelOffsetX = 0.0f;
+        float labelOffsetY = 0.0f;
+        Color labelColor = 0;
+        float labelFontSize = 0.0f;
+        bool labelHidden = false;
+        Color topColor = 0;
+        Color botColor = 0;
+        Color borderColor = 0;
+        float radius = 3.8f;
+        float valueOffsetX = 0.0f;
+        float valueOffsetY = 0.0f;
+        Color valueColor = 0;
+        float valueFontSize = 0.0f;
+        float chevronsOffsetX = 0.0f;
+        float chevronsOffsetY = 0.0f;
+        Color chevronsColor = 0;
+        bool chevronsHidden = false;
+    };
 
     // Official FL Studio Section Title (upright condensed uppercase like Ogun "TIMBRE", "UNISON )(", "FILTER")
     void DrawFLSectionTitle(
@@ -52,7 +109,8 @@ namespace fwt::ui::FLWidgets {
         bool polarityHovered = false,
         float labelOffsetY = 0.0f,
         float labelFontSize = 0.0f,
-        Color labelColor = 0);
+        Color labelColor = 0,
+        const KnobLabelStyle* labelStyle = nullptr);
 
     // Split static body + fast per-frame overlay for 60 FPS High-DPI backdrop caching
     void DrawFLKnobStaticBody(
@@ -75,7 +133,8 @@ namespace fwt::ui::FLWidgets {
         bool polarityHovered = false,
         float labelOffsetY = 0.0f,
         float labelFontSize = 0.0f,
-        Color labelColor = 0);
+        Color labelColor = 0,
+        const KnobLabelStyle* labelStyle = nullptr);
 
     // Official FL Studio Micro Outline Knob (exact match to VFX Envelope / Slicex ATT / DEC / SUS / REL white-outline knobs)
     void DrawFLMicroKnob(
@@ -92,7 +151,8 @@ namespace fwt::ui::FLWidgets {
         const RectI& boxRect,
         const std::string& leftLabel,
         const std::string& valueStr,
-        bool hovered);
+        bool hovered,
+        const ReadoutParts* parts = nullptr);
 
     // Ogun Slate-Blue Numeric Readout Box (exact match to Ogun SEED [36] / ORD [2])
     void DrawFLOgunReadout(
@@ -101,7 +161,8 @@ namespace fwt::ui::FLWidgets {
         const std::string& bottomOrLeftLabel,
         const std::string& valueStr,
         bool hovered,
-        bool labelBelow = false);
+        bool labelBelow = false,
+        const ReadoutParts* parts = nullptr);
 
     // VFX Envelope Sage-Green Link Slot Badge (exact match to Color [ 1 ])
     void DrawFLSageSlotBadge(
@@ -124,7 +185,8 @@ namespace fwt::ui::FLWidgets {
         VectorCanvas& c,
         const RectI& rect,
         const std::string& symbol,
-        bool hovered);
+        bool hovered,
+        const StepButtonParts* parts = nullptr);
 
     using WavetablePreviewShaperFn = float (*)(float sample, const void* ctx) noexcept;
 
@@ -197,7 +259,8 @@ namespace fwt::ui::FLWidgets {
         Color hoverArcColor = 0,
         float labelOffsetY = 0.0f,
         float labelFontSize = 0.0f,
-        Color labelColor = 0);
+        Color labelColor = 0,
+        const KnobLabelStyle* labelStyle = nullptr);
 
     // Split static body + fast per-frame overlay for 60 FPS High-DPI backdrop caching
     void DrawFLMaximusKnobStaticBody(
@@ -216,7 +279,8 @@ namespace fwt::ui::FLWidgets {
         Color arcColor = MaximusTheme::kArcSteel,
         float labelOffsetY = 0.0f,
         float labelFontSize = 0.0f,
-        Color labelColor = 0);
+        Color labelColor = 0,
+        const KnobLabelStyle* labelStyle = nullptr);
 
     // 1:1 Maximus QL_Rounded pill badge placed between paired knobs ("[ GAIN ]", "[ ENV ]", "[ FREQ ]", "[ BELOW ]", "[ ABOVE ]")
     void DrawFLMaximusGroupBadge(

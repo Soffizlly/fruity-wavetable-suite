@@ -1,8 +1,10 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -52,6 +54,61 @@ inline int DenormalizeParam(float norm01, int minVal, int maxVal) noexcept {
     return std::clamp(static_cast<int>(std::lround(static_cast<float>(minVal) + c * static_cast<float>(maxVal - minVal))),
                       minVal, maxVal);
 }
+
+// Convert ARGB (0xAARRGGBB) used by VectorCanvas/ThemeSpec to Delphi TColor (0x00BBGGRR)
+// expected by FL Studio's FPD_GetGUIColor.
+inline intptr_t ColorToDelphiTColor(uint32_t argb) noexcept {
+    const uint32_t r = (argb >> 16) & 0xFFu;
+    const uint32_t g = (argb >> 8) & 0xFFu;
+    const uint32_t b = argb & 0xFFu;
+    return static_cast<intptr_t>((b << 16) | (g << 8) | r);
+}
+
+// Convert Delphi TColor (0x00BBGGRR) returned by FHD_GetColorRGBValue / CI_TrackColor to ARGB.
+inline uint32_t DelphiTColorToColor(intptr_t tcolor, uint8_t alpha = 0xFFu) noexcept {
+    const uint32_t v = static_cast<uint32_t>(tcolor) & 0x00FFFFFFu;
+    const uint32_t r = v & 0xFFu;
+    const uint32_t g = (v >> 8) & 0xFFu;
+    const uint32_t b = (v >> 16) & 0xFFu;
+    return (static_cast<uint32_t>(alpha) << 24) | (r << 16) | (g << 8) | b;
+}
+
+// Parses user-entered numeric values with optional units for FPD_ConvertStringToValue
+// (supports comma decimal separators, "kHz"/"k" -> multiplies by 1000 and normalizes unit to "hz",
+// "dB", "%", "st", "ct", "ms", "s", "stg", etc.).
+inline bool ParseUnitNumber(const char* text, double& outVal, std::string& outUnitLower) noexcept {
+    outUnitLower.clear();
+    if (!text) return false;
+    std::string cleaned;
+    cleaned.reserve(64);
+    for (const char* p = text; *p; ++p) {
+        cleaned.push_back(*p == ',' ? '.' : *p);
+    }
+    const char* start = cleaned.c_str();
+    while (*start && std::isspace(static_cast<unsigned char>(*start))) ++start;
+    if (!*start) return false;
+
+    char* endPtr = nullptr;
+    double val = std::strtod(start, &endPtr);
+    if (endPtr == start || !std::isfinite(val)) return false;
+
+    while (*endPtr && std::isspace(static_cast<unsigned char>(*endPtr))) ++endPtr;
+    while (*endPtr && !std::isspace(static_cast<unsigned char>(*endPtr))) {
+        outUnitLower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*endPtr))));
+        ++endPtr;
+    }
+
+    if (outUnitLower == "khz" || outUnitLower == "k") {
+        val *= 1000.0;
+        outUnitLower = "hz";
+    }
+    outVal = val;
+    return true;
+}
+
+#ifdef __APPLE__
+void ShowMacFallbackParamMenu(TFruityPlugHost* host, TPluginTag tag, int paramIndex) noexcept;
+#endif
 
 // Detects whether TFruityPlugHost belongs to FL Studio's Patcher (Patcher_x64.dll)
 inline bool DetectIsHostedInPatcher(TFruityPlugHost* host, TPluginTag tag) noexcept {
@@ -216,6 +273,9 @@ inline void ShowNativeFLParamContextMenu(TFruityPlugHost* host, TPluginTag tag, 
         }
     }
     DestroyMenu(hMenu);
+#else
+    (void)editorHwnd;
+    ShowMacFallbackParamMenu(host, tag, paramIndex);
 #endif
 }
 

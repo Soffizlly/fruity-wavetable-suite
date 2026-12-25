@@ -10,6 +10,7 @@
 #include "fp_plugclass.h"
 
 #include "../../core/FLParamDescriptor.hpp"
+#include "../../core/MagnetKnob.hpp"
 #include "../../dsp/OscillatorEngine.hpp"
 #include "../../dsp/WavetableData.hpp"
 #include "../../link/FruityLinkHub.hpp"
@@ -101,7 +102,7 @@ public:
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
-    void resetToHardcodedReferenceLayout() noexcept { m_rl = ResolvedWTLayout{}; m_canvasW = kEditorWidth; m_canvasH = kEditorHeight; ++m_layoutRevision; }
+    void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
     const ui::layout::ThemeSpec& themeSpec() const noexcept { return m_themeSpec; }
     static const std::array<core::ParamSpec, kWTParam_Count>& paramSpecs() noexcept;
@@ -138,6 +139,15 @@ private:
                              ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
         std::string knobLbl[5]{"WT POS", "PHASE", "RAND", "PAN", "LEVEL"};
         bool knobHidden[5]{};
+        ui::KnobStyle knobStyle[5]{};
+        bool knobHasStyle[5]{};
+        ui::FLWidgets::KnobLabelStyle knobLblStyle[5]{};
+        core::MagnetSpec knobMagnet[5]{};
+        ui::FLWidgets::StepButtonParts openBtnParts{};
+        ui::FLWidgets::StepButtonParts prevBtnParts{};
+        ui::FLWidgets::StepButtonParts nextBtnParts{};
+        ui::FLWidgets::ReadoutParts pitchBoxParts[4]{};
+        bool customZOrder = false;
 
         ui::RectI modXDrop{266, 298, 114, 20};
         ui::RectI modYDrop{266, 324, 114, 20};
@@ -216,6 +226,8 @@ private:
     int m_draggingParam = -1;
     int m_dragStartY = 0;
     float m_dragStartNorm = 0.0f;
+    core::MagnetDragState m_magnetDrag{};
+    int m_magnetLastY = 0;
     bool m_scrubbingViewer = false;
 
     dsp::OscCoreParams buildCoreParams() const noexcept;

@@ -37,6 +37,8 @@
 #include "../src/ui/layout/LayoutHitTest.hpp"
 #include "../src/ui/layout/LayoutJson.hpp"
 #include "../src/ui/layout/LayoutRenderer.hpp"
+#include "../src/ui/layout/WidgetParts.hpp"
+#include "../src/core/MagnetKnob.hpp"
 #include "EmbeddedLayouts.hpp"
 #include "../src/plugins/fruity_phat/FruityPhatPlugin.hpp"
 #include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
@@ -908,8 +910,8 @@ void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
         mbd.Dispatcher(FPD_PluginLoaded, 0, 0);
 
         // Verify default startup parameters match exact 1:1 OTT curve (+5.20 dB PRE, +10.30 dB Low/High POST, 88.3 Hz / 2.50 kHz)
-        CHECK(mbd.ProcessParam(fwt::plugins::kPhatParam_LowBase + fwt::plugins::kPhatBand_InGain, 0, REC_GetValue) == 520 &&
-              mbd.ProcessParam(fwt::plugins::kPhatParam_LowBase + fwt::plugins::kPhatBand_OutGain, 0, REC_GetValue) == 1030 &&
+        CHECK(mbd.ProcessParam(static_cast<int>(fwt::plugins::kPhatParam_LowBase) + static_cast<int>(fwt::plugins::kPhatBand_InGain), 0, REC_GetValue) == 520 &&
+              mbd.ProcessParam(static_cast<int>(fwt::plugins::kPhatParam_LowBase) + static_cast<int>(fwt::plugins::kPhatBand_OutGain), 0, REC_GetValue) == 1030 &&
               mbd.ProcessParam(fwt::plugins::kPhatParam_LowSplit, 0, REC_GetValue) == 883 &&
               mbd.ProcessParam(fwt::plugins::kPhatParam_HighSplit, 0, REC_GetValue) == 2500,
               "Multiband Dynamics must load the exact OTT preset by default on startup!");
@@ -2532,6 +2534,558 @@ void testKnobStylesCustomization() {
     std::cout << "  -> " << presets << " presets verified, round trip OK, fui-layout/2 + 6 fl.native.* widgets + live graph OK" << std::endl;
 }
 
+void testPhase1EngineAndLivePreview() {
+    using namespace fwt;
+    using namespace fwt::ui;
+    using namespace fwt::ui::layout;
+    std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
+
+    // 1. Version check
+    CHECK(std::string(core::kVersionNumber) == "0.1.26", "VersionNumber must be 0.1.26");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.26 beta", "VersionDisplay must be v0.1.26 beta");
+
+    // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
+    {
+        auto lr1 = parseLayoutJson(embedded::kLayout_fruity_wavetable);
+        CHECK(lr1.ok, "Embedded fruity_wavetable layout parses");
+        auto ser1 = serializeLayoutJson(lr1.value);
+        CHECK(ser1.jsonText.find("\"nativeLockedId\"") == std::string::npos,
+              "fui-layout/1 default serialization must not inject defaulted nativeLockedId");
+        CHECK(ser1.jsonText.find("\"styleScope\"") == std::string::npos,
+              "fui-layout/1 default serialization must not inject defaulted styleScope");
+
+        LayoutDoc doc;
+        doc.schema = "fui-layout/2";
+        doc.plugin = "phase1_test";
+        doc.canvasW = 320;
+        doc.canvasH = 200;
+        FolderSpec fRoot; fRoot.id = "f_root"; fRoot.displayName = "Root"; fRoot.hidden = true; fRoot.locked = true;
+        FolderSpec fChild; fChild.id = "f_child"; fChild.parentId = "f_root"; fChild.displayName = "Child";
+        doc.folders.push_back(fRoot);
+        doc.folders.push_back(fChild);
+        WidgetSpec w;
+        w.id = "k1"; w.type = "fl.knob"; w.geomKind = WidgetGeometryKind::Circle;
+        w.cx = 80; w.cy = 80; w.radius = 16; w.z = 10;
+        w.folderId = "f_child";
+        w.displayName = "Main Cutoff";
+        w.nativeLockedId = true;
+        w.styleScope = StyleScope::Class;
+        w.styleClass = "mini_knob";
+        w.magnet.enabled = true;
+        w.magnet.mode = "custom";
+        w.magnet.points = {0.0f, 0.5f, 1.0f};
+        w.magnet.zonePx = 12.0f;
+        w.parts["label"] = {{"anchor", "top"}, {"offsetY", 6.0}};
+        doc.widgets.push_back(w);
+        doc.rebuildIndex();
+        CHECK(!doc.hasFolderCycle("f_child", "f_root"), "Acyclic folder hierarchy passes");
+        CHECK(doc.isWidgetEffectivelyHidden(doc.widgets[0]), "Nested widget inherits hidden from ancestor folder");
+        CHECK(doc.isWidgetEffectivelyLocked(doc.widgets[0]), "Nested widget inherits locked from ancestor folder");
+
+        auto ser2 = serializeLayoutJson(doc);
+        auto rep2 = parseLayoutJson(ser2.jsonText);
+        CHECK(rep2.ok && rep2.value.folders.size() == 2, "fui-layout/2 folders round-trip");
+        const auto* rw = rep2.value.findWidget("k1");
+        CHECK(rw && rw->displayName == "Main Cutoff" && rw->nativeLockedId && rw->folderId == "f_child",
+              "fui-layout/2 widget metadata round-trip");
+        CHECK(rw && rw->styleScope == StyleScope::Class && rw->styleClass == "mini_knob",
+              "fui-layout/2 styleScope/styleClass round-trip");
+        CHECK(rw && rw->magnet.isActive() && rw->magnet.points.size() == 3,
+              "fui-layout/2 magnet round-trip");
+        CHECK(rw && rw->parts.contains("label"), "fui-layout/2 parts round-trip");
+
+        // Cycle validation
+        CHECK(rep2.value.hasFolderCycle("f_root", "f_child"), "hasFolderCycle detects candidate cycle");
+        rep2.value.folders[0].parentId = "f_child";
+        rep2.value.rebuildIndex();
+        auto issues = validateLayout(rep2.value, ThemeSpec::makeDefaultFLTheme(), {});
+        bool sawHierarchy = false;
+        for (const auto& is : issues) if (is.kind == IssueKind::InvalidHierarchy) sawHierarchy = true;
+        CHECK(sawHierarchy, "validateLayout reports IssueKind::InvalidHierarchy on folder cycle");
+
+        // Theme v2 round-trip with styleClasses & @fl.trackColor
+        ThemeSpec th = ThemeSpec::makeDefaultFLTheme();
+        th.hostTrackColor = 0xFF3399EEu;
+        th.hostVoiceColors[0] = 0xFF22AA44u;
+        th.styleClasses["mini_knob"] = {{"capRadiusRatio", 0.61}};
+        auto tser = serializeThemeJson(th);
+        auto trep = parseThemeJson(tser.jsonText);
+        CHECK(trep.ok && trep.value.styleClasses.count("mini_knob") == 1, "fui-theme/2 styleClasses round-trip");
+        trep.value.hostTrackColor = 0xFF3399EEu;
+        trep.value.hasHostTrackColor = true;
+        CHECK(trep.value.resolveColor("@fl.trackColor", 0) == 0xFF3399EEu, "@fl.trackColor token resolves");
+    }
+
+    auto diffRect = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b, int stride, RectI r) -> int {
+        int d = 0;
+        for (int y = std::max(0, r.y); y < r.bottom(); ++y) {
+            for (int x = std::max(0, r.x); x < r.right(); ++x) {
+                if (a[static_cast<size_t>(y) * stride + x] != b[static_cast<size_t>(y) * stride + x]) ++d;
+            }
+        }
+        return d;
+    };
+
+    // 3. Pixel proofs: open_btn icon offset, wt_pos_knob label offset/anchor, crs_box parts
+    {
+        auto th = parseThemeJson(embedded::kTheme_fl_default).value;
+        auto lr = parseLayoutJson(embedded::kLayout_fruity_wavetable).value;
+        plugins::FruityWavetablePlugin wt(101, nullptr);
+        wt.setHostedInPatcherForTest(true);
+        auto renderWt = [&](const LayoutDoc& d) {
+            wt.applyLayoutDoc(d, th);
+            VectorCanvas cv; cv.resizeLogical(d.canvasW, d.canvasH, 1.0f);
+            wt.onRender(cv);
+            return std::vector<uint32_t>(cv.pixels(), cv.pixels() + static_cast<size_t>(cv.physWidth()) * cv.physHeight());
+        };
+        const auto base = renderWt(lr);
+
+        LayoutDoc dOpen = lr;
+        dOpen.findWidgetMut("open_btn")->parts["icon"] = {{"offsetX", 4.0}};
+        CHECK(diffRect(base, renderWt(dOpen), lr.canvasW, {6, 33, 28, 26}) > 8,
+              "open_btn.parts.icon.offsetX visibly shifts save icon");
+
+        LayoutDoc dLbl = lr;
+        dLbl.findWidgetMut("wt_pos_knob")->parts["label"] = {{"offsetY", 8.0}, {"anchor", "top"}};
+        CHECK(diffRect(base, renderWt(dLbl), lr.canvasW, {10, 275, 70, 75}) > 10,
+              "wt_pos_knob.parts.label anchor/offsetY visibly moves knob label");
+
+        LayoutDoc dCrs = lr;
+        dCrs.findWidgetMut("crs_box")->parts["value"] = {{"offsetX", 3.0}};
+        dCrs.findWidgetMut("crs_box")->parts["chevrons"] = {{"hidden", true}};
+        CHECK(diffRect(base, renderWt(dCrs), lr.canvasW, {470, 33, 44, 26}) > 10,
+              "crs_box parts value offsetX + hidden chevrons visibly change readout");
+    }
+
+    // 4. Phase Rotator band_rack per-band override + right-click safety
+    {
+        auto th = parseThemeJson(embedded::kTheme_fl_default).value;
+        auto lr = parseLayoutJson(embedded::kLayout_fruity_phase_rotator).value;
+        plugins::FruityPhaseRotatorPlugin pr(102, nullptr);
+        auto renderPr = [&](const LayoutDoc& d) {
+            pr.applyLayoutDoc(d, th);
+            VectorCanvas cv; cv.resizeLogical(d.canvasW, d.canvasH, 1.0f);
+            pr.onRender(cv);
+            return std::vector<uint32_t>(cv.pixels(), cv.pixels() + static_cast<size_t>(cv.physWidth()) * cv.physHeight());
+        };
+        const auto base = renderPr(lr);
+        LayoutDoc dRack = lr;
+        dRack.findWidgetMut("band_rack")->parts["bands"] = {
+            {"3", {{"headerOffsetY", 5.0}, {"numberColor", "#FF00FF"}}}
+        };
+        const auto mod = renderPr(dRack);
+        CHECK(diffRect(base, mod, lr.canvasW, {636, 36, 38, 28}) > 10,
+              "band_rack.parts.bands['3'] shifts/recolors Band 3 header");
+        CHECK(diffRect(base, mod, lr.canvasW, {568, 36, 34, 24}) == 0,
+              "band_rack.parts.bands['3'] leaves Band 1 header untouched");
+
+        // Exercise closed right-click context menu gaps (with null host -> safe no-op)
+        KeyModifiers nm{};
+        const int rpts[][2] = {
+            {99, 324}, {211, 324}, {177, 324}, {274, 324},
+            {385, 324}, {562, 324}, {724, 16}, {704, 324}, {746, 324}
+        };
+        for (const auto& pt : rpts) {
+            pr.onMouseDown(pt[0], pt[1], MouseButton::Right, nm, false);
+        }
+    }
+
+    // 5. Z-Order occlusion + real onQueryCursor across all 5 plugins
+    auto testZAndCursor = [&](const char* name, auto& plug, const char* layoutJson, const char* themeJson,
+                              const char* targetId, int probeX, int probeY) {
+        auto th = parseThemeJson(themeJson).value;
+        auto lr = parseLayoutJson(layoutJson).value;
+        plug.applyLayoutDoc(lr, th);
+        VectorCanvas cvBase; cvBase.resizeLogical(lr.canvasW, lr.canvasH, 1.0f);
+        plug.onRender(cvBase);
+
+        LayoutDoc zDoc = lr;
+        WidgetSpec occ;
+        occ.id = "z_occluder_test";
+        occ.type = "fl.accentBar";
+        occ.geomKind = WidgetGeometryKind::Rect;
+        occ.rect = {probeX - 10, probeY - 10, 20, 20};
+        occ.z = 99;
+        occ.color = "#FF00AA";
+        occ.arcColor = "#FF00AA";
+        zDoc.widgets.push_back(occ);
+        zDoc.rebuildIndex();
+        plug.applyLayoutDoc(zDoc, th);
+        VectorCanvas cvOcc; cvOcc.resizeLogical(lr.canvasW, lr.canvasH, 1.0f);
+        plug.onRender(cvOcc);
+        const uint32_t px = cvOcc.pixels()[static_cast<size_t>(probeY) * lr.canvasW + probeX];
+        const int r = static_cast<int>((px >> 16) & 0xFF);
+        const int g = static_cast<int>((px >> 8) & 0xFF);
+        const int b = static_cast<int>(px & 0xFF);
+        CHECK(r > 220 && g < 35 && b > 140, std::string(name) + ": z=99 accentBar must occlude widget at probe pixel");
+
+        LayoutDoc cDoc = lr;
+        auto* tw = cDoc.findWidgetMut(targetId);
+        CHECK(tw != nullptr, std::string(name) + ": cursor target widget exists");
+        if (tw) {
+            tw->cursor = CursorKind::SizeWE;
+            plug.applyLayoutDoc(cDoc, th);
+            const int cx = (tw->geomKind == WidgetGeometryKind::Circle) ? static_cast<int>(tw->cx) : tw->rect.x + tw->rect.w / 2;
+            const int cy = (tw->geomKind == WidgetGeometryKind::Circle) ? static_cast<int>(tw->cy) : tw->rect.y + tw->rect.h / 2;
+            CHECK(plug.onQueryCursor(cx, cy) == CursorKind::SizeWE,
+                  std::string(name) + ": onQueryCursor honors widget.cursor=SizeWE");
+        }
+        // Reset back to clean reference layout
+        plug.applyLayoutDoc(lr, th);
+    };
+
+    {
+        plugins::FruityWavetablePlugin wt(201, nullptr);
+        wt.setHostedInPatcherForTest(true);
+        plugins::FruityUnisonPlugin un(202, nullptr);
+        plugins::FruityWrapPlugin wr(203, nullptr);
+        plugins::FruityPhaseRotatorPlugin pr(204, nullptr);
+        plugins::FruityPhatPlugin ph(205, nullptr);
+
+        testZAndCursor("WT",    wt, embedded::kLayout_fruity_wavetable,     embedded::kTheme_fl_default, "wt_pos_knob", 44, 309);
+        testZAndCursor("Unison", un, embedded::kLayout_fruity_unison,       embedded::kTheme_fl_default, "detune_knob", 64, 150);
+        testZAndCursor("Wrap",  wr, embedded::kLayout_fruity_wrap,          embedded::kTheme_fl_default, "sync_knob",   56, 96);
+        testZAndCursor("PR",    pr, embedded::kLayout_fruity_phase_rotator, embedded::kTheme_fl_default, "band_freq_knob", 35, 372);
+        testZAndCursor("Phat",  ph, embedded::kLayout_fruity_phat,          embedded::kTheme_fl_maximus, "amount_knob", 648, 191);
+
+        // 6. SDK hooks: FPD_GetGUIColor (Delphi 0x00BBGGRR + dynamic update) & FPD_ConvertStringToValue
+        CHECK(core::ColorToDelphiTColor(0xFF31373Bu) == 0x003B3731, "ColorToDelphiTColor byte order exact");
+        CHECK(core::DelphiTColorToColor(0x003B3731) == 0xFF31373Bu, "DelphiTColorToColor round-trip exact");
+
+        auto checkSdk = [&](const char* nm, TFruityPlug& p, int cvParam, const char* cvText) {
+            const intptr_t col = p.Dispatcher(FPD_GetGUIColor, 0, 0);
+            CHECK((col & 0xFF000000) == 0, std::string(nm) + ": FPD_GetGUIColor high byte is 0x00 (Delphi TColor)");
+            TConvertStringToValueData cv{};
+            cv.ParamIndex = cvParam;
+            cv.StringValue = const_cast<char*>(cvText);
+            const intptr_t ok = p.Dispatcher(FPD_ConvertStringToValue, 0, reinterpret_cast<intptr_t>(&cv));
+            CHECK(ok == 1, std::string(nm) + ": FPD_ConvertStringToValue returns 1 for '" + cvText + "'");
+        };
+        checkSdk("WT",     wt, plugins::kWTParam_WtPos, "50%");
+        checkSdk("Unison", un, plugins::kUnisonParam_Detune, "40%");
+        checkSdk("Wrap",   wr, plugins::kWrapParam_OutGain, "-6 dB");
+        checkSdk("PR",     pr, plugins::kPRParam_OutGain, "-6 dB");
+        checkSdk("Phat",   ph, plugins::kPhatParam_MasterOut, "-6 dB");
+
+        // Dynamic theme update changes FPD_GetGUIColor
+        auto darkTh = parseThemeJson(embedded::kTheme_fl_default).value;
+        darkTh.colors["tabStripBg"] = 0xFF102030u;
+        darkTh.colors["panelMain"]  = 0xFF102030u;
+        darkTh.colors["grooveDark"] = 0xFF102030u;
+        darkTh.colors["graphBg"]    = 0xFF102030u;
+        wt.applyLayoutDoc(parseLayoutJson(embedded::kLayout_fruity_wavetable).value, darkTh);
+        CHECK(wt.Dispatcher(FPD_GetGUIColor, 0, 0) == 0x00302010,
+              "FPD_GetGUIColor dynamically updates from theme darkestSurfaceColor");
+    }
+
+    // 7. MagnetDragState physics (approach -> latch -> hold -> breakaway -> Ctrl bypass)
+    {
+        core::MagnetSpec ms;
+        ms.enabled = true;
+        ms.mode = "center";
+        ms.zonePx = 12.0f;
+        ms.bypassWithCtrl = true;
+        core::MagnetDragState st;
+        st.begin(0.46f);
+        float v = st.advance(10.0f, 200.0f, ms, false); // +0.05 crosses 0.50 -> latches!
+        CHECK(std::fabs(v - 0.5f) < 1e-4f, "MagnetDragState latches to 0.5 when crossing detent");
+        v = st.advance(6.0f, 200.0f, ms, false); // 6px <= 12px zonePx
+        CHECK(std::fabs(v - 0.5f) < 1e-4f, "MagnetDragState holds steady inside zonePx dead-zone");
+        v = st.advance(8.0f, 200.0f, ms, false); // cumulative 14px > 12px -> releases
+        CHECK(v > 0.5f, "MagnetDragState breaks away past zonePx");
+
+        st.begin(0.46f);
+        v = st.advance(10.0f, 200.0f, ms, true); // ctrlFine bypass
+        CHECK(std::fabs(v - 0.51f) < 1e-4f, "MagnetDragState bypasses snap when ctrlFine=true");
+    }
+
+    // 8. Zero-Ctrl+S Atomic Live Preview + stale TTL rejection
+    {
+        const char* kTestPlug = "fruity_phase1_preview_unit";
+        DevLayoutHotReloader::clearLivePreview(kTestPlug);
+        auto doc = parseLayoutJson(embedded::kLayout_fruity_wavetable).value;
+        doc.plugin = kTestPlug;
+        auto th = parseThemeJson(embedded::kTheme_fl_default).value;
+        th.colors["accent"] = 0xFF00FFAAu;
+        const uint64_t nowMs = DevLayoutHotReloader::currentEpochMs();
+        CHECK(DevLayoutHotReloader::writeLivePreviewAtomic(kTestPlug, doc, th, DevLayoutHotReloader::currentProcessId(), nowMs),
+              "writeLivePreviewAtomic succeeds");
+        DevLayoutHotReloader rel(kTestPlug);
+        LayoutDoc outD; ThemeSpec outT;
+        CHECK(rel.poll(outD, outT, true) && rel.isUsingLivePreview(), "DevLayoutHotReloader loads fresh live preview");
+        CHECK(outT.resolveColor("@accent", 0) == 0xFF00FFAAu, "Live preview carries updated theme alongside layout");
+
+        // Stale heartbeat + dead PID rejected & reverted
+        CHECK(DevLayoutHotReloader::writeLivePreviewAtomic(kTestPlug, doc, th, 999999u, nowMs - 10000),
+              "writeLivePreviewAtomic writes stale heartbeat");
+        DevLayoutHotReloader relStale(kTestPlug);
+        relStale.poll(outD, outT, true);
+        CHECK(!relStale.isUsingLivePreview(), "DevLayoutHotReloader rejects stale preview heartbeat (>4000ms TTL + dead PID)");
+
+        DevLayoutHotReloader::clearLivePreview(kTestPlug);
+        CHECK(!std::filesystem::exists(DevLayoutHotReloader::livePreviewPath(kTestPlug)),
+              "clearLivePreview removes ephemeral preview file");
+    }
+
+    std::cout << "  -> Phase 1 engine, sub-parts, Z-order, cursor, MagnetKnob, SDK & Live Preview verified!" << std::endl;
+}
+
+void testPhase5And6NativeKitAndFLVisualizers() {
+    std::cout << "\n[TEST] Phase 5 & 6: 9 fl.native.* families + FLVisualizers PEQ2 Bottom Heatmap..." << std::endl;
+
+    // 1. All 9 fl.native.* control families render non-blank pixels via LayoutRenderer
+    static const char* const kFamilies[9] = {
+        "fl.native.wheel", "fl.native.button", "fl.native.slider",
+        "fl.native.bevel", "fl.native.checkbox", "fl.native.label",
+        "fl.native.keyboard", "fl.native.digiwheel", "fl.native.xy"
+    };
+    auto th = fwt::ui::layout::ThemeSpec::makeDefaultFLTheme();
+    for (const char* fam : kFamilies) {
+        fwt::ui::layout::LayoutDoc doc;
+        doc.schema = "fui-layout/2";
+        doc.plugin = "native_kit_test";
+        doc.canvasW = 160;
+        doc.canvasH = 90;
+        fwt::ui::layout::WidgetSpec w;
+        w.id = std::string("w_") + fam;
+        w.type = fam;
+        w.label = "TEST";
+        if (std::string(fam) == "fl.native.wheel") {
+            w.geomKind = fwt::ui::layout::WidgetGeometryKind::Circle;
+            w.cx = 80.0f; w.cy = 42.0f; w.radius = 20.0f;
+        } else {
+            w.geomKind = fwt::ui::layout::WidgetGeometryKind::Rect;
+            w.rect = {16, 16, 128, 52};
+        }
+        w.arcColor = "@accent";
+        doc.widgets.push_back(w);
+        fwt::ui::VectorCanvas cv(160, 90);
+        fwt::ui::layout::LayoutRenderer renderer;
+        renderer.renderStandaloneLayout(cv, doc, th, {});
+        const uint32_t bg = cv.pixels()[0];
+        size_t nonBg = 0;
+        for (size_t i = 0; i < static_cast<size_t>(cv.physWidth()) * static_cast<size_t>(cv.physHeight()); ++i) {
+            if (cv.pixels()[i] != bg) ++nonBg;
+        }
+        CHECK(nonBg > 80, std::string("Native widget must render visible pixels: ") + fam);
+    }
+
+    // 2. FruityPhaseRotatorPlugin defaults to PEQ2HeatmapPosition::Bottom & renders thermal band correctly
+    MockFruityHost host(66);
+    fwt::plugins::FruityPhaseRotatorPlugin pr(6601, &host);
+    pr.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    CHECK(pr.analyzerSpec().heatmapPosition == fwt::ui::visualizers::PEQ2HeatmapPosition::Bottom,
+          "FruityPhaseRotatorPlugin must default to PEQ2HeatmapPosition::Bottom!");
+
+    // Feed multi-tone audio & compute FFT spectrum
+    constexpr int kN = 256;
+    alignas(16) float inB[kN][2]{}, outB[kN][2]{};
+    double ph = 0.0;
+    for (int blk = 0; blk < 28; ++blk) {
+        for (int i = 0; i < kN; ++i) {
+            const double t = ph + static_cast<double>(i) / 48000.0;
+            const float s = static_cast<float>(0.6 * std::sin(6.2831853 * 180.0 * t) +
+                                               0.4 * std::sin(6.2831853 * 1200.0 * t) +
+                                               0.3 * std::sin(6.2831853 * 4800.0 * t));
+            inB[i][0] = s;
+            inB[i][1] = s;
+        }
+        ph += static_cast<double>(kN) / 48000.0;
+        pr.Eff_Render(inB, outB, kN);
+    }
+    pr.updateSpectrumForTest();
+
+    auto countRegionDiff = [](const fwt::ui::VectorCanvas& a, const fwt::ui::VectorCanvas& b, int x0, int y0, int x1, int y1) {
+        size_t d = 0;
+        const int w = a.physWidth();
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                if (a.pixels()[static_cast<size_t>(y) * w + x] != b.pixels()[static_cast<size_t>(y) * w + x]) ++d;
+            }
+        }
+        return d;
+    };
+
+    fwt::ui::VectorCanvas cOff(pr.preferredWidth(), pr.preferredHeight());
+    fwt::ui::VectorCanvas cBot(pr.preferredWidth(), pr.preferredHeight());
+    fwt::ui::VectorCanvas cTop(pr.preferredWidth(), pr.preferredHeight());
+    fwt::ui::VectorCanvas cFull(pr.preferredWidth(), pr.preferredHeight());
+
+    pr.setHeatmapMode(fwt::plugins::PhaseRotatorHeatmapMode::Off);
+    pr.onRender(cOff);
+
+    pr.setHeatmapMode(fwt::plugins::PhaseRotatorHeatmapMode::Post);
+    pr.setHeatmapPosition(fwt::ui::visualizers::PEQ2HeatmapPosition::Bottom);
+    pr.onRender(cBot);
+
+    pr.setHeatmapPosition(fwt::ui::visualizers::PEQ2HeatmapPosition::Top);
+    pr.onRender(cTop);
+
+    pr.setHeatmapPosition(fwt::ui::visualizers::PEQ2HeatmapPosition::Full);
+    pr.onRender(cFull);
+
+    // plotRect = {34, 42, 520, 236} -> bottom strip ~ y 222..276, top strip ~ y 44..98
+    const size_t botInBot = countRegionDiff(cBot, cOff, 40, 224, 540, 274);
+    const size_t topInTop = countRegionDiff(cTop, cOff, 40, 44, 540, 94);
+    const size_t botInTop = countRegionDiff(cTop, cOff, 40, 224, 540, 274);
+    const size_t midInFull = countRegionDiff(cFull, cOff, 40, 120, 540, 200);
+    CHECK(botInBot > 1500, "Bottom heatmap mode must illuminate bottom strip of plotRect!");
+    CHECK(topInTop > 1500, "Top heatmap mode must illuminate top strip of plotRect!");
+    CHECK(topInTop > botInTop, "Top mode must concentrate thermal pixels in top strip vs bottom strip!");
+    CHECK(midInFull > 1500, "Full heatmap mode must illuminate middle band of plotRect!");
+
+    // 3. Verify phaseRotation toggle actually hides/shows curves in drawGraph()
+    {
+        auto lrPR = fwt::ui::layout::parseLayoutJson(fwt::ui::layout::embedded::kLayout_fruity_phase_rotator);
+        CHECK(lrPR.ok, "Parse embedded PR layout for phaseRotation test");
+        fwt::ui::layout::ThemeSpec thPR = fwt::ui::layout::ThemeSpec::makeDefaultFLTheme();
+        pr.setHeatmapMode(fwt::plugins::PhaseRotatorHeatmapMode::Off);
+        fwt::ui::VectorCanvas cOn(pr.preferredWidth(), pr.preferredHeight());
+        fwt::ui::VectorCanvas cNoRot(pr.preferredWidth(), pr.preferredHeight());
+        pr.applyLayoutDoc(lrPR.value, thPR);
+        pr.onRender(cOn);
+        if (auto* gw = lrPR.value.findWidgetMut("peq_graph")) {
+            gw->props["phaseRotation"] = false;
+        }
+        pr.applyLayoutDoc(lrPR.value, thPR);
+        pr.onRender(cNoRot);
+        const size_t curveDiff = countRegionDiff(cOn, cNoRot, 34, 42, 554, 278);
+        CHECK(curveDiff > 400, "Disabling analyzer.phaseRotation must visibly hide curves inside plotRect!");
+
+        // Verify freqPrecision (Low vs VeryHigh) and averageMode alter FFT spectrum pixels
+        pr.setHeatmapMode(fwt::plugins::PhaseRotatorHeatmapMode::Post);
+        if (auto* gw = lrPR.value.findWidgetMut("peq_graph")) {
+            gw->props["phaseRotation"] = true;
+            gw->props["freqPrecision"] = 0; // Low
+            gw->props["averageMode"] = false;
+        }
+        pr.applyLayoutDoc(lrPR.value, thPR);
+        pr.updateSpectrumForTest();
+        fwt::ui::VectorCanvas cLow(pr.preferredWidth(), pr.preferredHeight());
+        pr.onRender(cLow);
+
+        if (auto* gw = lrPR.value.findWidgetMut("peq_graph")) {
+            gw->props["freqPrecision"] = 3; // VeryHigh
+            gw->props["averageMode"] = true;
+        }
+        pr.applyLayoutDoc(lrPR.value, thPR);
+        pr.updateSpectrumForTest();
+        fwt::ui::VectorCanvas cAvg(pr.preferredWidth(), pr.preferredHeight());
+        pr.onRender(cAvg);
+        const size_t specDiff = countRegionDiff(cLow, cAvg, 34, 42, 554, 278);
+        CHECK(specDiff > 100, "freqPrecision Low vs VeryHigh+averageMode must alter spectrum pixels!");
+    }
+
+    // 4. Verify WaveCandy / Vocodex / Maximus visualizer spec JSON round-trips
+    {
+        nlohmann::ordered_json pj;
+        fwt::ui::visualizers::WaveCandySpec ws;
+        ws.gain = 1.45f; ws.rangeDb = 60.0f; ws.lineWidth = 3.0f; ws.freeze = true;
+        ws.primaryColor = 0xFF112233u; ws.secondaryColor = 0xFF445566u;
+        fwt::ui::visualizers::waveCandySpecToProps(ws, pj);
+        auto ws2 = fwt::ui::visualizers::waveCandySpecFromProps(pj);
+        CHECK(std::fabs(ws2.gain - 1.45f) < 1e-4f && ws2.rangeDb == 60.0f && ws2.lineWidth == 3.0f && ws2.freeze &&
+              ws2.primaryColor == 0xFF112233u && ws2.secondaryColor == 0xFF445566u,
+              "WaveCandySpec JSON round-trip must match!");
+
+        nlohmann::ordered_json vj;
+        fwt::ui::visualizers::VocodexSpec vs;
+        vs.bandCount = 52; vs.rangeDb = 84.0f; vs.peakHold = false; vs.freeze = true;
+        fwt::ui::visualizers::vocodexSpecToProps(vs, vj);
+        auto vs2 = fwt::ui::visualizers::vocodexSpecFromProps(vj);
+        CHECK(vs2.bandCount == 52 && vs2.rangeDb == 84.0f && !vs2.peakHold && vs2.freeze,
+              "VocodexSpec JSON round-trip must match!");
+
+        nlohmann::ordered_json mj;
+        fwt::ui::visualizers::MaximusMonitorSpec ms;
+        ms.ceilingNorm = 0.30f; ms.speed = 2.0f; ms.showGrid = false; ms.freeze = true;
+        fwt::ui::visualizers::maximusSpecToProps(ms, mj);
+        auto ms2 = fwt::ui::visualizers::maximusSpecFromProps(mj);
+        CHECK(std::fabs(ms2.ceilingNorm - 0.30f) < 1e-4f && std::fabs(ms2.speed - 2.0f) < 1e-4f &&
+              !ms2.showGrid && ms2.freeze,
+              "MaximusMonitorSpec JSON round-trip must match!");
+    }
+
+    // 5. Verify real FL Studio .ilcontrol enum styles render distinctly
+    {
+        auto renderOne = [&](const char* type, nlohmann::ordered_json props, int w, int h) {
+            fwt::ui::VectorCanvas cv(w, h);
+            cv.clear(0xFF282E34u);
+            fwt::ui::layout::WidgetSpec ws;
+            ws.id = "il_t"; ws.type = type; ws.label = "TEST";
+            ws.geomKind = fwt::ui::layout::WidgetGeometryKind::Rect;
+            ws.rect = {8, 8, w - 16, h - 16};
+            ws.props = std::move(props);
+            fwt::ui::layout::LayoutRenderer::renderSingleWidget(cv, ws, fwt::ui::layout::ThemeSpec::makeDefaultFLTheme(), 0, false);
+            return cv;
+        };
+        auto diffCv = [](const fwt::ui::VectorCanvas& a, const fwt::ui::VectorCanvas& b) {
+            size_t d = 0;
+            const size_t n = static_cast<size_t>(a.physWidth()) * static_cast<size_t>(a.physHeight());
+            for (size_t i = 0; i < n; ++i) if (a.pixels()[i] != b.pixels()[i]) ++d;
+            return d;
+        };
+        auto btnPad = renderOne("fl.native.button", {{"Style", "FS_Pad"}, {"Color$", {{"hex", "#3A4248"}}}}, 120, 40);
+        auto btnGlass = renderOne("fl.native.button", {{"Style", "FS_SoberGlass"}, {"BorderStyle", "bsColorDouble"}}, 120, 40);
+        auto btnCombo = renderOne("fl.native.button", {{"Style", "FS_SoberCombo"}, {"TextAlign", "ttaLeft"}}, 120, 40);
+        CHECK(diffCv(btnPad, btnGlass) > 100 && diffCv(btnGlass, btnCombo) > 80,
+              "FS_Pad, FS_SoberGlass and FS_SoberCombo must render distinctly!");
+        auto chkHarmor = renderOne("fl.native.checkbox", {{"CheckStyle", "VCS_Harmor"}, {"checked", true}}, 120, 32);
+        auto chkRect = renderOne("fl.native.checkbox", {{"CheckStyle", "VCS_RectangleLed"}, {"checked", true}}, 120, 32);
+        CHECK(diffCv(chkHarmor, chkRect) > 40, "VCS_Harmor and VCS_RectangleLed must render distinctly!");
+        auto xyDef = renderOne("fl.native.xy", {{"BackStyle", "QXYZBS_Default"}}, 96, 96);
+        auto xyOgun = renderOne("fl.native.xy", {{"BackStyle", "QXYZBS_Lines"}, {"CursorStyle", "QXYZCS_Ogun"}}, 96, 96);
+        CHECK(diffCv(xyDef, xyOgun) > 80, "QXYZBS_Lines+QXYZCS_Ogun must differ from QXYZBS_Default!");
+
+        // Phase 7: fl.native.enveditor tension curve, FXBlink animation, hostMode & Delphi DFM export
+        auto envA = renderOne("fl.native.enveditor", {{"points", nlohmann::ordered_json::array({{0.0, 0.0, 0.0}, {0.5, 1.0, -0.7}, {1.0, 0.0, 0.0}})}}, 200, 100);
+        auto envB = renderOne("fl.native.enveditor", {{"points", nlohmann::ordered_json::array({{0.0, 0.0, 0.0}, {0.5, 1.0,  0.8}, {1.0, 0.0, 0.0}})}}, 200, 100);
+        CHECK(diffCv(envA, envB) > 120, "fl.native.enveditor tension curve change must visibly alter pixels!");
+
+        auto renderAnimBtn = [&](float phase) {
+            fwt::ui::VectorCanvas cv(120, 40);
+            cv.clear(0xFF282E34u);
+            fwt::ui::layout::LayoutDoc d;
+            d.schema = "fui-layout/2"; d.plugin = "fx"; d.canvasW = 120; d.canvasH = 40;
+            fwt::ui::layout::WidgetSpec ws;
+            ws.id = "fx_btn"; ws.type = "fl.native.button"; ws.label = "BLINK";
+            ws.geomKind = fwt::ui::layout::WidgetGeometryKind::Rect;
+            ws.rect = {8, 8, 104, 24};
+            ws.props = {{"Style", "FS_Pad"}, {"FXType", "FX_Blink"}, {"FXBlink", true}, {"down", true}};
+            d.widgets.push_back(ws);
+            fwt::ui::layout::PreviewState st; st.animPhase = phase;
+            fwt::ui::layout::LayoutRenderer lr;
+            lr.renderStandaloneLayout(cv, d, fwt::ui::layout::ThemeSpec::makeDefaultFLTheme(), st);
+            return cv;
+        };
+        CHECK(diffCv(renderAnimBtn(0.0f), renderAnimBtn(0.37f)) > 50, "FXBlink button must animate with animPhase!");
+
+        fwt::ui::layout::LayoutDoc hmDoc;
+        hmDoc.schema = "fui-layout/2"; hmDoc.plugin = "smp_test"; hmDoc.canvasW = 400; hmDoc.canvasH = 200;
+        auto hmWinSer = fwt::ui::layout::serializeLayoutJson(hmDoc);
+        CHECK(hmWinSer.jsonText.find("\"hostMode\"") == std::string::npos, "Default hostMode=window omitted from JSON");
+        hmDoc.hostMode = "sampler";
+        fwt::ui::layout::WidgetSpec ew; ew.id = "env1"; ew.type = "fl.native.enveditor"; ew.rect = {10, 10, 180, 90};
+        hmDoc.widgets.push_back(ew);
+        auto hmSmpSer = fwt::ui::layout::serializeLayoutJson(hmDoc);
+        auto hmParsed = fwt::ui::layout::parseLayoutJson(hmSmpSer.jsonText);
+        CHECK(hmParsed.ok && hmParsed.value.hostMode == "sampler", "hostMode=sampler round-trips cleanly");
+
+        const std::string dfm = fwt::ui::layout::LayoutRenderer::generateDelphiDfmPreview(hmDoc, fwt::ui::layout::ThemeSpec::makeDefaultFLTheme());
+        CHECK(dfm.find("TFLBaseVectorForm") != std::string::npos && dfm.find("TMEnvEditor") != std::string::npos,
+              "Delphi DFM exporter emits TFLBaseVectorForm and TMEnvEditor");
+
+        auto flHostTh = fwt::ui::layout::ThemeSpec::makeDefaultFLTheme();
+        flHostTh.hostTrackColor = 0xFF22CC88u; flHostTh.hasHostTrackColor = true;
+        CHECK(flHostTh.resolveColor("@accent", 0) == 0xFFF29927u, "Default accent ignores hostTrackColor when opt-in is off");
+        flHostTh.coherence["followFLHostColors"] = true;
+        CHECK(flHostTh.resolveColor("@accent", 0) == 0xFF22CC88u, "followFLHostColors=true syncs @accent to FL trackColor");
+    }
+
+    std::cout << "  -> 9 native families OK; PEQ2 heatmap Bottom=" << botInBot
+              << " px, Top=" << topInTop << " px, FullMid=" << midInFull << " px!" << std::endl;
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -2544,10 +3098,12 @@ int main() {
     testFwtLayoutAndPhaseRotatorJsonParity();
     testDevHotReloaderAndDevBinaries();
     testKnobStylesCustomization();
+    testPhase1EngineAndLivePreview();
+    testPhase5And6NativeKitAndFLVisualizers();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
-        std::cout << "\n[ALL v0.1.20 CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
+        std::cout << "\n[ALL " << fwt::core::kVersionDisplay << " CROSS-PLATFORM SUITE TESTS PASSED 100%]" << std::endl;
         return 0;
     }
     std::cerr << "\n[TESTS FAILED: " << gFailures << "]" << std::endl;

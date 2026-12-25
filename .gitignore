@@ -23,3 +23,13 @@ CMakeUserPresets.json
 Thumbs.db
 
 build_win/
+build_mac/
+*.bak
+fl_reference/
+fl_reference_*/
+fl_sandbox/
+*.ilcontrol
+*.flstheme
+*.ilv
+*.tga
+*.ttf

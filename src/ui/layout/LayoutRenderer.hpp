@@ -45,8 +45,18 @@ public:
         const std::unordered_set<std::string>& builtinIds,
         int selectedBand = 0);
 
-    // Generates a clean read-only C++ header + resolved widget table preview for the Studio Code window
+    // Renders a single widget from LayoutDoc (used by Z-Prefix Backdrop custom z-order path).
+    static void renderSingleWidget(
+        VectorCanvas& canvas,
+        const WidgetSpec& w,
+        const ThemeSpec& theme,
+        int selectedBand = 0,
+        bool hovered = false);
+
+    // Generates a clean read-only C++ header + FL Studio SDK flags & resolved widget table
     static std::string generateCppPreview(const LayoutDoc& doc, const ThemeSpec& theme);
+    // Experimental Delphi VCL .dfm exporter compatible with Image-Line's TFLBaseVectorForm layout schema
+    static std::string generateDelphiDfmPreview(const LayoutDoc& doc, const ThemeSpec& theme);
 
 private:
     struct CompositeEntry {

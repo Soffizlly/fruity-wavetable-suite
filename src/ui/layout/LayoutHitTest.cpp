@@ -11,8 +11,8 @@ int hitTestEditorWidget(const LayoutDoc& doc, float logicalX, float logicalY, bo
     int bestZ = -1000000;
     for (int i = static_cast<int>(doc.widgets.size()) - 1; i >= 0; --i) {
         const auto& w = doc.widgets[static_cast<size_t>(i)];
-        if (w.hidden) continue;
-        if (!includeLocked && w.locked) continue;
+        if (doc.isWidgetEffectivelyHidden(w)) continue;
+        if (!includeLocked && doc.isWidgetEffectivelyLocked(w)) continue;
 
         bool hit = false;
         if (w.geomKind == WidgetGeometryKind::Circle) {
@@ -53,8 +53,40 @@ std::vector<LayoutIssue> validateLayout(
 
     std::unordered_set<std::string> paramSet(validParamNames.begin(), validParamNames.end());
 
+    // Validate folder hierarchy integrity (missing parents & cycles)
+    for (const auto& f : doc.folders) {
+        if (!f.parentId.empty()) {
+            if (!doc.findFolder(f.parentId)) {
+                issues.push_back({
+                    IssueSeverity::Error,
+                    IssueKind::InvalidHierarchy,
+                    f.id,
+                    "Folder \"" + f.id + "\" references missing parent \"" + f.parentId + "\".",
+                    "La carpeta \"" + f.id + "\" referencia una carpeta padre inexistente \"" + f.parentId + "\"."
+                });
+            } else if (doc.hasFolderCycle(f.id, f.parentId)) {
+                issues.push_back({
+                    IssueSeverity::Error,
+                    IssueKind::InvalidHierarchy,
+                    f.id,
+                    "Circular folder hierarchy involving \"" + f.id + "\".",
+                    "Ciclo en jerarquia de carpetas con \"" + f.id + "\"."
+                });
+            }
+        }
+    }
+
     for (const auto& w : doc.widgets) {
-        if (w.hidden) continue;
+        if (!w.folderId.empty() && !doc.findFolder(w.folderId)) {
+            issues.push_back({
+                IssueSeverity::Error,
+                IssueKind::InvalidHierarchy,
+                w.id,
+                "Widget \"" + w.id + "\" references missing folder \"" + w.folderId + "\".",
+                "El widget \"" + w.id + "\" referencia una carpeta inexistente \"" + w.folderId + "\"."
+            });
+        }
+        if (doc.isWidgetEffectivelyHidden(w)) continue;
         const RectI b = w.boundingRect();
 
         // Out-of-bounds check
@@ -130,12 +162,12 @@ std::vector<LayoutIssue> validateLayout(
     };
     for (size_t i = 0; i < doc.widgets.size(); ++i) {
         const auto& a = doc.widgets[i];
-        if (a.hidden || !a.isInteractive() || skipOverlap(a)) continue;
+        if (doc.isWidgetEffectivelyHidden(a) || !a.isInteractive() || skipOverlap(a)) continue;
         const RectI ra = a.boundingRect();
         const int ta = modTabOf(a);
         for (size_t j = i + 1; j < doc.widgets.size(); ++j) {
             const auto& b = doc.widgets[j];
-            if (b.hidden || !b.isInteractive() || skipOverlap(b)) continue;
+            if (doc.isWidgetEffectivelyHidden(b) || !b.isInteractive() || skipOverlap(b)) continue;
             // Adjacent FL Studio chamfered tabs intentionally overlap by a few pixels (e.g. BtnGap=-8 bevel).
             if (a.type == "fl.tab" && b.type == "fl.tab") continue;
             const int tb = modTabOf(b);
