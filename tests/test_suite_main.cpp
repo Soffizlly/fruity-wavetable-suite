@@ -42,6 +42,7 @@
 #include "EmbeddedLayouts.hpp"
 #include "../src/plugins/fruity_phat/FruityPhatPlugin.hpp"
 #include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
+#include "../src/plugins/fruity_unison_legacy/FruityUnisonLegacyPlugin.hpp"
 #include "../src/plugins/fruity_wavetable/FruityWavetablePlugin.hpp"
 #include "../src/plugins/fruity_wrap/FruityWrapPlugin.hpp"
 
@@ -910,28 +911,35 @@ void testAllSharedLibrariesAndCrossModule() {
 
     const std::filesystem::path buildDir = getExecutableDir();
 
-    ScopedPlugModule modWt, modWarp, modUni, modPhat;
-    CHECK(modWt.open(buildDir, "Fruity Wavetable"),       "Fruity Wavetable_x64 binary must load");
-    CHECK(modWarp.open(buildDir, "Fruity Warp Distortion"), "Fruity Warp Distortion_x64 binary must load");
-    CHECK(modUni.open(buildDir, "Fruity Unison"),         "Fruity Unison_x64 binary must load");
-    CHECK(modPhat.open(buildDir, "Multiband Dynamics"),   "Multiband Dynamics_x64 binary must load");
-    if (!modWt.handle || !modWarp.handle || !modUni.handle || !modPhat.handle) return;
+    ScopedPlugModule modWt, modWarp, modUni, modUniLeg, modPhat;
+    CHECK(modWt.open(buildDir, "Fruity Wavetable"),           "Fruity Wavetable_x64 binary must load");
+    CHECK(modWarp.open(buildDir, "Fruity Warp Distortion"),   "Fruity Warp Distortion_x64 binary must load");
+    CHECK(modUni.open(buildDir, "Fruity Unison"),             "Fruity Unison_x64 binary must load");
+    CHECK(modUniLeg.open(buildDir, "Fruity Unison (Legacy)"), "Fruity Unison (Legacy)_x64 binary must load");
+    CHECK(modPhat.open(buildDir, "Multiband Dynamics"),       "Multiband Dynamics_x64 binary must load");
+    if (!modWt.handle || !modWarp.handle || !modUni.handle || !modUniLeg.handle || !modPhat.handle) return;
 
     using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
-    auto cWt   = reinterpret_cast<CreateFn>(modWt.sym("CreatePlugInstance"));
-    auto cWarp = reinterpret_cast<CreateFn>(modWarp.sym("CreatePlugInstance"));
-    auto cUni  = reinterpret_cast<CreateFn>(modUni.sym("CreatePlugInstance"));
-    auto cPhat = reinterpret_cast<CreateFn>(modPhat.sym("CreatePlugInstance"));
-    CHECK(cWt && cWarp && cUni && cPhat, "All 4 native FL Studio binaries must export CreatePlugInstance");
+    auto cWt     = reinterpret_cast<CreateFn>(modWt.sym("CreatePlugInstance"));
+    auto cWarp   = reinterpret_cast<CreateFn>(modWarp.sym("CreatePlugInstance"));
+    auto cUni    = reinterpret_cast<CreateFn>(modUni.sym("CreatePlugInstance"));
+    auto cUniLeg = reinterpret_cast<CreateFn>(modUniLeg.sym("CreatePlugInstance"));
+    auto cPhat   = reinterpret_cast<CreateFn>(modPhat.sym("CreatePlugInstance"));
+    CHECK(cWt && cWarp && cUni && cUniLeg && cPhat, "All 5 native FL Studio binaries must export CreatePlugInstance");
 
-    MockFruityHost hostWt, hostWarp, hostUni, hostPhat;
-    TFruityPlug* wt   = cWt(&hostWt, 10);
-    TFruityPlug* warp = cWarp(&hostWarp, 11);
-    TFruityPlug* uni  = cUni(&hostUni, 12);
-    TFruityPlug* phat = cPhat(&hostPhat, 13);
+    MockFruityHost hostWt, hostWarp, hostUni, hostUniLeg, hostPhat;
+    TFruityPlug* wt     = cWt(&hostWt, 10);
+    TFruityPlug* warp   = cWarp(&hostWarp, 11);
+    TFruityPlug* uni    = cUni(&hostUni, 12);
+    TFruityPlug* uniLeg = cUniLeg(&hostUniLeg, 14);
+    TFruityPlug* phat   = cPhat(&hostPhat, 13);
 
     CHECK(std::string(warp->Info->LongName) == "Fruity Warp Distortion",
           "Renamed plugin LongName must be exact 'Fruity Warp Distortion'");
+    CHECK(std::string(uniLeg->Info->LongName) == "Fruity Unison (Legacy)",
+          "Frozen plugin LongName must be exact 'Fruity Unison (Legacy)'");
+    CHECK(std::string(uniLeg->Info->ShortName) == "Unison (Legacy)",
+          "Frozen plugin ShortName must be exact 'Unison (Legacy)'");
     CHECK(std::string(phat->Info->LongName) == "Multiband Dynamics",
           "Multiband plugin LongName must be exact 'Multiband Dynamics'");
 
@@ -941,16 +949,18 @@ void testAllSharedLibrariesAndCrossModule() {
           "Fruity Warp Distortion must expose 2 audio inputs (Main + Mod From) and 1 audio output in Patcher");
     CHECK(uni->Dispatcher(FPD_PreferredNumIO, 0, 0) == 1 && uni->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
           "Fruity Unison must expose 1 stereo audio input and 1 stereo audio output in Patcher");
+    CHECK(uniLeg->Dispatcher(FPD_PreferredNumIO, 0, 0) == 1 && uniLeg->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
+          "Fruity Unison (Legacy) must expose 1 stereo audio input and 1 stereo audio output in Patcher");
 
-    // Verify FPD_WindowMinMax resizability across all 4 plugins!
+    // Verify FPD_WindowMinMax resizability across all plugins!
     struct TestRectI { int32_t l, t, r, b; };
     struct TestPtI   { int32_t x, y; };
-    for (TFruityPlug* p : {wt, warp, uni, phat}) {
+    for (TFruityPlug* p : {wt, warp, uni, uniLeg, phat}) {
         TestRectI mm{};
         TestPtI   sp{};
         intptr_t ok = p->Dispatcher(FPD_WindowMinMax, reinterpret_cast<intptr_t>(&mm), reinterpret_cast<intptr_t>(&sp));
         CHECK(ok == 1 && mm.l >= 300 && mm.r > mm.l * 2,
-              "All 4 plugins must report valid High-DPI resizable FPD_WindowMinMax bounds [75%..250%]");
+              "All plugins must report valid High-DPI resizable FPD_WindowMinMax bounds [75%..250%]");
     }
 
     // Cross-DLL / Cross-Dylib yellow cable chain test: WT ==> Warp Distortion ==> Unison!
@@ -979,10 +989,11 @@ void testAllSharedLibrariesAndCrossModule() {
 
     wt->Voice_Release(vh);
     phat->DestroyObject();
+    uniLeg->DestroyObject();
     uni->DestroyObject();
     warp->DestroyObject();
     wt->DestroyObject();
-    std::cout << "  -> All 4 native binaries loaded, resized, and processed cross-module audio 100% cleanly!" << std::endl;
+    std::cout << "  -> All 5 native binaries (incl. Fruity Unison (Legacy)) loaded, resized, and processed cross-module audio 100% cleanly!" << std::endl;
 }
 
 void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
@@ -2626,8 +2637,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.29", "VersionNumber must be 0.1.29");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.29 beta", "VersionDisplay must be v0.1.29 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.30", "VersionNumber must be 0.1.30");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.30 beta", "VersionDisplay must be v0.1.30 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3282,6 +3293,112 @@ void testMicroFontSizesAndPerWidgetCustomization() {
               << " px, panel+dropdown override diff=" << surfDiff << " px" << std::endl;
 }
 
+void testFrozenUnisonLegacyImmutability() {
+    std::cout << "[TEST 13] Verifying Frozen Fruity Unison (Legacy) immutability, state compat, UI & DSP..." << std::endl;
+    MockFruityHost hUni(1301), hLeg(1302), hWt(1303);
+    fwt::plugins::FruityUnisonPlugin curUni(1301, &hUni);
+    fwt::plugins::FruityUnisonLegacyPlugin legUni(1302, &hLeg);
+
+    CHECK(std::string(legUni.Info->LongName) == "Fruity Unison (Legacy)",
+          "Legacy LongName must be 'Fruity Unison (Legacy)'");
+    CHECK(std::string(legUni.Info->ShortName) == "Unison (Legacy)",
+          "Legacy ShortName must be 'Unison (Legacy)'");
+    CHECK(legUni.Info->NumParams == 14,
+          "Legacy NumParams must remain frozen at 14");
+
+    // 1. 1:1 SaveRestoreState (.fst / FLP) compatibility from Fruity Unison -> Fruity Unison (Legacy)
+    const int vals[14] = {16, 4200, 8100, 1, 8500, -3500, 4500, 2, 1, 1, 6000, 5000, 2500, 7000};
+    for (int i = 0; i < 14; ++i) curUni.ProcessParam(i, vals[i], REC_UpdateValue);
+    MemoryIStream strm;
+    curUni.SaveRestoreState(&strm, TRUE);
+    strm.rewind();
+    legUni.SaveRestoreState(&strm, FALSE);
+    for (int i = 0; i < 14; ++i) {
+        CHECK(legUni.ProcessParam(i, 0, REC_GetValue) == vals[i],
+              "Fruity Unison (Legacy) must restore Fruity Unison param identically at idx=" + std::to_string(i));
+    }
+
+    // 2. UI render check at 1.0x and 1.5x: frozen "v0.1.29 legacy" corner label differs ONLY in bottom-right corner
+    CHECK(legUni.preferredWidth() == 520 && legUni.preferredHeight() == 322,
+          "Legacy editor dimensions must be frozen at 520x322");
+    fwt::ui::VectorCanvas cCur(520, 322), cLeg(520, 322);
+    curUni.onRender(cCur);
+    legUni.onRender(cLeg);
+
+    int outsideCornerDiff = 0;
+    int insideCornerDiff = 0;
+    int greenOrCyanPx = 0;
+    for (int y = 0; y < 322; ++y) {
+        for (int x = 0; x < 520; ++x) {
+            const uint32_t pa = cCur.pixels()[static_cast<size_t>(y) * 520 + x];
+            const uint32_t pb = cLeg.pixels()[static_cast<size_t>(y) * 520 + x];
+            if (pa != pb) {
+                if (x >= 420 && y >= 285) ++insideCornerDiff;
+                else ++outsideCornerDiff;
+            }
+            const int r = static_cast<int>((pb >> 16) & 0xFF);
+            const int g = static_cast<int>((pb >> 8) & 0xFF);
+            const int b = static_cast<int>(pb & 0xFF);
+            if (g > r + 28 && g > 90 && b < g + 40) ++greenOrCyanPx;
+        }
+    }
+    CHECK(outsideCornerDiff == 0,
+          "Frozen Fruity Unison (Legacy) UI outside version corner must have 0 differing pixels vs v0.1.29 snapshot!");
+    CHECK(insideCornerDiff > 10,
+          "Frozen Fruity Unison (Legacy) corner badge must render 'v0.1.29 legacy' (distinct from 'v0.1.30 beta')!");
+    CHECK(greenOrCyanPx == 0,
+          "Frozen Fruity Unison (Legacy) UI must keep 100% FL Orange palette (0 green/cyan pixels)");
+
+    // 1.5x High-DPI smoke render
+    cLeg.resizeLogical(520, 322, 1.5f);
+    legUni.onRender(cLeg);
+    CHECK(cLeg.physWidth() == 780 && cLeg.physHeight() == 483, "Legacy 1.5x High-DPI buffer size must be 780x483");
+
+    // 3. Standalone Default FL Mixer 16-voice stereo audio unison test
+    legUni.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    legUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 16, REC_UpdateValue);
+    legUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Detune, 3500, REC_UpdateValue);
+    legUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Mix, 10000, REC_UpdateValue);
+    legUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Width, 10000, REC_UpdateValue);
+    constexpr int kN = 4096;
+    std::vector<StereoFrame> monoIn(kN), stereoOut(kN);
+    for (int i = 0; i < kN; ++i) {
+        float s = 0.5f * std::sin(6.2831853f * 220.0f * static_cast<float>(i) / 48000.0f);
+        monoIn[i] = {s, s};
+    }
+    for (int off = 0; off < kN; off += 256) {
+        legUni.Eff_Render(reinterpret_cast<PWAV32FS>(monoIn.data() + off),
+                          reinterpret_cast<PWAV32FS>(stereoOut.data() + off), 256);
+    }
+    double sideE = 0.0;
+    for (int i = 1024; i < kN; ++i) {
+        double sd = 0.5 * (stereoOut[i].ch[0] - stereoOut[i].ch[1]);
+        sideE += sd * sd;
+    }
+    float sideRms = static_cast<float>(std::sqrt(sideE / (kN - 1024)));
+    float totalRms = computeRMS(stereoOut);
+    CHECK(totalRms > 0.10f && sideRms > 0.05f,
+          "Legacy standalone Mixer unison must spread mono audio into wide 16-voice stereo ensemble!");
+
+    // 4. Direct Patcher cable coupling with Fruity Wavetable
+    fwt::plugins::FruityWavetablePlugin wt(1303, &hWt);
+    wt.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    wt.Dispatcher(FPD_PreferredNumIO, 0, 0);
+    fwt::plugins::FruityUnisonLegacyPlugin legPatch(1304, &hLeg);
+    legPatch.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    legPatch.Dispatcher(FPD_PreferredNumIO, 0, 0);
+    std::vector<StereoFrame> bcn(256), sink(256);
+    int len = 256;
+    wt.Gen_Render(reinterpret_cast<PWAV32FS>(bcn.data()), len);
+    legPatch.Eff_Render(reinterpret_cast<PWAV32FS>(bcn.data()), reinterpret_cast<PWAV32FS>(sink.data()), 256);
+    CHECK(legPatch.isCableAutoLinked() && legPatch.linkedTargetUid() == wt.instanceUid(),
+          "Legacy Fruity Unison must auto-link to upstream Fruity Wavetable via Patcher cable tracer!");
+
+    std::cout << "  -> Frozen Legacy: state 14/14 OK, outsideCornerDiff=" << outsideCornerDiff
+              << " px, insideCornerDiff=" << insideCornerDiff << " px, mixerRms=" << totalRms
+              << ", sideRms=" << sideRms << ", cableAutoLinked=true!" << std::endl;
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -3297,6 +3414,7 @@ int main() {
     testPhase1EngineAndLivePreview();
     testPhase5And6NativeKitAndFLVisualizers();
     testMicroFontSizesAndPerWidgetCustomization();
+    testFrozenUnisonLegacyImmutability();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {

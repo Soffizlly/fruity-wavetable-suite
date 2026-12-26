@@ -14,6 +14,7 @@ $Plugins = @(
     @{ Dll = "Fruity Wavetable_x64.dll";           Dest = Join-Path $FLRoot "Plugins\Fruity\Generators\Fruity Wavetable";       Name = "Fruity Wavetable";       Optional = $false },
     @{ Dll = "Fruity Warp Distortion_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Warp Distortion";    Name = "Fruity Warp Distortion"; Optional = $false },
     @{ Dll = "Fruity Unison_x64.dll";              Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison";             Name = "Fruity Unison";          Optional = $false },
+    @{ Dll = "Fruity Unison (Legacy)_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)"; Optional = $false },
     @{ Dll = "Multiband Dynamics_x64.dll";         Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";     Optional = $false },
     @{ Dll = "Fruity Phase Rotator_x64.dll";       Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator";   Optional = $false },
     @{ Dll = "Fruity Wavetable Dev_x64.dll";       Dest = Join-Path $FLRoot "Plugins\Fruity\Generators\Fruity Wavetable Dev";   Name = "Fruity Wavetable Dev";   Optional = $true  },
@@ -55,7 +56,7 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode). Close FL Studio first if DLLs are locked."
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.29 beta into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.30 beta into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 

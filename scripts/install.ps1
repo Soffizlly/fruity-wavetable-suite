@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.27 beta) - Local Build Windows Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.30 beta) - Local Build Windows Installer
 param(
     [string]$BuildDir = (Join-Path $PSScriptRoot "..\build"),
     [switch]$IncludeDev = $true
@@ -49,6 +49,7 @@ try {
         '  @{ Dll = "Fruity Wavetable_x64.dll";       Sub = "Plugins\Fruity\Generators\Fruity Wavetable";       Name = "Fruity Wavetable";       Optional = $false },',
         '  @{ Dll = "Fruity Warp Distortion_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion";    Name = "Fruity Warp Distortion"; Optional = $false },',
         '  @{ Dll = "Fruity Unison_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison";             Name = "Fruity Unison";          Optional = $false },',
+        '  @{ Dll = "Fruity Unison (Legacy)_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)"; Optional = $false },',
         '  @{ Dll = "Multiband Dynamics_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";     Optional = $false },',
         '  @{ Dll = "Fruity Phase Rotator_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator";   Optional = $false }',
         ')',
@@ -87,7 +88,7 @@ try {
             throw "Elevated copy failed (exit code $($proc.ExitCode)). Make sure FL Studio is closed."
         }
     }
-    Write-Host "[OK] Installed v0.1.27 beta DLLs into $TargetFL" -ForegroundColor Green
+    Write-Host "[OK] Installed v0.1.30 beta DLLs into $TargetFL" -ForegroundColor Green
 } finally {
     Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
 }
