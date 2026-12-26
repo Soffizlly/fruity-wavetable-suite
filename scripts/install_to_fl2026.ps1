@@ -58,7 +58,7 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode). Close FL Studio first if DLLs are locked."
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.33 beta into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.34 beta into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 
@@ -82,4 +82,85 @@ foreach ($p in $Plugins) {
     Write-Host "Installed DLL: $dstFile" -ForegroundColor Green
 }
 
-Write-Host "`nDone! Run 'Find installed plugins' in FL Studio to refresh Fruity Wavetable under Generators." -ForegroundColor Cyan
+$sharedData = (Get-ItemProperty -Path "HKCU:\Software\Image-Line\Shared\Paths" -ErrorAction SilentlyContinue).'Shared data'
+if (-not $sharedData) { $sharedData = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Image-Line" }
+$dbRoot = Join-Path $sharedData "FL Studio\Presets\Plugin database"
+if (Test-Path $dbRoot) {
+    function New-NativeFruityFstBytes([string]$Name, [bool]$IsGen) {
+        $u16 = [Text.Encoding]::Unicode.GetBytes($Name + "`0")
+        $lenVar = New-Object System.Collections.Generic.List[byte]
+        $rem = $u16.Length
+        while ($rem -ge 0x80) { $lenVar.Add([byte](($rem -band 0x7F) -bor 0x80)); $rem = $rem -shr 7 }
+        $lenVar.Add([byte]($rem -band 0x7F))
+        $d4 = New-Object byte[] 52
+        $d4[8] = 2
+        if ($IsGen) { $d4[16] = 0x10 }
+        $p = New-Object System.Collections.Generic.List[byte]
+        $p.AddRange([byte[]]@(0xC7,0x07,0x31,0x31,0x2E,0x35,0x2E,0x35,0x00,0x1C,0x01,0xC9))
+        $p.AddRange($lenVar.ToArray())
+        $p.AddRange($u16)
+        $p.Add(0xD4); $p.Add(0x34)
+        $p.AddRange($d4)
+        $out = New-Object System.Collections.Generic.List[byte]
+        $out.AddRange([byte[]]@(0x46,0x4C,0x68,0x64,0x06,0x00,0x00,0x00,0x30,0x00,0x02,0x00,0x30,0x00,0x46,0x4C,0x64,0x74))
+        $out.AddRange([BitConverter]::GetBytes([uint32]$p.Count))
+        $out.AddRange($p.ToArray())
+        return $out.ToArray()
+    }
+    function Write-SuiteEntry([string]$Dir, [string]$Name, [bool]$IsGen, [string]$RelDll, [bool]$IsFav) {
+        New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+        $fstPath = Join-Path $Dir ($Name + ".fst")
+        $nfoPath = Join-Path $Dir ($Name + ".nfo")
+        if (Test-Path -LiteralPath $nfoPath) {
+            $it = Get-Item -LiteralPath $nfoPath -Force
+            $it.Attributes = $it.Attributes -band (-bnot [IO.FileAttributes]::Hidden)
+        }
+        [IO.File]::WriteAllBytes($fstPath, (New-NativeFruityFstBytes $Name $IsGen))
+        $cat = if ($IsGen) { "Generators" } else { "Effects" }
+        $pc = if ($IsGen) { 3 } else { 2 }
+        $pt = if ($IsGen) { 2 } else { 1 }
+        $nfo = @(
+            "fileversion=2",
+            ("ps_name=" + $Name),
+            ("ps_presetfilename=%FLPluginDBPath%\Installed\" + $cat + "\Fruity\" + $Name + ".fst"),
+            "ps_files=1",
+            ("ps_file_name_0=" + $Name),
+            ("ps_file_filename_0=%FLPath%\" + $RelDll),
+            ("ps_file_plugclass_0=" + $pc),
+            ("ps_file_type_0=" + $pt),
+            "ps_file_bitsize_0=64",
+            "ps_file_arch_0=Intel",
+            "ps_file_scanflags_0=1",
+            "ps_file_vendorname_0=Image-Line"
+        ) -join "`r`n"
+        [IO.File]::WriteAllText($nfoPath, $nfo + "`r`n", [Text.Encoding]::ASCII)
+        if (-not $IsFav) {
+            $it = Get-Item -LiteralPath $nfoPath -Force
+            $it.Attributes = $it.Attributes -bor [IO.FileAttributes]::Hidden
+        }
+    }
+    $regCount = 0
+    foreach ($p in $Plugins) {
+        $dstFile = Join-Path $p.Dest $p.Dll
+        if (-not (Test-Path $dstFile)) { continue }
+        $isGen = ($p.Dest -like "*\Generators\*")
+        $isVfx = ($p.Name -like "VFX *")
+        $cat = if ($isGen) { "Generators" } else { "Effects" }
+        $rel = $dstFile.Substring($FLRoot.Length).TrimStart('\')
+        $instDir = Join-Path $dbRoot ("Installed\" + $cat + "\Fruity")
+        Write-SuiteEntry $instDir $p.Name $isGen $rel $false
+        $favBase = Join-Path $dbRoot $cat
+        $existing = if (Test-Path $favBase) { Get-ChildItem -Path $favBase -Recurse -Force -Filter ($p.Name + ".fst") -ErrorAction SilentlyContinue | Select-Object -First 1 } else { $null }
+        if ($existing) {
+            Write-SuiteEntry $existing.DirectoryName $p.Name $isGen $rel $true
+        } elseif ($isVfx -and (Test-Path (Join-Path $dbRoot "Effects\Patcher"))) {
+            Write-SuiteEntry (Join-Path $dbRoot "Effects\Patcher") $p.Name $isGen $rel $true
+        } else {
+            Write-SuiteEntry $favBase $p.Name $isGen $rel $true
+        }
+        $regCount++
+    }
+    Write-Host "`nZero-scan registered $regCount plugins into FL Studio Plugin Database (no rescan needed)!" -ForegroundColor Green
+}
+
+Write-Host "`nDone! Restart FL Studio to use v0.1.34 beta immediately (0 scan time)." -ForegroundColor Cyan
