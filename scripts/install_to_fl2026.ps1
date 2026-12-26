@@ -15,11 +15,13 @@ $Plugins = @(
     @{ Dll = "Fruity Warp Distortion_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Warp Distortion";    Name = "Fruity Warp Distortion"; Optional = $false },
     @{ Dll = "Fruity Unison_x64.dll";              Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison";             Name = "Fruity Unison";          Optional = $false },
     @{ Dll = "Fruity Unison (Legacy)_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)"; Optional = $false },
+    @{ Dll = "VFX Unison_x64.dll";                 Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Unison";                Name = "VFX Unison";             Optional = $false },
     @{ Dll = "Multiband Dynamics_x64.dll";         Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";     Optional = $false },
     @{ Dll = "Fruity Phase Rotator_x64.dll";       Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator";   Optional = $false },
     @{ Dll = "Fruity Wavetable Dev_x64.dll";       Dest = Join-Path $FLRoot "Plugins\Fruity\Generators\Fruity Wavetable Dev";   Name = "Fruity Wavetable Dev";   Optional = $true  },
     @{ Dll = "Fruity Warp Distortion Dev_x64.dll"; Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Warp Distortion Dev";Name = "Fruity Warp Distortion Dev"; Optional = $true },
     @{ Dll = "Fruity Unison Dev_x64.dll";          Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison Dev";         Name = "Fruity Unison Dev";      Optional = $true  },
+    @{ Dll = "VFX Unison Dev_x64.dll";             Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Unison Dev";            Name = "VFX Unison Dev";         Optional = $true  },
     @{ Dll = "Multiband Dynamics Dev_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics Dev";    Name = "Multiband Dynamics Dev"; Optional = $true  },
     @{ Dll = "Fruity Phase Rotator Dev_x64.dll";   Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Phase Rotator Dev";  Name = "Fruity Phase Rotator Dev"; Optional = $true  }
 )
@@ -56,7 +58,7 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode). Close FL Studio first if DLLs are locked."
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.31 beta into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.33 beta into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 

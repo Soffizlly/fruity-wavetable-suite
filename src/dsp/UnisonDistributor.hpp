@@ -11,14 +11,22 @@ constexpr int kMaxUnisonVoices = 16;
 
 enum class UnisonStack : int {
     Off = 0,
-    Octave1x = 1,      // +12 st on alternate voices
-    Octave2x = 2,      // +12 / +24 st
-    Fifth = 3,         // +7 st on alternate voices
-    OctaveFifth = 4,   // +12 / +7 st
-    CenterSub12 = 5,   // Center anchor voice(s) -12 st
-    CenterSub24 = 6,   // Center anchor voice(s) -24 st
-    Count = 7
+    Octave1x = 1,       // +12 st on alternate voices
+    Octave2x = 2,       // +12 / +24 st
+    Fifth = 3,          // +7 st on alternate voices
+    OctaveFifth = 4,    // +12 / +7 st
+    CenterSub12 = 5,    // Center anchor voice(s) -12 st
+    CenterSub24 = 6,    // Center anchor voice(s) -24 st
+    PowerChord = 7,     // 0 / +7 / +12 / +19 st
+    MajorChord = 8,     // 0 / +4 / +7 / +12 st
+    MinorChord = 9,     // 0 / +3 / +7 / +12 st
+    HarmonicSeries = 10,// Natural harmonics 1x..8x (12*log2(1..8))
+    OddHarmonics = 11,  // Odd harmonics 1x,3x..15x (12*log2(1,3..15))
+    Count = 12
 };
+
+inline constexpr int kUnisonStackCount = static_cast<int>(UnisonStack::Count);
+inline constexpr int kUnisonStackMax   = kUnisonStackCount - 1;
 
 enum class UnisonMode : int {
     Linear = 0,
@@ -67,14 +75,19 @@ struct UnisonDistribution {
 
 inline const char* UnisonStackName(UnisonStack s) noexcept {
     switch (s) {
-        case UnisonStack::Off:         return "Off";
-        case UnisonStack::Octave1x:    return "12 (1x)";
-        case UnisonStack::Octave2x:    return "12+24 (2x)";
-        case UnisonStack::Fifth:       return "7 (Fifth)";
-        case UnisonStack::OctaveFifth: return "12+7";
-        case UnisonStack::CenterSub12: return "Center -12";
-        case UnisonStack::CenterSub24: return "Center -24";
-        default:                       return "Off";
+        case UnisonStack::Off:            return "Off";
+        case UnisonStack::Octave1x:       return "12 (1x)";
+        case UnisonStack::Octave2x:       return "12+24 (2x)";
+        case UnisonStack::Fifth:          return "7 (Fifth)";
+        case UnisonStack::OctaveFifth:    return "12+7";
+        case UnisonStack::CenterSub12:    return "Center -12";
+        case UnisonStack::CenterSub24:    return "Center -24";
+        case UnisonStack::PowerChord:     return "Power 0+7";
+        case UnisonStack::MajorChord:     return "Major Triad";
+        case UnisonStack::MinorChord:     return "Minor Triad";
+        case UnisonStack::HarmonicSeries: return "Harm 1..8x";
+        case UnisonStack::OddHarmonics:   return "Odd 1..15x";
+        default:                          return "Off";
     }
 }
 
@@ -238,6 +251,50 @@ inline UnisonDistribution ComputeUnisonDistribution(const UnisonParams& up, uint
             case UnisonStack::CenterSub24:
                 if (isCenter) { stackSt = -24.0f; layer = 1; }
                 break;
+            case UnisonStack::PowerChord: {
+                static constexpr float kIntervals[4] = {0.0f, 7.0f, 12.0f, 19.0f};
+                const int idx = (N >= 8) ? (i / 2) : i;
+                const int slot = idx % 4;
+                stackSt = kIntervals[slot];
+                layer = (slot == 0) ? 0 : ((slot & 1) ? 1 : 2);
+                break;
+            }
+            case UnisonStack::MajorChord: {
+                static constexpr float kIntervals[4] = {0.0f, 4.0f, 7.0f, 12.0f};
+                const int idx = (N >= 8) ? (i / 2) : i;
+                const int slot = idx % 4;
+                stackSt = kIntervals[slot];
+                layer = (slot == 0) ? 0 : ((slot & 1) ? 1 : 2);
+                break;
+            }
+            case UnisonStack::MinorChord: {
+                static constexpr float kIntervals[4] = {0.0f, 3.0f, 7.0f, 12.0f};
+                const int idx = (N >= 8) ? (i / 2) : i;
+                const int slot = idx % 4;
+                stackSt = kIntervals[slot];
+                layer = (slot == 0) ? 0 : ((slot & 1) ? 1 : 2);
+                break;
+            }
+            case UnisonStack::HarmonicSeries: {
+                static constexpr float kIntervals[8] = {
+                    0.0f, 12.0f, 19.019550f, 24.0f, 27.863137f, 31.019550f, 33.688259f, 36.0f
+                };
+                const int idx = (N >= 16) ? (i / 2) : i;
+                const int slot = idx % 8;
+                stackSt = kIntervals[slot];
+                layer = (slot == 0) ? 0 : ((slot & 1) ? 1 : 2);
+                break;
+            }
+            case UnisonStack::OddHarmonics: {
+                static constexpr float kIntervals[8] = {
+                    0.0f, 19.019550f, 27.863137f, 33.688259f, 38.039100f, 41.513179f, 44.405277f, 46.882687f
+                };
+                const int idx = (N >= 16) ? (i / 2) : i;
+                const int slot = idx % 8;
+                stackSt = kIntervals[slot];
+                layer = (slot == 0) ? 0 : ((slot & 1) ? 1 : 2);
+                break;
+            }
             default:
                 break;
         }
@@ -253,9 +310,14 @@ inline UnisonDistribution ComputeUnisonDistribution(const UnisonParams& up, uint
         } else {
             float side = 1.0f;
             if (N % 2 == 0) {
-                int bit = (up.stack == UnisonStack::Octave1x || up.stack == UnisonStack::Fifth)
-                    ? (((i / 2) + (i & 1)) & 1)
-                    : (i & 1);
+                int bit = 0;
+                if (up.stack == UnisonStack::Octave1x || up.stack == UnisonStack::Fifth) {
+                    const int mirror = (i < N / 2) ? i : (N - 1 - i);
+                    bit = ((mirror / 2) + (mirror & 1)) & 1;
+                    if (i >= N / 2) bit ^= 1;
+                } else {
+                    bit = (i & 1);
+                }
                 // Exact Xfer Serum 16-voice alternating polarity (R, L, R, L from lowest to highest detuned voice)
                 side = (bit == 0) ? +1.0f : -1.0f;
             } else {

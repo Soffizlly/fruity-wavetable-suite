@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -43,6 +44,7 @@
 #include "../src/plugins/fruity_phat/FruityPhatPlugin.hpp"
 #include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
 #include "../src/plugins/fruity_unison_legacy/FruityUnisonLegacyPlugin.hpp"
+#include "../src/plugins/vfx_unison/VfxUnisonPlugin.hpp"
 #include "../src/plugins/fruity_wavetable/FruityWavetablePlugin.hpp"
 #include "../src/plugins/fruity_wrap/FruityWrapPlugin.hpp"
 
@@ -911,27 +913,30 @@ void testAllSharedLibrariesAndCrossModule() {
 
     const std::filesystem::path buildDir = getExecutableDir();
 
-    ScopedPlugModule modWt, modWarp, modUni, modUniLeg, modPhat;
+    ScopedPlugModule modWt, modWarp, modUni, modUniLeg, modVfxUni, modPhat;
     CHECK(modWt.open(buildDir, "Fruity Wavetable"),           "Fruity Wavetable_x64 binary must load");
     CHECK(modWarp.open(buildDir, "Fruity Warp Distortion"),   "Fruity Warp Distortion_x64 binary must load");
     CHECK(modUni.open(buildDir, "Fruity Unison"),             "Fruity Unison_x64 binary must load");
     CHECK(modUniLeg.open(buildDir, "Fruity Unison (Legacy)"), "Fruity Unison (Legacy)_x64 binary must load");
+    CHECK(modVfxUni.open(buildDir, "VFX Unison"),             "VFX Unison_x64 binary must load");
     CHECK(modPhat.open(buildDir, "Multiband Dynamics"),       "Multiband Dynamics_x64 binary must load");
-    if (!modWt.handle || !modWarp.handle || !modUni.handle || !modUniLeg.handle || !modPhat.handle) return;
+    if (!modWt.handle || !modWarp.handle || !modUni.handle || !modUniLeg.handle || !modVfxUni.handle || !modPhat.handle) return;
 
     using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
     auto cWt     = reinterpret_cast<CreateFn>(modWt.sym("CreatePlugInstance"));
     auto cWarp   = reinterpret_cast<CreateFn>(modWarp.sym("CreatePlugInstance"));
     auto cUni    = reinterpret_cast<CreateFn>(modUni.sym("CreatePlugInstance"));
     auto cUniLeg = reinterpret_cast<CreateFn>(modUniLeg.sym("CreatePlugInstance"));
+    auto cVfxUni = reinterpret_cast<CreateFn>(modVfxUni.sym("CreatePlugInstance"));
     auto cPhat   = reinterpret_cast<CreateFn>(modPhat.sym("CreatePlugInstance"));
-    CHECK(cWt && cWarp && cUni && cUniLeg && cPhat, "All 5 native FL Studio binaries must export CreatePlugInstance");
+    CHECK(cWt && cWarp && cUni && cUniLeg && cVfxUni && cPhat, "All 6 native FL Studio binaries must export CreatePlugInstance");
 
-    MockFruityHost hostWt, hostWarp, hostUni, hostUniLeg, hostPhat;
+    MockFruityHost hostWt, hostWarp, hostUni, hostUniLeg, hostVfxUni, hostPhat;
     TFruityPlug* wt     = cWt(&hostWt, 10);
     TFruityPlug* warp   = cWarp(&hostWarp, 11);
     TFruityPlug* uni    = cUni(&hostUni, 12);
     TFruityPlug* uniLeg = cUniLeg(&hostUniLeg, 14);
+    TFruityPlug* vfxUni = cVfxUni(&hostVfxUni, 15);
     TFruityPlug* phat   = cPhat(&hostPhat, 13);
 
     CHECK(std::string(warp->Info->LongName) == "Fruity Warp Distortion",
@@ -940,6 +945,10 @@ void testAllSharedLibrariesAndCrossModule() {
           "Frozen plugin LongName must be exact 'Fruity Unison (Legacy)'");
     CHECK(std::string(uniLeg->Info->ShortName) == "Unison (Legacy)",
           "Frozen plugin ShortName must be exact 'Unison (Legacy)'");
+    CHECK(std::string(vfxUni->Info->LongName) == "VFX Unison",
+          "VFX plugin LongName must be exact 'VFX Unison'");
+    CHECK(vfxUni->Info->NumOutVoices == 1 && (vfxUni->Info->Flags & FPF_VFX) != 0,
+          "VFX Unison must declare FPF_VFX and NumOutVoices == 1");
     CHECK(std::string(phat->Info->LongName) == "Multiband Dynamics",
           "Multiband plugin LongName must be exact 'Multiband Dynamics'");
 
@@ -951,11 +960,15 @@ void testAllSharedLibrariesAndCrossModule() {
           "Fruity Unison must expose 1 stereo audio input and 1 stereo audio output in Patcher");
     CHECK(uniLeg->Dispatcher(FPD_PreferredNumIO, 0, 0) == 1 && uniLeg->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
           "Fruity Unison (Legacy) must expose 1 stereo audio input and 1 stereo audio output in Patcher");
+    CHECK(vfxUni->Dispatcher(FPD_PreferredNumIO, 0, 0) == -1 &&
+          vfxUni->Dispatcher(FPD_PreferredNumIO, 1, 0) == -1 &&
+          vfxUni->Dispatcher(FPD_PreferredNumIO, 2, 0) == 1,
+          "VFX Unison must expose 0 audio inputs, 0 audio outputs, and 1 green voice output in Patcher");
 
     // Verify FPD_WindowMinMax resizability across all plugins!
     struct TestRectI { int32_t l, t, r, b; };
     struct TestPtI   { int32_t x, y; };
-    for (TFruityPlug* p : {wt, warp, uni, uniLeg, phat}) {
+    for (TFruityPlug* p : {wt, warp, uni, uniLeg, vfxUni, phat}) {
         TestRectI mm{};
         TestPtI   sp{};
         intptr_t ok = p->Dispatcher(FPD_WindowMinMax, reinterpret_cast<intptr_t>(&mm), reinterpret_cast<intptr_t>(&sp));
@@ -989,11 +1002,12 @@ void testAllSharedLibrariesAndCrossModule() {
 
     wt->Voice_Release(vh);
     phat->DestroyObject();
+    vfxUni->DestroyObject();
     uniLeg->DestroyObject();
     uni->DestroyObject();
     warp->DestroyObject();
     wt->DestroyObject();
-    std::cout << "  -> All 5 native binaries (incl. Fruity Unison (Legacy)) loaded, resized, and processed cross-module audio 100% cleanly!" << std::endl;
+    std::cout << "  -> All 6 native binaries (incl. VFX Unison & Fruity Unison (Legacy)) loaded, resized, and processed cleanly!" << std::endl;
 }
 
 void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
@@ -1451,6 +1465,16 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison must rasterize at exact 780x483");
     CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.15 Unison High-DPI");
 
+    MockFruityHost hostVfxUni;
+    fwt::plugins::VfxUnisonPlugin vfxUnison(6, &hostVfxUni);
+    vfxUnison.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 16, REC_UpdateValue);
+    fwt::ui::VectorCanvas cVfxUni;
+    cVfxUni.resizeLogical(vfxUnison.preferredWidth(), vfxUnison.preferredHeight(), 1.5f);
+    vfxUnison.onRender(cVfxUni);
+    cVfxUni.drawResizeCornerGrip(false, vfxUnison.resizeGripAccentColor());
+    CHECK(cVfxUni.physWidth() == 780 && cVfxUni.physHeight() == 483, "1.5x High-DPI VFX Unison must rasterize at exact 780x483");
+    CHECK(cVfxUni.saveToBmp((outDir / "v0133_vfx_unison_hidpi.bmp").string()), "Save v0.1.33 VFX Unison High-DPI");
+
     fwt::ui::VectorCanvas cMbd;
     cMbd.resizeLogical(mbd.preferredWidth(), mbd.preferredHeight(), 1.5f);
     mbd.onRender(cMbd);
@@ -1477,6 +1501,7 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     benchFrames("Fruity Wavetable 2D", wt1, cWt2d);
     benchFrames("Fruity Warp Distortion", warp, cWarp);
     benchFrames("Fruity Unison", unison, cUni);
+    benchFrames("VFX Unison", vfxUnison, cVfxUni);
     benchFrames("Multiband Dynamics", mbd, cMbd);
 
     // Verify dynamic FL Studio hover cursors (including Oct/Sem/Fin/Crs DigiWheels & labels + continuous hidden-drag trigger!)
@@ -1551,7 +1576,8 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     verifyZeroGreenOrCyan(cWt2d, "Fruity Wavetable 2D");
     verifyZeroGreenOrCyan(cWt3d, "Fruity Wavetable 3D High-DPI");
     verifyZeroGreenOrCyan(cWarp, "Fruity Warp Distortion High-DPI");
-    verifyZeroGreenOrCyan(cUni,  "Fruity Unison High-DPI");
+    verifyZeroGreenOrCyan(cUni,    "Fruity Unison High-DPI");
+    verifyZeroGreenOrCyan(cVfxUni, "VFX Unison High-DPI");
 }
 
 void testSubBlockKnobSweepsAndSerumUnison1to1() {
@@ -2422,17 +2448,18 @@ void testDevHotReloaderAndDevBinaries() {
 #endif
     fs::remove_all(tmpRoot, ec);
 
-    // Verify all 5 compiled * Dev binaries exist and expose ' Dev' in LongName
+    // Verify all 6 compiled * Dev binaries exist and expose ' Dev' in LongName
     const fs::path exeDir = getExecutableDir();
-    static const char* const kDevNames[5] = {
+    static const char* const kDevNames[6] = {
         "Fruity Wavetable Dev",
         "Fruity Warp Distortion Dev",
         "Fruity Unison Dev",
+        "VFX Unison Dev",
         "Multiband Dynamics Dev",
         "Fruity Phase Rotator Dev"
     };
     MockFruityHost dh(44);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
 #ifdef __APPLE__
         const fs::path binPath = exeDir / (std::string(kDevNames[i]) + "_x64.dylib");
         CHECK(fs::exists(binPath), std::string("Missing Dev dylib: ") + binPath.string());
@@ -2471,7 +2498,325 @@ void testDevHotReloaderAndDevBinaries() {
         if (mod) FreeLibrary(mod);
 #endif
     }
-    std::cout << "  -> DevLayoutHotReloader diff=" << diffPx << " px, theme reload OK, 5/5 '* Dev' binaries verified!" << std::endl;
+    std::cout << "  -> DevLayoutHotReloader diff=" << diffPx << " px, theme reload OK, 6/6 '* Dev' binaries verified!" << std::endl;
+}
+
+void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
+    std::cout << "\n[TEST 16] VFX Unison (Universal Patcher Voice Multiplier) + 12 Clean-Room UnisonStack Modes..." << std::endl;
+
+    // 1. Verify all 12 UnisonStack modes (0..11, incl. Vital-inspired Power/Major/Minor/Harmonic/Odd)
+    CHECK(fwt::dsp::kUnisonStackCount == 12 && fwt::dsp::kUnisonStackMax == 11,
+          "UnisonStack must expose all 12 modes (0..11)!");
+    for (int s = 0; s < fwt::dsp::kUnisonStackCount; ++s) {
+        fwt::dsp::UnisonParams up;
+        up.voices = 16;
+        up.detune = 0.25f;
+        up.uniBlend = 0.75f;
+        up.rangeSemitones = 2;
+        up.width = 1.0f;
+        up.panFan = 1.0f;
+        up.stack = static_cast<fwt::dsp::UnisonStack>(s);
+        const auto dist = fwt::dsp::ComputeUnisonDistribution(up, 2026u);
+        double pL = 0.0, pR = 0.0;
+        for (int u = 0; u < dist.count; ++u) {
+            const auto& vd = dist.voices[u];
+            CHECK(std::isfinite(vd.pitchOffsetSemitones) && std::isfinite(vd.gainL) && std::isfinite(vd.gainR),
+                  "UnisonStack distribution must be finite!");
+            pL += static_cast<double>(vd.gainL) * vd.gainL;
+            pR += static_cast<double>(vd.gainR) * vd.gainR;
+        }
+        const double totalP = pL + pR;
+        CHECK(totalP > 0.5 && std::fabs(pL - pR) < 0.05 * totalP,
+              std::string("Stack mode must have balanced stereo L/R power at 16 voices: ") +
+              fwt::dsp::UnisonStackName(up.stack));
+    }
+    // Check exact Major Triad intervals (0, +4, +7, +12) at 16 voices with detune=0
+    {
+        fwt::dsp::UnisonParams up;
+        up.voices = 16; up.detune = 0.0f; up.width = 1.0f; up.stack = fwt::dsp::UnisonStack::MajorChord;
+        const auto dist = fwt::dsp::ComputeUnisonDistribution(up, 1u);
+        CHECK(std::fabs(dist.voices[0].pitchOffsetSemitones - 0.0f) < 1e-4f &&
+              std::fabs(dist.voices[2].pitchOffsetSemitones - 4.0f) < 1e-4f &&
+              std::fabs(dist.voices[4].pitchOffsetSemitones - 7.0f) < 1e-4f &&
+              std::fabs(dist.voices[6].pitchOffsetSemitones - 12.0f) < 1e-4f,
+              "MajorChord stack must pair exact 0/+4/+7/+12 semitone intervals!");
+    }
+
+    // 2. MockVfxPatcherHost chaining VFX Unison (16v) ==> native FruityWavetablePlugin (0.00 ms latency)
+    struct SubVoiceRec {
+        TOutVoiceHandle outHandle = FVH_Null;
+        TVoiceHandle genHandle = FVH_Null;
+        TVoiceParams* vp = nullptr;
+        intptr_t subTag = 0;
+        bool alive = false;
+    };
+
+    class MockVfxPatcherHost final : public TFruityPlugHost {
+    public:
+        fwt::plugins::VfxUnisonPlugin* vfx = nullptr;
+        fwt::plugins::FruityWavetablePlugin* gen = nullptr;
+        std::vector<SubVoiceRec> subs;
+        int nextHandle = 1;
+        int upstreamKills = 0;
+        int doubleKillErrors = 0;
+
+        MockVfxPatcherHost() {
+            HostVersion = 24000000; Flags = 0; AppHandle = 0;
+            std::memset(WaveTables, 0, sizeof(WaveTables));
+            std::memset(TempBuffers, 0, sizeof(TempBuffers));
+            std::memset(Reserved, 0, sizeof(Reserved));
+        }
+
+        intptr_t _stdcall Dispatcher(TPluginTag, intptr_t ID, intptr_t Index, intptr_t) override {
+            if (ID == FHD_GetContextInfo && Index == CI_TrackIndex) return -1;
+            return 0;
+        }
+        void _stdcall OnParamChanged(TPluginTag, int, int) override {}
+        void _stdcall OnHint(TPluginTag, char*) override {}
+        void _stdcall ComputeLRVol_Old(float& L, float& R, int, float V) override { L = R = V; }
+        void _stdcall Voice_Release(intptr_t) override {}
+        void _stdcall Voice_Kill(intptr_t Sender, BOOL) override {
+            // Distinguish downstream generator finishing a sub-voice vs VFX Unison finishing a parent note!
+            for (auto& r : subs) {
+                if (r.alive && r.subTag == Sender) {
+                    r.alive = false;
+                    if (vfx) vfx->OutputVoice_Kill(Sender);
+                    return;
+                }
+            }
+            ++upstreamKills;
+        }
+        int _stdcall Voice_ProcessEvent(intptr_t, intptr_t, intptr_t, intptr_t) override { return 0; }
+        void _stdcall LockMix_Old() override {}
+        void _stdcall UnlockMix_Old() override {}
+        void _stdcall MIDIOut_Delayed(TPluginTag, intptr_t) override {}
+        void _stdcall MIDIOut(TPluginTag, intptr_t) override {}
+        void _stdcall AddWave_32FM_32FS_Ramp(void*, void*, int, float, float, float&, float&) override {}
+        void _stdcall AddWave_32FS_32FS_Ramp(void*, void*, int, float, float, float&, float&) override {}
+        bool _stdcall LoadSample(TSampleHandle&, char*, PWaveFormatExtensible, int) override { return false; }
+        void* _stdcall GetSampleData(TSampleHandle, int&) override { return nullptr; }
+        void _stdcall CloseSample(TSampleHandle) override {}
+        int _stdcall GetSongMixingTime() override { return 0; }
+        double _stdcall GetSongMixingTime_A() override { return 0.0; }
+        double _stdcall GetSongPlayingTime() override { return 0.0; }
+        void _stdcall OnControllerChanged(TPluginTag, intptr_t, intptr_t) override {}
+        void* _stdcall GetSendBuffer(intptr_t) override { return nullptr; }
+        void _stdcall PlugMsg_Delayed(TPluginTag, intptr_t) override {}
+        void _stdcall PlugMsg_Kill(TPluginTag, intptr_t) override {}
+        void _stdcall GetSampleInfo(TSampleHandle, PSampleInfo) override {}
+        void _stdcall DistWave_32FM(int, int, void*, int, float, float, float) override {}
+        void* _stdcall GetMixBuffer(int) override { return nullptr; }
+        void* _stdcall GetInsBuffer(TPluginTag, int) override { return nullptr; }
+        BOOL _stdcall PromptEdit(int, int, char*, char*, int&) override { return FALSE; }
+        void _stdcall SuspendOutput_Old() override {}
+        void _stdcall ResumeOutput_Old() override {}
+        void _stdcall GetSampleRegion(TSampleHandle, int, PSampleRegion) override {}
+        void _stdcall ComputeLRVol(float& L, float& R, float Pan, float V) override {
+            const float a = (std::clamp(Pan, -1.0f, 1.0f) + 1.0f) * 0.7853981633974483f;
+            L = V * std::cos(a);
+            R = V * std::sin(a);
+        }
+        void _stdcall LockPlugin(TPluginTag) override {}
+        void _stdcall UnlockPlugin(TPluginTag) override {}
+        void _stdcall LockMix_Shared_Old() override {}
+        void _stdcall UnlockMix_Shared_Old() override {}
+        void _stdcall GetInBuffer(TPluginTag, intptr_t, PIOBuffer IBuffer) override {
+            if (IBuffer) { IBuffer->Buffer = nullptr; IBuffer->Flags = 0; }
+        }
+        void _stdcall GetOutBuffer(TPluginTag, intptr_t, PIOBuffer) override {}
+        TOutVoiceHandle _stdcall TriggerOutputVoice(TVoiceParams* vp, intptr_t, intptr_t SetTag) override {
+            TOutVoiceHandle oh = nextHandle++;
+            TVoiceHandle gh = gen ? gen->TriggerVoice(vp, SetTag) : FVH_Null;
+            subs.push_back({oh, gh, vp, SetTag, true});
+            return oh;
+        }
+        void _stdcall OutputVoice_Release(TOutVoiceHandle Handle) override {
+            for (auto& r : subs) {
+                if (r.outHandle == Handle) {
+                    if (r.alive && gen && r.genHandle != FVH_Null) gen->Voice_Release(r.genHandle);
+                    return;
+                }
+            }
+        }
+        void _stdcall OutputVoice_Kill(TOutVoiceHandle Handle) override {
+            for (auto& r : subs) {
+                if (r.outHandle == Handle) {
+                    if (!r.alive) { ++doubleKillErrors; return; }
+                    r.alive = false;
+                    if (gen && r.genHandle != FVH_Null) gen->Voice_Kill(r.genHandle);
+                    return;
+                }
+            }
+            ++doubleKillErrors;
+        }
+        int _stdcall OutputVoice_ProcessEvent(TOutVoiceHandle, intptr_t, intptr_t, intptr_t) override { return 0; }
+        BOOL _stdcall PromptEdit_Ex(int, int, const char*, char*, int&, int&, int&, int, int) override { return FALSE; }
+        void _stdcall SuspendOutput(TPluginTag) override {}
+        void _stdcall ResumeOutput(TPluginTag) override {}
+    };
+
+    MockVfxPatcherHost pHost;
+    fwt::plugins::VfxUnisonPlugin vfx(1601, &pHost);
+    fwt::plugins::FruityWavetablePlugin wtGen(1602, &pHost);
+    pHost.vfx = &vfx;
+    pHost.gen = &wtGen;
+
+    vfx.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    wtGen.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    const float spt = 250.0f;
+    vfx.Dispatcher(FPD_SetSamplesPerTick, 0, static_cast<intptr_t>(std::bit_cast<uint32_t>(spt)));
+
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 16, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Detune, 2500, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_UniBlend, 7500, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Range, 2, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Width, 10000, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_PanFan, 10000, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_ModXSpread, 8000, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_ModYSpread, -6000, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 0, REC_UpdateValue);
+
+    // 2a. Verify 3-note triad (48 simultaneous voices) multiplication capacity inside VFX Unison (no downstream poly cap)
+    TVoiceParams pVp[3]{};
+    const float triadCents[3] = {-2200.0f, -1900.0f, -1500.0f}; // relative to C5
+    TVoiceHandle parentHandles[3]{};
+    for (int k = 0; k < 3; ++k) {
+        pVp[k].InitLevels  = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
+        pVp[k].FinalLevels = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
+        parentHandles[k] = vfx.TriggerVoice(&pVp[k], 500 + k);
+    }
+    CHECK(pHost.subs.size() == 48 && vfx.activeNoteCount() == 3 && vfx.activeSubVoiceCount() == 48,
+          "3-note chord through 16-voice VFX Unison must spawn exactly 48 downstream voices!");
+
+    // Check Serum 1:1 pitch spread, R/L/R/L polarity, +1.54 dB total stereo power, and Mod X/Y spread on note 0
+    const double targetMaxCents = 200.0 * std::pow(0.25, 1.25); // 35.35534c
+    double volSqSum = 0.0;
+    double maxCentErr = 0.0;
+    int panPolarityOk = 0;
+    for (int u = 0; u < 16; ++u) {
+        const auto& lv = pHost.subs[static_cast<size_t>(u)].vp->FinalLevels;
+        const double expCents = triadCents[0] + (2.0 * static_cast<double>(u) / 15.0 - 1.0) * targetMaxCents;
+        maxCentErr = std::max(maxCentErr, std::fabs(static_cast<double>(lv.Pitch) - expCents));
+        const float expPan = ((u & 1) == 0) ? +1.0f : -1.0f;
+        if (std::fabs(lv.Pan - expPan) < 1e-4f) ++panPolarityOk;
+        volSqSum += static_cast<double>(lv.Vol) * lv.Vol;
+    }
+    const double gainDb = 10.0 * std::log10(volSqSum);
+    const double targetDb = 20.0 * 0.064 * std::log10(16.0); // +1.541 dB
+    CHECK(maxCentErr < 0.01, "VFX Unison sub-voice pitches must match Serum within 0.01 cents!");
+    CHECK(panPolarityOk == 16, "VFX Unison must emit exact alternating R/L/R/L pan polarity!");
+    CHECK(std::fabs(gainDb - targetDb) < 0.05, "VFX Unison equal-power Vol sum must match Serum +1.54 dB loudness law!");
+    CHECK(pHost.subs[0].vp->FinalLevels.FCut < pHost.subs[15].vp->FinalLevels.FCut &&
+          pHost.subs[0].vp->FinalLevels.FRes > pHost.subs[15].vp->FinalLevels.FRes,
+          "VFX Unison Mod X (+80%) and Mod Y (-60%) filter spread must be monotonic across 16 voices!");
+
+    // Release 3rd note so we test real downstream audio + OutputVoice_Kill handshake with 2*16 == 32 == kMaxPolyNotes (zero voice steal!)
+    vfx.Voice_Kill(parentHandles[2]);
+    vfx.Dispatcher(FPD_Flush, 0, 0);
+    wtGen.Dispatcher(FPD_Flush, 0, 0);
+    pHost.subs.clear();
+    pHost.upstreamKills = 0;
+    pHost.doubleKillErrors = 0;
+
+    // 2b. Live 2-note interval (32 downstream voices == FruityWavetablePlugin kMaxPolyNotes)
+    for (int k = 0; k < 2; ++k) {
+        pVp[k].InitLevels  = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
+        pVp[k].FinalLevels = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
+        parentHandles[k] = vfx.TriggerVoice(&pVp[k], 600 + k);
+    }
+    CHECK(pHost.subs.size() == 32 && vfx.activeNoteCount() == 2 && vfx.activeSubVoiceCount() == 32,
+          "2-note interval through 16-voice VFX Unison must spawn exactly 32 downstream voices!");
+
+    // Render stereo audio through downstream generator & verify click-free sample 0 + wide stereo + fast attack
+    std::vector<StereoFrame> outBuf(4096);
+    int len = 4096;
+    wtGen.Gen_Render(reinterpret_cast<PWAV32FS>(outBuf.data()), len);
+    CHECK(len == 4096 && std::fabs(outBuf[0].ch[0]) < 1e-5f && std::fabs(outBuf[0].ch[1]) < 1e-5f,
+          "Downstream generator sample 0 through VFX Unison must be 0.0000 (click-free)!");
+    double pL = 0.0, pR = 0.0, pLR = 0.0;
+    for (size_t i = 256; i < outBuf.size(); ++i) {
+        pL += static_cast<double>(outBuf[i].ch[0]) * outBuf[i].ch[0];
+        pR += static_cast<double>(outBuf[i].ch[1]) * outBuf[i].ch[1];
+        pLR += static_cast<double>(outBuf[i].ch[0]) * outBuf[i].ch[1];
+    }
+    const double corr = pLR / (std::sqrt(pL * pR) + 1e-18);
+    CHECK(computeRMS(outBuf) > 0.05f && std::fabs(corr) < 0.35,
+          "VFX Unison chord audio must be strong and wide stereo!");
+
+    // Live Piano Roll Slide-Note / Pitch-Bend + Analog Drift tracking in NewTick()
+    const float prevP0 = pHost.subs[0].vp->FinalLevels.Pitch;
+    pVp[0].FinalLevels.Pitch += 1200.0f; // +1 octave Slide Note!
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Drift, 5000, REC_UpdateValue);
+    vfx.NewTick();
+    CHECK(std::fabs((pHost.subs[0].vp->FinalLevels.Pitch - prevP0) - 1200.0f) < 5.0f,
+          "VFX Unison NewTick() must track live Piano Roll Slide-Note pitch shifts in-place!");
+
+    // Release both notes & drain downstream release envelope -> verify OutputVoice_Kill handshake & 0 double-kills
+    for (int k = 0; k < 2; ++k) vfx.Voice_Release(parentHandles[k]);
+    for (int blk = 0; blk < 16; ++blk) {
+        int bLen = 256;
+        wtGen.Gen_Render(reinterpret_cast<PWAV32FS>(outBuf.data()), bLen);
+    }
+    vfx.Dispatcher(FPD_Flush, 0, 0);
+    CHECK(pHost.upstreamKills == 2, "Both parent notes must notify upstream Voice_Kill once all 16 sub-voices finish!");
+    CHECK(pHost.doubleKillErrors == 0, "OutputVoice_Kill handshake must prevent ALL double-kill errors!");
+    CHECK(vfx.activeNoteCount() == 0 && vfx.activeSubVoiceCount() == 0,
+          "VFX Unison active counters must return to 0 after release & flush!");
+
+    // 3. Micro Strum test (STRUM = 20 ms, 120 samples/tick = 2.5 ms/tick)
+    pHost.subs.clear();
+    pHost.upstreamKills = 0;
+    const float strumSpt = 120.0f;
+    vfx.Dispatcher(FPD_SetSamplesPerTick, 0, static_cast<intptr_t>(std::bit_cast<uint32_t>(strumSpt)));
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 8000, REC_UpdateValue); // 20 ms
+    TVoiceParams sVp{};
+    sVp.InitLevels = sVp.FinalLevels = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
+    TVoiceHandle sH = vfx.TriggerVoice(&sVp, 900);
+    const size_t t0Count = pHost.subs.size();
+    CHECK(t0Count >= 2 && t0Count < 16, "Micro Strum must trigger center anchor voices immediately & stagger outer voices!");
+    for (int tick = 0; tick < 16; ++tick) vfx.NewTick();
+    CHECK(pHost.subs.size() == 16, "Micro Strum must finish triggering all 16/16 sub-voices after subsequent ticks!");
+    vfx.Voice_Kill(sH);
+    CHECK(pHost.doubleKillErrors == 0, "Micro Strum Voice_Kill must produce 0 double-kills!");
+
+    // 4. SaveRestoreState round-trip (incl. Vital-inspired OddHarmonics stack = 11) + Layout JSON 0-pixel-diff parity
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 12, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Stack, static_cast<int>(fwt::dsp::UnisonStack::OddHarmonics), REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 4200, REC_UpdateValue);
+    vfx.ProcessParam(fwt::plugins::kVfxUniParam_ModXSpread, -3500, REC_UpdateValue);
+    MemoryIStream mem;
+    vfx.SaveRestoreState(&mem, TRUE);
+    mem.rewind();
+    fwt::plugins::VfxUnisonPlugin vfxReloaded(1603, &pHost);
+    vfxReloaded.SaveRestoreState(&mem, FALSE);
+    CHECK(vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 0, REC_GetValue) == 12 &&
+          vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_Stack, 0, REC_GetValue) == 11 &&
+          vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 0, REC_GetValue) == 4200 &&
+          vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_ModXSpread, 0, REC_GetValue) == -3500,
+          "VFX Unison SaveRestoreState must round-trip all 14 parameters including Vital stacks!");
+
+    auto lr = fwt::ui::layout::parseLayoutJson(fwt::ui::layout::embedded::kLayout_vfx_unison);
+    auto th = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_default);
+    CHECK(lr.ok && th.ok, "Embedded vfx_unison layout & theme must parse cleanly!");
+    std::vector<std::string> paramNames;
+    for (const auto& sp : fwt::plugins::VfxUnisonPlugin::paramSpecs()) paramNames.emplace_back(sp.name);
+    const auto issues = fwt::ui::layout::validateLayout(lr.value, th.value, paramNames);
+    int errs = 0;
+    for (const auto& iss : issues) if (iss.severity == fwt::ui::layout::IssueSeverity::Error) ++errs;
+    CHECK(errs == 0, "vfx_unison.fui.json must validate with 0 errors against VfxUnisonPlugin param specs!");
+
+    fwt::plugins::VfxUnisonPlugin a(1604, nullptr), b(1605, nullptr);
+    a.resetToHardcodedReferenceLayout();
+    b.applyLayoutDoc(lr.value, th.value);
+    fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
+    a.onRender(ca); b.onRender(cb);
+    size_t diffPx = 0;
+    const size_t nPx = static_cast<size_t>(ca.physWidth()) * static_cast<size_t>(ca.physHeight());
+    for (size_t i = 0; i < nPx; ++i) if (ca.pixels()[i] != cb.pixels()[i]) ++diffPx;
+    CHECK(diffPx == 0, "VFX Unison hardcoded vs JSON layout must have 0 differing pixels!");
+
+    std::cout << "  -> VFX Unison: 48v chord, maxErr=" << maxCentErr << "c, gain=" << gainDb
+              << " dB, corr=" << corr << ", strum t0=" << t0Count << "->16, 0 double-kills, 0px layout diff!" << std::endl;
 }
 
 } // namespace
@@ -2637,8 +2982,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.32", "VersionNumber must be 0.1.32");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.32 beta", "VersionDisplay must be v0.1.32 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.33", "VersionNumber must be 0.1.33");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.33 beta", "VersionDisplay must be v0.1.33 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3780,6 +4125,7 @@ int main() {
     testFrozenUnisonLegacyImmutability();
     testSerum1to1AudioUnisonBassStaccatoAndChords();
     testSignalsmith16PeakResolutionPdcAndPolyBassArp();
+    testVfxUnisonUniversalVoiceMultiplierAndVitalStacks();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {

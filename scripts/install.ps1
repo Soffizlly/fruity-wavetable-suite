@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.32 beta) - Local Build Windows Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.33 beta) - Local Build Windows Installer
 param(
     [string]$BuildDir = (Join-Path $PSScriptRoot "..\build"),
     [switch]$IncludeDev = $true
@@ -50,6 +50,7 @@ try {
         '  @{ Dll = "Fruity Warp Distortion_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion";    Name = "Fruity Warp Distortion"; Optional = $false },',
         '  @{ Dll = "Fruity Unison_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison";             Name = "Fruity Unison";          Optional = $false },',
         '  @{ Dll = "Fruity Unison (Legacy)_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)"; Optional = $false },',
+        '  @{ Dll = "VFX Unison_x64.dll";             Sub = "Plugins\Fruity\Effects\VFX Unison";                Name = "VFX Unison";             Optional = $false },',
         '  @{ Dll = "Multiband Dynamics_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";     Optional = $false },',
         '  @{ Dll = "Fruity Phase Rotator_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator";   Optional = $false }',
         ')',
@@ -58,6 +59,7 @@ try {
         '    @{ Dll = "Fruity Wavetable Dev_x64.dll";       Sub = "Plugins\Fruity\Generators\Fruity Wavetable Dev";    Name = "Fruity Wavetable Dev";       Optional = $true },',
         '    @{ Dll = "Fruity Warp Distortion Dev_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion Dev"; Name = "Fruity Warp Distortion Dev"; Optional = $true },',
         '    @{ Dll = "Fruity Unison Dev_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison Dev";          Name = "Fruity Unison Dev";          Optional = $true },',
+        '    @{ Dll = "VFX Unison Dev_x64.dll";             Sub = "Plugins\Fruity\Effects\VFX Unison Dev";             Name = "VFX Unison Dev";             Optional = $true },',
         '    @{ Dll = "Multiband Dynamics Dev_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics Dev";     Name = "Multiband Dynamics Dev";     Optional = $true },',
         '    @{ Dll = "Fruity Phase Rotator Dev_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator Dev";   Name = "Fruity Phase Rotator Dev";   Optional = $true }',
         '  )',
@@ -88,7 +90,7 @@ try {
             throw "Elevated copy failed (exit code $($proc.ExitCode)). Make sure FL Studio is closed."
         }
     }
-    Write-Host "[OK] Installed v0.1.32 beta DLLs into $TargetFL" -ForegroundColor Green
+    Write-Host "[OK] Installed v0.1.33 beta DLLs into $TargetFL" -ForegroundColor Green
 } finally {
     Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
 }

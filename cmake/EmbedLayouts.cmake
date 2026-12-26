@@ -14,6 +14,7 @@ file(READ "${ROOT_DIR}/ui/layouts/fruity_phase_rotator.fui.json" LAYOUT_PHASE_RO
 file(READ "${ROOT_DIR}/ui/layouts/fruity_phat.fui.json" LAYOUT_PHAT)
 file(READ "${ROOT_DIR}/ui/layouts/fruity_wrap.fui.json" LAYOUT_WRAP)
 file(READ "${ROOT_DIR}/ui/layouts/fruity_unison.fui.json" LAYOUT_UNISON)
+file(READ "${ROOT_DIR}/ui/layouts/vfx_unison.fui.json" LAYOUT_VFX_UNISON)
 file(READ "${ROOT_DIR}/ui/layouts/fruity_wavetable.fui.json" LAYOUT_WAVETABLE)
 
 set(CONTENT "#pragma once\n")
@@ -42,6 +43,10 @@ string(APPEND CONTENT "\n)FUI_JSON\";\n\n")
 
 string(APPEND CONTENT "inline constexpr const char* kLayout_fruity_unison = R\"FUI_JSON(\n")
 string(APPEND CONTENT "${LAYOUT_UNISON}")
+string(APPEND CONTENT "\n)FUI_JSON\";\n\n")
+
+string(APPEND CONTENT "inline constexpr const char* kLayout_vfx_unison = R\"FUI_JSON(\n")
+string(APPEND CONTENT "${LAYOUT_VFX_UNISON}")
 string(APPEND CONTENT "\n)FUI_JSON\";\n\n")
 
 string(APPEND CONTENT "inline constexpr const char* kLayout_fruity_wavetable = R\"FUI_JSON(\n")

@@ -26,7 +26,7 @@ const std::array<core::ParamSpec, kUnisonParam_Count> kUnisonSpecs = {{
     {"Stereo Width",  "WIDTH",     0,      10000, 10000, false, PT_Percent},
     {"Unison Warp",   "WARP",      -10000, 10000, 0,     true,  PT_Centered},
     {"Unison WT Pos", "WT POS",    -10000, 10000, 0,     true,  PT_Centered},
-    {"Unison Stack",  "STACK",     0,      6,     0,     false, PT_Text},
+    {"Unison Stack",  "STACK",     0,      dsp::kUnisonStackMax, 0, false, PT_Text},
     {"Unison Mode",   "MODE",      0,      4,     0,     false, PT_Text},
     {"Enable Unison", "ENABLE",    0,      1,     1,     false, PT_Number},
     {"Stereo Pan Fan","PAN FAN",   0,      10000, 10000, false, PT_Percent}, // 100% = Serum Hard L/R Alternating
@@ -381,7 +381,7 @@ dsp::UnisonParams FruityUnisonPlugin::buildUnisonParams() const noexcept {
     up.drift          = static_cast<float>(m_params[kUnisonParam_Drift].load(std::memory_order_relaxed)) * 0.0001f;
     up.warpSpread     = static_cast<float>(m_params[kUnisonParam_WarpSpread].load(std::memory_order_relaxed)) * 0.0001f;
     up.wtPosSpread    = static_cast<float>(m_params[kUnisonParam_WtPosSpread].load(std::memory_order_relaxed)) * 0.0001f;
-    up.stack          = static_cast<dsp::UnisonStack>(std::clamp(m_params[kUnisonParam_Stack].load(std::memory_order_relaxed), 0, 6));
+    up.stack          = static_cast<dsp::UnisonStack>(std::clamp(m_params[kUnisonParam_Stack].load(std::memory_order_relaxed), 0, dsp::kUnisonStackMax));
     up.mode           = static_cast<dsp::UnisonMode>(std::clamp(m_params[kUnisonParam_Mode].load(std::memory_order_relaxed), 0, 4));
     up.enabled        = (m_params[kUnisonParam_Enabled].load(std::memory_order_relaxed) != 0);
     return up;
@@ -845,7 +845,7 @@ void FruityUnisonPlugin::formatParamValue(int paramIdx, int rawVal, char* outBuf
             std::snprintf(outBuf, bufLen, "%+.0f%%", static_cast<float>(rawVal) * 0.01f);
             break;
         case kUnisonParam_Stack:
-            std::snprintf(outBuf, bufLen, "%s", dsp::UnisonStackName(static_cast<dsp::UnisonStack>(std::clamp(rawVal, 0, 6))));
+            std::snprintf(outBuf, bufLen, "%s", dsp::UnisonStackName(static_cast<dsp::UnisonStack>(std::clamp(rawVal, 0, dsp::kUnisonStackMax))));
             break;
         case kUnisonParam_Mode:
             std::snprintf(outBuf, bufLen, "%s", dsp::UnisonModeName(static_cast<dsp::UnisonMode>(std::clamp(rawVal, 0, 4))));
@@ -1199,12 +1199,12 @@ void FruityUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::K
 
     if (pid == kUnisonParam_Stack) {
         if (x < m_rl.stackDrop.x + 18) {
-            setParamFromUI(pid, (m_params[pid].load() + 6) % 7);
+            setParamFromUI(pid, (m_params[pid].load() + dsp::kUnisonStackMax) % dsp::kUnisonStackCount);
         } else if (x > m_rl.stackDrop.right() - 18) {
-            setParamFromUI(pid, (m_params[pid].load() + 1) % 7);
+            setParamFromUI(pid, (m_params[pid].load() + 1) % dsp::kUnisonStackCount);
         } else {
             std::vector<std::string> stacks;
-            for (int i = 0; i < 7; ++i) stacks.push_back(dsp::UnisonStackName(static_cast<dsp::UnisonStack>(i)));
+            for (int i = 0; i < dsp::kUnisonStackCount; ++i) stacks.push_back(dsp::UnisonStackName(static_cast<dsp::UnisonStack>(i)));
             int sel = m_window.showPopupList(m_rl.stackDrop.x, m_rl.stackDrop.bottom(), stacks, m_params[pid].load());
             if (sel >= 0) setParamFromUI(pid, sel);
         }

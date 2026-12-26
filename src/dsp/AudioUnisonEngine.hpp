@@ -94,6 +94,8 @@ public:
         m_dryEnv = 0.0f;
         m_slowDryEnv = 0.0f;
         m_wetEnv = 0.0f;
+        m_transFastEnv = 0.0f;
+        m_transSlowEnv = 0.0f;
         m_silentDrainRemaining = 0;
         m_wasIdle = true;
 
@@ -148,6 +150,8 @@ public:
                 m_dryEnv = 0.0f;
                 m_slowDryEnv = 0.0f;
                 m_wetEnv = 0.0f;
+                m_transFastEnv = 0.0f;
+                m_transSlowEnv = 0.0f;
                 m_wasIdle = true;
             }
             if (passthroughBeaconSlot >= 0) {
@@ -422,6 +426,25 @@ public:
                     const float w2 = 0.5f * (sL * sL + sR * sR);
                     m_wetEnv     += ((w2 > m_wetEnv) ? m_envAtkAlpha : m_envRelAlpha) * (w2 - m_wetEnv);
 
+                    // Phase-aligned sub-Haas transient-punch injection (0..~8ms sharp Note-On only; 0.0 during steady sustain)
+                    m_transFastEnv += ((d2 > m_transFastEnv) ? m_transFastAlpha : m_envRelAlpha) * (d2 - m_transFastEnv);
+                    m_transSlowEnv += m_transSlowAlpha * (d2 - m_transSlowEnv);
+                    if (numVoices > 1 && m_transFastEnv > m_transSlowEnv * 2.6f + 1e-7f) {
+                        const float transGate = std::clamp((m_transFastEnv - m_transSlowEnv * 2.4f) / (m_transFastEnv + 1e-9f), 0.0f, 1.0f);
+                        const float stereoAmt = std::clamp(width * randScatter, 0.0f, 1.0f);
+                        const float t0L = m_dryDelayL[(readIdx - m_transTapSamples[0]) & m_dryMask];
+                        const float t1L = m_dryDelayL[(readIdx - m_transTapSamples[1]) & m_dryMask];
+                        const float t2R = m_dryDelayR[(readIdx - m_transTapSamples[2]) & m_dryMask];
+                        const float t3R = m_dryDelayR[(readIdx - m_transTapSamples[3]) & m_dryMask];
+                        const float wideL = 0.55f * alignedDryL + 0.30f * t0L - 0.15f * t2R;
+                        const float wideR = 0.55f * alignedDryR + 0.30f * t3R - 0.15f * t1L;
+                        const float punchL = alignedDryL + stereoAmt * (wideL - alignedDryL);
+                        const float punchR = alignedDryR + stereoAmt * (wideR - alignedDryR);
+                        const float punchGain = 0.32f * transGate;
+                        sL += punchGain * punchL;
+                        sR += punchGain * punchR;
+                    }
+
                     if (m_dryEnv < 1e-9f || (m_dryEnv < m_slowDryEnv * 0.15f && m_wetEnv > m_dryEnv * 3.5f)) {
                         const float g = std::min(1.0f, std::sqrt((m_dryEnv * 3.5f) / (m_wetEnv + 1e-18f)));
                         sL *= g;
@@ -504,6 +527,11 @@ private:
     float m_envAtkAlpha = 0.04f;
     float m_envRelAlpha = 0.005f;
     float m_envSlowAlpha = 0.0014f;
+    float m_transFastEnv = 0.0f;
+    float m_transSlowEnv = 0.0f;
+    float m_transFastAlpha = 0.026f;
+    float m_transSlowAlpha = 0.0015f;
+    std::array<int, 4> m_transTapSamples{8, 26, 46, 68};
     int   m_silentDrainRemaining = 0;
     bool  m_wasIdle = true;
 
@@ -630,6 +658,14 @@ private:
         m_envAtkAlpha  = 1.0f - std::exp(-1.0f / std::max(4.0f, 0.0005f * m_sampleRate));
         m_envRelAlpha  = 1.0f - std::exp(-1.0f / std::max(16.0f, 0.0038f * m_sampleRate));
         m_envSlowAlpha = 1.0f - std::exp(-1.0f / std::max(64.0f, 0.0150f * m_sampleRate));
+        m_transFastAlpha = 1.0f - std::exp(-1.0f / std::max(4.0f, 0.0008f * m_sampleRate));
+        m_transSlowAlpha = 1.0f - std::exp(-1.0f / std::max(64.0f, 0.0140f * m_sampleRate));
+        static constexpr float kTapMs[4] = {0.18f, 0.58f, 1.02f, 1.54f};
+        const int maxTap = std::max(1, m_audioLatency - 2);
+        for (int k = 0; k < 4; ++k) {
+            m_transTapSamples[static_cast<size_t>(k)] = std::clamp(
+                static_cast<int>(std::lround(kTapMs[k] * 0.001f * m_sampleRate)), 1, maxTap);
+        }
     }
 
     void processSpectralHop(

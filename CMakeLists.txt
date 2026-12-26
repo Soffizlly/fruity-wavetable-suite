@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.32 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.33 LANGUAGES CXX)
 
 option(FWT_BUILD_PLUGINS "Build native FL Studio shared plugin libraries" ON)
 option(FWT_BUILD_DEV_PLUGINS "Build * Dev live hot-reload FL Studio plugins" ON)
@@ -79,6 +79,7 @@ set(FWT_LAYOUT_INPUTS
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_phat.fui.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_wrap.fui.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_unison.fui.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/vfx_unison.fui.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/layouts/fruity_wavetable.fui.json"
 )
 add_custom_command(
@@ -181,6 +182,11 @@ if(FWT_BUILD_PLUGINS)
         src/plugins/fruity_unison_legacy/FruityUnisonLegacy.def
     )
 
+    add_fl_native_plugin(vfx_unison "VFX Unison"
+        src/plugins/vfx_unison/VfxUnisonPlugin.cpp
+        src/plugins/vfx_unison/VfxUnison.def
+    )
+
     add_fl_native_plugin(fruity_phat "Multiband Dynamics"
         src/plugins/fruity_phat/FruityPhatPlugin.cpp
         src/plugins/fruity_phat/FruityPhat.def
@@ -210,6 +216,12 @@ if(FWT_BUILD_PLUGINS)
         )
         target_compile_definitions(fruity_unison_dev PRIVATE FWT_DEV_HOT_RELOAD=1)
 
+        add_fl_native_plugin(vfx_unison_dev "VFX Unison Dev"
+            src/plugins/vfx_unison/VfxUnisonPlugin.cpp
+            src/plugins/vfx_unison/VfxUnison.def
+        )
+        target_compile_definitions(vfx_unison_dev PRIVATE FWT_DEV_HOT_RELOAD=1)
+
         add_fl_native_plugin(fruity_phat_dev "Multiband Dynamics Dev"
             src/plugins/fruity_phat/FruityPhatPlugin.cpp
             src/plugins/fruity_phat/FruityPhat.def
@@ -233,15 +245,16 @@ if(FWT_BUILD_TESTS)
         src/plugins/fruity_wrap/FruityWrapPlugin.cpp
         src/plugins/fruity_unison/FruityUnisonPlugin.cpp
         src/plugins/fruity_unison_legacy/FruityUnisonLegacyPlugin.cpp
+        src/plugins/vfx_unison/VfxUnisonPlugin.cpp
         src/plugins/fruity_phat/FruityPhatPlugin.cpp
         src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
     )
     target_link_libraries(fwt_test_suite PRIVATE fwt_layout fwt_core)
     target_compile_definitions(fwt_test_suite PRIVATE FWT_STATIC_TEST_BUILD)
     if(FWT_BUILD_PLUGINS)
-        add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison fruity_unison_legacy fruity_phat fruity_phase_rotator)
+        add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison fruity_unison_legacy vfx_unison fruity_phat fruity_phase_rotator)
         if(FWT_BUILD_DEV_PLUGINS)
-            add_dependencies(fwt_test_suite fruity_wavetable_dev fruity_wrap_dev fruity_unison_dev fruity_phat_dev fruity_phase_rotator_dev)
+            add_dependencies(fwt_test_suite fruity_wavetable_dev fruity_wrap_dev fruity_unison_dev vfx_unison_dev fruity_phat_dev fruity_phase_rotator_dev)
         endif()
     endif()
     set_target_properties(fwt_test_suite PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)

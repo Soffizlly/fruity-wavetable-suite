@@ -220,8 +220,8 @@ void PolyWavetableEngine::renderBlock(
             ec.fineCents + ec.coarseSemis * 100.0f;
     }
 
-    // 2.8 ms raised-cosine S-curve attack (zero click at Note-On!) & 6.5 ms raised-cosine S-curve release
-    const float attackStep  = 1.0f / std::max(48.0f, 0.0028f * m_sampleRate);
+    // 0.75 ms raised-cosine S-curve attack (zero click at Note-On + crisp Vital/Serum snap!) & 6.5 ms raised-cosine release
+    const float attackStep  = 1.0f / std::max(24.0f, 0.00075f * m_sampleRate);
     const float releaseStep = 1.0f / std::max(96.0f, 0.0065f * m_sampleRate);
     const float wtSmoothCoeff = 1.0f - std::exp(-1.0f / std::max(16.0f, 0.003f * m_sampleRate));
 
