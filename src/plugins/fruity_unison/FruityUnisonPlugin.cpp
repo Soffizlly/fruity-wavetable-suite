@@ -306,6 +306,8 @@ FruityUnisonPlugin::FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plug
     m_hubSlot = hub.registerUnison(m_instanceUid);
     ensureAutoLink();
     syncToLinkHub();
+    m_audioEngine.setSampleRate(44100.0f);
+    syncHostLatency();
 
     if (m_host) {
         m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 2);
@@ -395,6 +397,19 @@ void FruityUnisonPlugin::syncToLinkHub() noexcept {
     }
 }
 
+void FruityUnisonPlugin::syncHostLatency() noexcept {
+    const int desired = (m_targetWtUid.load(std::memory_order_relaxed) != 0 &&
+                         m_cableAutoLinked.load(std::memory_order_relaxed))
+        ? 0
+        : m_audioEngine.audioLatencySamples();
+    if (desired != m_reportedLatency) {
+        m_reportedLatency = desired;
+        if (m_host) {
+            m_host->Dispatcher(HostTag, FHD_SetLatency, 0, desired);
+        }
+    }
+}
+
 intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intptr_t Value) {
     switch (ID) {
         case FPD_ShowEditor:
@@ -423,6 +438,7 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
         case FPD_SetSampleRate:
             if (Value > 0) {
                 m_audioEngine.setSampleRate(static_cast<float>(Value));
+                syncHostLatency();
             }
             return 0;
 
@@ -447,6 +463,7 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
                     m_themeSpec.hasHostTrackColor = true;
                 }
             }
+            syncHostLatency();
             return 0;
 
         case FPD_GetParamInfo:
@@ -574,6 +591,7 @@ void _stdcall FruityUnisonPlugin::Idle_Public() {
     if (hubChanged || cur != prev) {
         syncToLinkHub();
     }
+    syncHostLatency();
 
     if (m_window.isOpen()) {
         const std::string curLbl = resolveScopedLabel(cur);
@@ -737,7 +755,9 @@ void _stdcall FruityUnisonPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS Des
     dsp::DirectWavetableUnisonContext directCtx{};
     bool hasDirectCtx = false;
 
-    if (trace.isDirectRawWavetable && trace.wavetableSlot >= 0) {
+    const bool usesExternalWarpSc = trace.hasUpstreamWarp && trace.upstreamWarp.hasExternalFrom &&
+        (trace.upstreamWarp.fmFrom > 1e-4f || trace.upstreamWarp.amFrom > 1e-4f || trace.upstreamWarp.rmFrom > 1e-4f);
+    if ((trace.isDirectRawWavetable || (trace.hasUpstreamWarp && !usesExternalWarpSc)) && trace.wavetableSlot >= 0) {
         if (hub.readDirectWavetableSnapshot(trace.wavetableSlot, trace.wavetableUid, voiceSnap, retainedBlob)) {
             directCtx.voiceSnap = &voiceSnap;
             directCtx.wtBlob = retainedBlob;

@@ -86,7 +86,8 @@ public:
     void setLinkedTargetUid(uint64_t targetUid, bool manualOverride = true) noexcept;
     uint64_t linkedTargetUid() const noexcept { return m_targetWtUid.load(std::memory_order_relaxed); }
     bool isCableAutoLinked() const noexcept { return m_cableAutoLinked.load(std::memory_order_relaxed); }
-    void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_inPatcher = true; m_patcherWindowId = wndId; ensureAutoLink(); syncToLinkHub(); }
+    int reportedLatencySamples() const noexcept { return m_reportedLatency < 0 ? 0 : m_reportedLatency; }
+    void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_inPatcher = true; m_patcherWindowId = wndId; ensureAutoLink(); syncToLinkHub(); syncHostLatency(); }
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
@@ -187,6 +188,7 @@ private:
 
     std::array<std::atomic<int>, kUnisonParam_Count> m_params{};
     dsp::AudioUnisonEngine m_audioEngine;
+    int m_reportedLatency = -1;
 
     ui::PlatformWindow m_window;
     bool m_hoverEnable = false;
@@ -203,6 +205,7 @@ private:
     dsp::UnisonParams buildUnisonParams() const noexcept;
     void ensureAutoLink() noexcept;
     void syncToLinkHub() noexcept;
+    void syncHostLatency() noexcept;
     std::string resolveScopedLabel(uint64_t uid) const;
     void setParamFromUI(int paramIdx, int newRawVal, bool showHint = true);
     void formatParamValue(int paramIdx, int rawVal, char* outBuf, size_t bufLen, bool compact = false) const noexcept;

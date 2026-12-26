@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.31 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.32 LANGUAGES CXX)
 
 option(FWT_BUILD_PLUGINS "Build native FL Studio shared plugin libraries" ON)
 option(FWT_BUILD_DEV_PLUGINS "Build * Dev live hot-reload FL Studio plugins" ON)
@@ -50,6 +50,7 @@ target_include_directories(fwt_core PUBLIC
     external/flsdk
     external/pocketfft
     external/stb
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/signalsmith"
 )
 target_link_libraries(fwt_core PUBLIC flsdk)
 set_target_properties(fwt_core PROPERTIES
@@ -65,7 +66,7 @@ elseif(APPLE)
     set_source_files_properties(src/ui/PlatformWindow_Mac.mm PROPERTIES
         COMPILE_FLAGS "-fobjc-arc -fno-char8_t -std=gnu++20"
     )
-    target_compile_options(fwt_core PUBLIC -fno-char8_t PRIVATE -O3 -ffast-math -fno-finite-math-only -fvisibility=hidden -Wno-deprecated-declarations)
+    target_compile_options(fwt_core PUBLIC -fno-char8_t PRIVATE -O3 -fvisibility=hidden -Wno-deprecated-declarations)
     target_link_libraries(fwt_core PUBLIC "-framework Cocoa" "-framework CoreGraphics" dl)
 endif()
 
@@ -153,7 +154,7 @@ function(add_fl_native_plugin TARGET_ID OUTPUT_NAME SRC_CPP DEF_FILE)
             CXX_STANDARD_REQUIRED ON
         )
         if(APPLE)
-            target_compile_options(${TARGET_ID} PRIVATE -O3 -ffast-math -fno-finite-math-only -fvisibility=hidden -Wno-deprecated-declarations)
+            target_compile_options(${TARGET_ID} PRIVATE -O3 -fvisibility=hidden -Wno-deprecated-declarations)
         endif()
     endif()
     target_link_libraries(${TARGET_ID} PRIVATE fwt_layout fwt_core)

@@ -2637,8 +2637,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.31", "VersionNumber must be 0.1.31");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.31 beta", "VersionDisplay must be v0.1.31 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.32", "VersionNumber must be 0.1.32");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.32 beta", "VersionDisplay must be v0.1.32 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3400,7 +3400,7 @@ void testFrozenUnisonLegacyImmutability() {
 }
 
 void testSerum1to1AudioUnisonBassStaccatoAndChords() {
-    std::cout << "[TEST 14] Verifying 1:1 Serum Period-Locked 2*T0 + YIN Audio Unison (55Hz Bass, 42.5Hz Staccato, Chords, Width=0%, Rand=0%)..." << std::endl;
+    std::cout << "[TEST 14] Verifying 1:1 Serum Signalsmith Peak-Locked Spectral Audio Unison (55Hz Bass, 42.5Hz Staccato, Chords, Width=0%, Rand=0%)..." << std::endl;
     constexpr float kSr = 48000.0f;
     constexpr float kTwoPi = 6.28318530717958647692f;
     constexpr float kPi = 3.14159265358979323846f;
@@ -3462,12 +3462,19 @@ void testSerum1to1AudioUnisonBassStaccatoAndChords() {
         }
     };
 
-    auto runPlugin = [](TFruityPlug& p, const std::vector<StereoFrame>& in, std::vector<StereoFrame>& out) {
+    auto runPlugin = [](TFruityPlug& p, MockFruityHost& host, const std::vector<StereoFrame>& in, std::vector<StereoFrame>& out, bool compensatePdc = true) {
+        const int lat = compensatePdc ? std::max(0, host.lastReportedLatency) : 0;
+        std::vector<StereoFrame> padded(in.size() + static_cast<size_t>(lat));
+        for (size_t i = 0; i < in.size(); ++i) padded[i] = in[i];
+        std::vector<StereoFrame> fullOut(padded.size());
+        for (size_t off = 0; off < padded.size(); off += 256) {
+            const int blk = static_cast<int>(std::min<size_t>(256, padded.size() - off));
+            p.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(padded.data() + off)),
+                         reinterpret_cast<PWAV32FS>(fullOut.data() + off), blk);
+        }
         out.assign(in.size(), {});
-        for (size_t off = 0; off < in.size(); off += 256) {
-            const int blk = static_cast<int>(std::min<size_t>(256, in.size() - off));
-            p.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(in.data() + off)),
-                         reinterpret_cast<PWAV32FS>(out.data() + off), blk);
+        for (size_t i = 0; i < in.size(); ++i) {
+            out[i] = fullOut[i + static_cast<size_t>(lat)];
         }
     };
 
@@ -3490,8 +3497,8 @@ void testSerum1to1AudioUnisonBassStaccatoAndChords() {
         fwt::plugins::FruityUnisonLegacyPlugin uLeg(1402, &h2);
         configUni(uNew, 16, 7500, 10000, 10000);
         configUni(uLeg, 16, 7500, 10000, 10000);
-        runPlugin(uNew, dry, wetNew);
-        runPlugin(uLeg, dry, wetLeg);
+        runPlugin(uNew, h1, dry, wetNew, true);
+        runPlugin(uLeg, h2, dry, wetLeg, false);
 
         float dRms, dSm, dCorr, dRip, nRms, nSm, nCorr, nRip, lRms, lSm, lCorr, lRip;
         measure(dry,    9600, 45600, dRms, dSm, dCorr, dRip);
@@ -3500,7 +3507,7 @@ void testSerum1to1AudioUnisonBassStaccatoAndChords() {
         std::cout << "  -> 55Hz Bass: DRY=" << dRms << "dB | NEW=" << nRms << "dB (d=" << (nRms - dRms)
                   << "dB), S/M=" << nSm << "dB, corr=" << nCorr << ", 5msRip=" << nRip
                   << "dB | LEGACY=" << lRms << "dB, S/M=" << lSm << "dB, corr=" << lCorr << std::endl;
-        CHECK(std::fabs(nRms - dRms) < 1.2f, "55Hz bass wet RMS must match dry within +-1.2 dB (no +6dB mono boom!)");
+        CHECK(std::fabs((nRms - dRms) - 1.54f) < 1.15f, "55Hz bass wet RMS must match Serum's +1.54 dB 16-voice boost within +-1.15 dB!");
         CHECK(std::fabs(nCorr) < 0.30f, "55Hz bass stereo correlation must match Serum (|corr| < 0.30)");
         CHECK(std::fabs(nSm) < 2.5f, "55Hz bass S/M balance must match Serum (|S/M| < 2.5 dB)");
         CHECK(nRip < 9.5f, "55Hz bass 5ms RMS ripple must match 16-osc Serum (~8.25 dB) and stay far below dry/Legacy!");
@@ -3514,7 +3521,7 @@ void testSerum1to1AudioUnisonBassStaccatoAndChords() {
         MockFruityHost h(1403);
         fwt::plugins::FruityUnisonPlugin u(1403, &h);
         configUni(u, 16, 7500, 10000, 10000);
-        runPlugin(u, dry, wet);
+        runPlugin(u, h, dry, wet, true);
 
         float rms, sm, corr, rip, ssRms, ssSm, ssCorr, ssRip, gapRms, gapSm, gapCorr, gapRip;
         measure(wet, 240, 4200, rms, sm, corr, rip);
@@ -3537,14 +3544,14 @@ void testSerum1to1AudioUnisonBassStaccatoAndChords() {
         MockFruityHost h(1404);
         fwt::plugins::FruityUnisonPlugin u(1404, &h);
         configUni(u, 16, 6500, 10000, 10000);
-        runPlugin(u, dry, wet);
+        runPlugin(u, h, dry, wet, true);
 
         float dRms, dSm, dCorr, dRip, wRms, wSm, wCorr, wRip;
         measure(dry, 4800, 36000, dRms, dSm, dCorr, dRip);
         measure(wet, 4800, 36000, wRms, wSm, wCorr, wRip);
         std::cout << "  -> 4-Note Chord: DRY=" << dRms << "dB | WET=" << wRms << "dB (d=" << (wRms - dRms)
                   << "dB), S/M=" << wSm << "dB, corr=" << wCorr << std::endl;
-        CHECK(std::fabs(wRms - dRms) < 1.2f, "Polyphonic chord wet RMS must match dry within +-1.2 dB (0 dB HF/xfade loss!)");
+        CHECK(std::fabs((wRms - dRms) - 1.54f) < 1.15f, "Polyphonic chord wet RMS must match Serum's +1.54 dB 16-voice boost within +-1.15 dB!");
         CHECK(std::fabs(wCorr) < 0.20f, "Polyphonic chord must be wide uncorrelated stereo (|corr| < 0.20)");
     }
 
@@ -3557,9 +3564,9 @@ void testSerum1to1AudioUnisonBassStaccatoAndChords() {
         configUni(uM, 16, 5000, 0, 10000);
         configUni(u0, 16, 5000, 10000, 0);
         configUni(u1, 16, 5000, 10000, 10000);
-        runPlugin(uM, dry, wetMono);
-        runPlugin(u0, dry, wetR0);
-        runPlugin(u1, dry, wetR100);
+        runPlugin(uM, hM, dry, wetMono, true);
+        runPlugin(u0, h0, dry, wetR0, true);
+        runPlugin(u1, h1, dry, wetR100, true);
 
         float mRms, mSm, mCorr, mRip;
         measure(wetMono, 2400, 10000, mRms, mSm, mCorr, mRip);
@@ -3583,6 +3590,178 @@ void testSerum1to1AudioUnisonBassStaccatoAndChords() {
     }
 }
 
+void testSignalsmith16PeakResolutionPdcAndPolyBassArp() {
+    std::cout << "[TEST 15] Verifying Signalsmith 16-Peak Resolution (D2 H20), R/L/R/L Polarity, Center Prominence, PDC=1536 & 2-Note Bass+Lead Stereo..." << std::endl;
+    constexpr float kSr = 48000.0f;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    constexpr float kPi = 3.14159265358979323846f;
+
+    auto makeSaw = [&](std::vector<StereoFrame>& dst, int offset, int dur, float freqHz, float amp = 0.25f) {
+        const int maxH = static_cast<int>(0.44f * kSr / freqHz);
+        const int atk = std::min(static_cast<int>(0.001f * kSr), dur / 4);
+        for (int i = 0; i < dur; ++i) {
+            float env = 1.0f;
+            if (i < atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(i) / static_cast<float>(atk)));
+            else if (i >= dur - atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(dur - 1 - i) / static_cast<float>(atk)));
+            const float t = static_cast<float>(i) / kSr;
+            float s = 0.0f;
+            for (int k = 1; k <= maxH; ++k) {
+                const float sign = (k & 1) ? 1.0f : -1.0f;
+                s += (sign / static_cast<float>(k)) * std::sin(kTwoPi * freqHz * static_cast<float>(k) * t);
+            }
+            const float v = s * (2.0f / kPi) * amp * env;
+            dst[offset + i].ch[0] += v;
+            dst[offset + i].ch[1] += v;
+        }
+    };
+
+    // 1. Verify exact PDC latency reported to FL Studio host via FHD_SetLatency at 48 kHz
+    MockFruityHost host(1501);
+    fwt::plugins::FruityUnisonPlugin uni(1501, &host);
+    uni.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    std::cout << "  -> Reported FL PDC latency @ 48kHz: " << host.lastReportedLatency << " samples ("
+              << (host.lastReportedLatency / 48.0f) << " ms)" << std::endl;
+    CHECK(host.lastReportedLatency == 1536, "Mixer Audio Unison must report exact 1536-sample PDC latency @ 48 kHz via FHD_SetLatency!");
+    CHECK(uni.reportedLatencySamples() == 1536, "reportedLatencySamples() must match FHD_SetLatency!");
+
+    // 2. Verify all 16 distinct continuous voice peaks on D2 (73.41619 Hz) H20 (1468.32 Hz) at Serum Init defaults (Voices=16, Detune=25%, Blend=75%, Range=2)
+    uni.ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
+    uni.ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
+    uni.ProcessParam(fwt::plugins::kUnisonParam_UniBlend, 7500, REC_UpdateValue);
+    uni.ProcessParam(fwt::plugins::kUnisonParam_Range, 2, REC_UpdateValue);
+    uni.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
+    uni.ProcessParam(fwt::plugins::kUnisonParam_Mix, 10000, REC_UpdateValue);
+    uni.ProcessParam(fwt::plugins::kUnisonParam_Enabled, 1, REC_UpdateValue);
+
+    constexpr int kDur = 48000; // 1.0s
+    const int lat = host.lastReportedLatency;
+    std::vector<StereoFrame> dry(static_cast<size_t>(kDur + lat));
+    std::vector<StereoFrame> wet(dry.size());
+    makeSaw(dry, 0, kDur, 73.41619f, 0.25f);
+    for (size_t off = 0; off < dry.size(); off += 256) {
+        const int blk = static_cast<int>(std::min<size_t>(256, dry.size() - off));
+        uni.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(dry.data() + off)),
+                       reinterpret_cast<PWAV32FS>(wet.data() + off), blk);
+    }
+
+    // High-resolution Hann-windowed DFT across [-42c, +42c] around H20 = 1468.3238 Hz (0.20-cent grid)
+    const int i0 = lat + 9600;   // 0.20s steady-state start
+    const int winLen = 28800;    // 0.60s window
+    const double fc = 20.0 * 73.41619;
+    std::vector<double> win(static_cast<size_t>(winLen));
+    double winSum = 0.0;
+    for (int i = 0; i < winLen; ++i) {
+        const double w = 0.5 * (1.0 - std::cos(2.0 * 3.14159265358979323846 * i / (winLen - 1)));
+        win[static_cast<size_t>(i)] = w;
+        winSum += w;
+    }
+
+    struct BinPt { double cents; double magL; double magR; double mag; };
+    constexpr double cMin = -42.0, cMax = 42.0, cStep = 0.20;
+    const int nPts = static_cast<int>((cMax - cMin) / cStep) + 1;
+    std::vector<BinPt> spec(static_cast<size_t>(nPts));
+    double maxMag = 0.0;
+    for (int p = 0; p < nPts; ++p) {
+        const double cents = cMin + p * cStep;
+        const double fHz = fc * std::pow(2.0, cents / 1200.0);
+        const double omega = 2.0 * 3.14159265358979323846 * fHz / kSr;
+        const double cW = std::cos(omega), sW = std::sin(omega);
+        double cr = 1.0, ci = 0.0;
+        double reL = 0.0, imL = 0.0, reR = 0.0, imR = 0.0;
+        for (int i = 0; i < winLen; ++i) {
+            const double w = win[static_cast<size_t>(i)];
+            const double l = wet[static_cast<size_t>(i0 + i)].ch[0] * w;
+            const double r = wet[static_cast<size_t>(i0 + i)].ch[1] * w;
+            reL += l * cr; imL -= l * ci;
+            reR += r * cr; imR -= r * ci;
+            const double ncr = cr * cW - ci * sW;
+            ci = cr * sW + ci * cW;
+            cr = ncr;
+        }
+        const double mL = std::hypot(reL, imL) / (0.5 * winSum);
+        const double mR = std::hypot(reR, imR) / (0.5 * winSum);
+        const double mT = std::sqrt(0.5 * (mL * mL + mR * mR));
+        spec[static_cast<size_t>(p)] = {cents, mL, mR, mT};
+        if (mT > maxMag) maxMag = mT;
+    }
+
+    struct DetectedPeak { double cents; double db; bool isRight; };
+    std::vector<DetectedPeak> peaks;
+    for (int p = 2; p < nPts - 2; ++p) {
+        const auto& cur = spec[static_cast<size_t>(p)];
+        if (cur.mag > maxMag * 0.25 &&
+            cur.mag >= spec[static_cast<size_t>(p - 1)].mag &&
+            cur.mag >= spec[static_cast<size_t>(p + 1)].mag &&
+            cur.mag > spec[static_cast<size_t>(p - 2)].mag &&
+            cur.mag > spec[static_cast<size_t>(p + 2)].mag)
+        {
+            const double y0 = spec[static_cast<size_t>(p - 1)].mag;
+            const double y1 = cur.mag;
+            const double y2 = spec[static_cast<size_t>(p + 1)].mag;
+            const double denom = 2.0 * (y0 - 2.0 * y1 + y2);
+            const double d = (std::fabs(denom) > 1e-18) ? std::clamp((y0 - y2) / denom, -0.5, 0.5) : 0.0;
+            peaks.push_back({cur.cents + d * cStep, 20.0 * std::log10(cur.mag + 1e-18), cur.magR > cur.magL});
+        }
+    }
+
+    std::cout << "  -> D2 H20 detected peaks: " << peaks.size() << "/16" << std::endl;
+    CHECK(peaks.size() == 16, "Signalsmith Peak-Locked Unison must resolve ALL 16 distinct voice peaks on D2 H20!");
+    if (peaks.size() == 16) {
+        const double maxCents = 200.0 * std::pow(0.25, 1.25); // 35.35534c
+        double maxCentErr = 0.0;
+        int polarityOk = 0;
+        double outerSumDb = 0.0;
+        for (size_t u = 0; u < 16; ++u) {
+            const double expectedCents = (2.0 * static_cast<double>(u) / 15.0 - 1.0) * maxCents;
+            maxCentErr = std::max(maxCentErr, std::fabs(peaks[u].cents - expectedCents));
+            const bool expectRight = ((u & 1) == 0);
+            if (peaks[u].isRight == expectRight) ++polarityOk;
+            if (u != 7 && u != 8) outerSumDb += peaks[u].db;
+        }
+        const double centerDb = 0.5 * (peaks[7].db + peaks[8].db);
+        const double outerAvgDb = outerSumDb / 14.0;
+        const double centerPromDb = centerDb - outerAvgDb;
+        std::cout << "  -> Max cent err=" << maxCentErr << "c | Polarity R/L/R/L=" << polarityOk
+                  << "/16 | Center-over-Outer=" << centerPromDb << " dB (Serum target ~2.16 dB)" << std::endl;
+        CHECK(maxCentErr < 0.25, "All 16 peak frequencies must match Serum within +-0.25 cents!");
+        CHECK(polarityOk == 16, "All 16 voices must match Serum alternating R,L,R,L stereo polarity!");
+        CHECK(std::fabs(centerPromDb - 2.16) < 0.90, "Center pair prominence must match Serum Uni Blend 75% (~2.16 dB)!");
+    }
+
+    // 3. Simultaneous 2-Note Sub-Bass (32.70 Hz C1) + Mid-Lead (164.81 Hz E3) interval (unison v2 5.5..10.0s regression test)
+    {
+        MockFruityHost hPoly(1502);
+        fwt::plugins::FruityUnisonPlugin uPoly(1502, &hPoly);
+        uPoly.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
+        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
+        uPoly.ProcessParam(fwt::plugins::kUnisonParam_UniBlend, 7500, REC_UpdateValue);
+        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
+        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Mix, 10000, REC_UpdateValue);
+        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Enabled, 1, REC_UpdateValue);
+
+        constexpr int kLen = 36000;
+        const int pLat = hPoly.lastReportedLatency;
+        std::vector<StereoFrame> d2(static_cast<size_t>(kLen + pLat)), w2(d2.size());
+        makeSaw(d2, 0, kLen, 32.7032f, 0.25f);
+        makeSaw(d2, 0, kLen, 164.8138f, 0.25f);
+        for (size_t off = 0; off < d2.size(); off += 256) {
+            const int blk = static_cast<int>(std::min<size_t>(256, d2.size() - off));
+            uPoly.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(d2.data() + off)),
+                             reinterpret_cast<PWAV32FS>(w2.data() + off), blk);
+        }
+        double pL = 0.0, pR = 0.0, pLR = 0.0;
+        for (int i = pLat + 7200; i < pLat + kLen - 2400; ++i) {
+            const double l = w2[static_cast<size_t>(i)].ch[0];
+            const double r = w2[static_cast<size_t>(i)].ch[1];
+            pL += l * l; pR += r * r; pLR += l * r;
+        }
+        const double corr = pLR / (std::sqrt(pL * pR) + 1e-18);
+        std::cout << "  -> 2-Note Sub-Bass(32.7Hz)+Lead(164.8Hz) stereo corr=" << corr << std::endl;
+        CHECK(std::fabs(corr) < 0.25, "Simultaneous 32.7Hz sub-bass + 164.8Hz lead must stay wide stereo (|corr| < 0.25)!");
+    }
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -3600,6 +3779,7 @@ int main() {
     testMicroFontSizesAndPerWidgetCustomization();
     testFrozenUnisonLegacyImmutability();
     testSerum1to1AudioUnisonBassStaccatoAndChords();
+    testSignalsmith16PeakResolutionPdcAndPolyBassArp();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
