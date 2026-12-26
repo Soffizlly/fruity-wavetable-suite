@@ -2637,8 +2637,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.30", "VersionNumber must be 0.1.30");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.30 beta", "VersionDisplay must be v0.1.30 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.31", "VersionNumber must be 0.1.31");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.31 beta", "VersionDisplay must be v0.1.31 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3399,6 +3399,190 @@ void testFrozenUnisonLegacyImmutability() {
               << ", sideRms=" << sideRms << ", cableAutoLinked=true!" << std::endl;
 }
 
+void testSerum1to1AudioUnisonBassStaccatoAndChords() {
+    std::cout << "[TEST 14] Verifying 1:1 Serum Period-Locked 2*T0 + YIN Audio Unison (55Hz Bass, 42.5Hz Staccato, Chords, Width=0%, Rand=0%)..." << std::endl;
+    constexpr float kSr = 48000.0f;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    constexpr float kPi = 3.14159265358979323846f;
+
+    auto makeSaw = [&](std::vector<StereoFrame>& dst, int offset, int dur, float freqHz, float amp = 0.5f) {
+        const int maxH = static_cast<int>(0.44f * kSr / freqHz);
+        const int atk = std::min(static_cast<int>(0.002f * kSr), dur / 4);
+        for (int i = 0; i < dur; ++i) {
+            float env = 1.0f;
+            if (i < atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(i) / static_cast<float>(atk)));
+            else if (i >= dur - atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(dur - 1 - i) / static_cast<float>(atk)));
+            const float ph = static_cast<float>(i) / kSr;
+            float s = 0.0f;
+            for (int k = 1; k <= maxH; ++k) {
+                const float sign = (k & 1) ? 1.0f : -1.0f;
+                s += (sign / static_cast<float>(k)) * std::sin(kTwoPi * freqHz * static_cast<float>(k) * ph);
+            }
+            const float v = s * (2.0f / kPi) * amp * env;
+            dst[offset + i].ch[0] += v;
+            dst[offset + i].ch[1] += v;
+        }
+    };
+
+    auto measure = [](const std::vector<StereoFrame>& buf, int i0, int i1,
+                      float& outRmsDb, float& outSmDb, float& outCorr, float& outRipDb) {
+        double pL = 0.0, pR = 0.0, pLR = 0.0, pM = 0.0, pS = 0.0;
+        const int N = std::max(1, i1 - i0);
+        for (int i = i0; i < i1; ++i) {
+            const double l = buf[i].ch[0];
+            const double r = buf[i].ch[1];
+            const double m = 0.5 * (l + r);
+            const double s = 0.5 * (l - r);
+            pL += l * l; pR += r * r; pLR += l * r; pM += m * m; pS += s * s;
+        }
+        const double rms = std::sqrt(0.5 * (pL + pR) / N);
+        const double mRms = std::sqrt(pM / N);
+        const double sRms = std::sqrt(pS / N);
+        outRmsDb = static_cast<float>(20.0 * std::log10(rms + 1e-12));
+        outSmDb  = static_cast<float>(20.0 * std::log10((sRms + 1e-12) / (mRms + 1e-12)));
+        outCorr  = static_cast<float>(pLR / (std::sqrt(pL * pR) + 1e-18));
+
+        const int hop = 240; // 5 ms @ 48 kHz
+        std::vector<float> eDb;
+        for (int i = i0; i + hop <= i1; i += hop) {
+            double e = 0.0;
+            for (int k = 0; k < hop; ++k) {
+                const double l = buf[i + k].ch[0], r = buf[i + k].ch[1];
+                e += 0.5 * (l * l + r * r);
+            }
+            eDb.push_back(static_cast<float>(10.0 * std::log10(e / hop + 1e-18)));
+        }
+        std::sort(eDb.begin(), eDb.end());
+        if (eDb.size() >= 10) {
+            const size_t i10 = (eDb.size() * 10) / 100;
+            const size_t i90 = (eDb.size() * 90) / 100;
+            outRipDb = eDb[std::min(i90, eDb.size() - 1)] - eDb[i10];
+        } else {
+            outRipDb = 0.0f;
+        }
+    };
+
+    auto runPlugin = [](TFruityPlug& p, const std::vector<StereoFrame>& in, std::vector<StereoFrame>& out) {
+        out.assign(in.size(), {});
+        for (size_t off = 0; off < in.size(); off += 256) {
+            const int blk = static_cast<int>(std::min<size_t>(256, in.size() - off));
+            p.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(in.data() + off)),
+                         reinterpret_cast<PWAV32FS>(out.data() + off), blk);
+        }
+    };
+
+    auto configUni = [](TFruityPlug& p, int voices, int detune, int width, int rand, int mix = 10000) {
+        p.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        p.ProcessParam(fwt::plugins::kUnisonParam_Voices, voices, REC_UpdateValue);
+        p.ProcessParam(fwt::plugins::kUnisonParam_Detune, detune, REC_UpdateValue);
+        p.ProcessParam(fwt::plugins::kUnisonParam_Width, width, REC_UpdateValue);
+        p.ProcessParam(fwt::plugins::kUnisonParam_PhaseRand, rand, REC_UpdateValue);
+        p.ProcessParam(fwt::plugins::kUnisonParam_Mix, mix, REC_UpdateValue);
+        p.ProcessParam(fwt::plugins::kUnisonParam_Enabled, 1, REC_UpdateValue);
+    };
+
+    // A. 55 Hz A1 Sustained Reese Saw Bass (vs Frozen Legacy!)
+    {
+        std::vector<StereoFrame> dry(48000), wetNew, wetLeg;
+        makeSaw(dry, 0, 48000, 55.0f, 0.5f);
+        MockFruityHost h1(1401), h2(1402);
+        fwt::plugins::FruityUnisonPlugin uNew(1401, &h1);
+        fwt::plugins::FruityUnisonLegacyPlugin uLeg(1402, &h2);
+        configUni(uNew, 16, 7500, 10000, 10000);
+        configUni(uLeg, 16, 7500, 10000, 10000);
+        runPlugin(uNew, dry, wetNew);
+        runPlugin(uLeg, dry, wetLeg);
+
+        float dRms, dSm, dCorr, dRip, nRms, nSm, nCorr, nRip, lRms, lSm, lCorr, lRip;
+        measure(dry,    9600, 45600, dRms, dSm, dCorr, dRip);
+        measure(wetNew, 9600, 45600, nRms, nSm, nCorr, nRip);
+        measure(wetLeg, 9600, 45600, lRms, lSm, lCorr, lRip);
+        std::cout << "  -> 55Hz Bass: DRY=" << dRms << "dB | NEW=" << nRms << "dB (d=" << (nRms - dRms)
+                  << "dB), S/M=" << nSm << "dB, corr=" << nCorr << ", 5msRip=" << nRip
+                  << "dB | LEGACY=" << lRms << "dB, S/M=" << lSm << "dB, corr=" << lCorr << std::endl;
+        CHECK(std::fabs(nRms - dRms) < 1.2f, "55Hz bass wet RMS must match dry within +-1.2 dB (no +6dB mono boom!)");
+        CHECK(std::fabs(nCorr) < 0.30f, "55Hz bass stereo correlation must match Serum (|corr| < 0.30)");
+        CHECK(std::fabs(nSm) < 2.5f, "55Hz bass S/M balance must match Serum (|S/M| < 2.5 dB)");
+        CHECK(nRip < 9.5f, "55Hz bass 5ms RMS ripple must match 16-osc Serum (~8.25 dB) and stay far below dry/Legacy!");
+        CHECK(lCorr > 0.80f, "Frozen Legacy must still exhibit untouched v0.1.29 DSP behavior!");
+    }
+
+    // B. 42.5 Hz F1 Fast Staccato 16th-Note Plucks (90 ms ON / 35 ms OFF)
+    {
+        std::vector<StereoFrame> dry(24000), wet;
+        for (int k = 0; k < 4; ++k) makeSaw(dry, k * 6000, 4320, 42.5f, 0.5f); // 125ms step, 90ms ON, 35ms OFF
+        MockFruityHost h(1403);
+        fwt::plugins::FruityUnisonPlugin u(1403, &h);
+        configUni(u, 16, 7500, 10000, 10000);
+        runPlugin(u, dry, wet);
+
+        float rms, sm, corr, rip, ssRms, ssSm, ssCorr, ssRip, gapRms, gapSm, gapCorr, gapRip;
+        measure(wet, 240, 4200, rms, sm, corr, rip);
+        measure(wet, 1130, 4200, ssRms, ssSm, ssCorr, ssRip); // post first 23.5ms cycle
+        measure(wet, 4704, 5760, gapRms, gapSm, gapCorr, gapRip); // [98ms .. 120ms] silent gap
+        std::cout << "  -> 42.5Hz Staccato: Note1 RMS=" << rms << "dB, S/M=" << sm << "dB, corr=" << corr
+                  << " (post-1T0 corr=" << ssCorr << ") | SilentGap[98..120ms]=" << gapRms << "dB" << std::endl;
+        CHECK(std::fabs(corr) < 0.45f, "42.5Hz staccato note 1 (incl. first 23.5ms cycle fill) must spread stereo cleanly");
+        CHECK(std::fabs(ssCorr) < 0.25f, "42.5Hz staccato post-1st-cycle must match Serum (|corr| < 0.25)");
+        CHECK(gapRms < -40.0f, "Silent gap after staccato note must stay tight (< -40 dBFS, zero slapback echo!)");
+    }
+
+    // C. 4-Note Polyphonic Supersaw Chord (108 / 136 / 162 / 216 Hz)
+    {
+        std::vector<StereoFrame> dry(38400), wet;
+        makeSaw(dry, 0, 38400, 108.00f, 0.25f);
+        makeSaw(dry, 0, 38400, 136.07f, 0.25f);
+        makeSaw(dry, 0, 38400, 161.82f, 0.25f);
+        makeSaw(dry, 0, 38400, 216.00f, 0.25f);
+        MockFruityHost h(1404);
+        fwt::plugins::FruityUnisonPlugin u(1404, &h);
+        configUni(u, 16, 6500, 10000, 10000);
+        runPlugin(u, dry, wet);
+
+        float dRms, dSm, dCorr, dRip, wRms, wSm, wCorr, wRip;
+        measure(dry, 4800, 36000, dRms, dSm, dCorr, dRip);
+        measure(wet, 4800, 36000, wRms, wSm, wCorr, wRip);
+        std::cout << "  -> 4-Note Chord: DRY=" << dRms << "dB | WET=" << wRms << "dB (d=" << (wRms - dRms)
+                  << "dB), S/M=" << wSm << "dB, corr=" << wCorr << std::endl;
+        CHECK(std::fabs(wRms - dRms) < 1.2f, "Polyphonic chord wet RMS must match dry within +-1.2 dB (0 dB HF/xfade loss!)");
+        CHECK(std::fabs(wCorr) < 0.20f, "Polyphonic chord must be wide uncorrelated stereo (|corr| < 0.20)");
+    }
+
+    // D. Width = 0% Mono Collapse & RAND = 0% Laser Note-On Punch + Balanced L/R Onset
+    {
+        std::vector<StereoFrame> dry(12000), wetMono, wetR0, wetR100;
+        makeSaw(dry, 0, 12000, 110.0f, 0.5f);
+        MockFruityHost hM(1405), h0(1406), h1(1407);
+        fwt::plugins::FruityUnisonPlugin uM(1405, &hM), u0(1406, &h0), u1(1407, &h1);
+        configUni(uM, 16, 5000, 0, 10000);
+        configUni(u0, 16, 5000, 10000, 0);
+        configUni(u1, 16, 5000, 10000, 10000);
+        runPlugin(uM, dry, wetMono);
+        runPlugin(u0, dry, wetR0);
+        runPlugin(u1, dry, wetR100);
+
+        float mRms, mSm, mCorr, mRip;
+        measure(wetMono, 2400, 10000, mRms, mSm, mCorr, mRip);
+        CHECK(mCorr > 0.999f, "Width = 0% must collapse cleanly to pure mono (corr > 0.999)");
+
+        double p0L = 0.0, p0R = 0.0, p1 = 0.0;
+        for (int i = 0; i < 240; ++i) {
+            p0L += wetR0[i].ch[0] * wetR0[i].ch[0];
+            p0R += wetR0[i].ch[1] * wetR0[i].ch[1];
+            p1  += 0.5 * (wetR100[i].ch[0] * wetR100[i].ch[0] + wetR100[i].ch[1] * wetR100[i].ch[1]);
+        }
+        const float r0L = static_cast<float>(std::sqrt(p0L / 240.0));
+        const float r0R = static_cast<float>(std::sqrt(p0R / 240.0));
+        const float r0  = 0.5f * (r0L + r0R);
+        const float r1  = static_cast<float>(std::sqrt(p1 / 240.0));
+        const float lrImb = std::fabs(r0L - r0R) / std::max({r0L, r0R, 1e-6f});
+        std::cout << "  -> Width=0% corr=" << mCorr << " | RAND=0% first5ms L=" << r0L << " R=" << r0R
+                  << " (vs RAND=100% " << r1 << ", ratio=" << (r0 / std::max(r1, 1e-6f)) << "x, imb=" << lrImb << ")" << std::endl;
+        CHECK(r0 >= 1.6f * r1, "RAND = 0% Note-On onset must deliver >= 1.6x phase-locked punch vs RAND = 100%!");
+        CHECK(lrImb < 0.20f, "RAND = 0% Note-On onset must be balanced L/R (imbalance < 20%)!");
+    }
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -3415,6 +3599,7 @@ int main() {
     testPhase5And6NativeKitAndFLVisualizers();
     testMicroFontSizesAndPerWidgetCustomization();
     testFrozenUnisonLegacyImmutability();
+    testSerum1to1AudioUnisonBassStaccatoAndChords();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
