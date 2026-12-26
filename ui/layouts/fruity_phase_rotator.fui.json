@@ -240,7 +240,7 @@
     {
       "id": "enable_led",
       "type": "fl.enableLed",
-      "rect": [676, 5, 96, 22],
+      "rect": [718, 5, 54, 22],
       "label": "Enable",
       "arcColor": "@accent",
       "bind": { "param": "Enable", "bipolar": false },

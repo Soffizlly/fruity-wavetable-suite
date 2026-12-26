@@ -645,17 +645,24 @@ void drawSingleWidget(VectorCanvas& canvas,
         const auto cs = resolveControlSurfaceStyle(w, theme, pillSt, state.selectedBand, false);
         Color baseBg = (cs.overridden && cs.bgColor != 0) ? cs.bgColor : 0xFF262C31u;
         Color effAct = (cs.overridden && cs.activeColor != 0) ? cs.activeColor : accent;
-        Color bg = active ? LerpColor(baseBg, effAct, 0.25f) : (hovered ? LerpColor(baseBg, 0xFFFFFFFFu, 0.10f) : baseBg);
-        Color border = (cs.overridden && cs.borderColor != 0) ? cs.borderColor : (active ? effAct : FLTheme::kDropdownBorder);
-        float rad = (cs.overridden && cs.cornerRadius >= 0.0f) ? cs.cornerRadius : 2.5f;
-        canvas.fillRoundedRectGradient(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
-                                       static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), rad,
-                                       bg, LerpColor(bg, 0xFF1A1E22u, 0.22f), border, 1.0f);
-        QuickFontStyle st = (cs.overridden && cs.hasFont) ? cs.font : resolveWidgetTextFont(w, theme, "pill", pillSt);
-        const float textY = static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 1.5f)) * 0.5f + (cs.overridden ? cs.textOffsetY : 0.0f);
-        Color fg = (cs.overridden && cs.textColor != 0) ? cs.textColor : (active ? effAct : theme.resolveColor(w.color, FLTheme::kTextLabel, state.selectedBand));
-        canvas.drawQuickText(static_cast<float>(w.rect.x + w.rect.w / 2) + (cs.overridden ? cs.textOffsetX : 0.0f), textY,
-                             w.label, fg, st, TextAlign::Center);
+        if (!cs.overridden || !cs.surfaceHidden) {
+            Color bg = active ? LerpColor(baseBg, effAct, 0.25f) : (hovered ? LerpColor(baseBg, 0xFFFFFFFFu, 0.10f) : baseBg);
+            const bool hideBd = (cs.overridden && cs.borderHidden);
+            Color border = hideBd ? 0u : ((cs.overridden && cs.borderColor != 0) ? cs.borderColor : (active ? effAct : FLTheme::kDropdownBorder));
+            float bdW = hideBd ? 0.0f : ((cs.overridden && cs.borderWidth >= 0.0f) ? cs.borderWidth : 1.0f);
+            float rad = (cs.overridden && cs.cornerRadius >= 0.0f) ? cs.cornerRadius : 2.5f;
+            canvas.fillRoundedRectGradient(static_cast<float>(w.rect.x) + (cs.overridden ? cs.surfaceOffsetX : 0.0f),
+                                           static_cast<float>(w.rect.y) + (cs.overridden ? cs.surfaceOffsetY : 0.0f),
+                                           static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), rad,
+                                           bg, LerpColor(bg, 0xFF1A1E22u, 0.22f), border, bdW);
+        }
+        if (!cs.overridden || !cs.labelHidden) {
+            QuickFontStyle st = (cs.overridden && cs.hasFont) ? cs.font : resolveWidgetTextFont(w, theme, "pill", pillSt);
+            const float textY = static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 1.5f)) * 0.5f + (cs.overridden ? cs.textOffsetY : 0.0f);
+            Color fg = (cs.overridden && cs.textColor != 0) ? cs.textColor : (active ? effAct : theme.resolveColor(w.color, FLTheme::kTextLabel, state.selectedBand));
+            canvas.drawQuickText(static_cast<float>(w.rect.x + w.rect.w / 2) + (cs.overridden ? cs.textOffsetX : 0.0f), textY,
+                                 w.label, fg, st, TextAlign::Center);
+        }
     } else if (w.type == "fl.digiWheel") {
         const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::SegoeUI, 11.5f, 1.0f, 0.14f, 0.0f, 0.18f}, state.selectedBand, false);
         FLWidgets::DrawFLDigiWheel(canvas, w.rect, w.label.empty() ? "0" : w.label, hovered, true,
@@ -687,7 +694,8 @@ void drawSingleWidget(VectorCanvas& canvas,
             }
         }
     } else if (w.type == "fl.toolbarIconBtn") {
-        FLWidgets::DrawFLToolbarIconBtn(canvas, w.rect, w.label.empty() ? "*" : w.label, false, accent, false, hovered);
+        const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::Arial, 11.5f, 1.0f, 0.55f, 0.0f, 0.0f}, state.selectedBand, false);
+        FLWidgets::DrawFLToolbarIconBtn(canvas, w.rect, w.label.empty() ? "*" : w.label, false, accent, false, hovered, cs.overridden ? &cs : nullptr);
     } else if (w.type == "fl.slotBadge") {
         const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::Arial, 11.0f, 0.94f, 0.55f, 0.0f, 0.30f}, state.selectedBand, false);
         FLWidgets::DrawFLSageSlotBadge(canvas, w.rect, w.label.empty() ? "WT 1" : w.label, true, cs.overridden ? &cs : nullptr);

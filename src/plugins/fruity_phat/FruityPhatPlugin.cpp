@@ -373,6 +373,14 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     readRect("vis_out_btn",  r.visOutBtn,  &r.toolbarBtnHidden[3]);
     readRect("vis_ana_btn",  r.visAnaBtn,  &r.toolbarBtnHidden[4]);
     readRect("vis_all_btn",  r.visAllBtn,  &r.toolbarBtnHidden[5]);
+    {
+        static const char* const kTbIds[6] = {"opt_menu_btn", "freeze_btn", "vis_in_btn", "vis_out_btn", "vis_ana_btn", "vis_all_btn"};
+        const ui::QuickFontStyle kDefTbF{ui::QuickFontFace::ILGlyphs, 13.5f, 1.0f, 0.0f, 0.0f, 0.0f};
+        for (int i = 0; i < 6; ++i) {
+            if (const auto* w = m_layoutDoc.findWidget(kTbIds[i]))
+                r.toolbarBtnStyle[i] = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefTbF, 0, false);
+        }
+    }
 
     static const char* const kHdrIds[5] = {"hdr_sidechain", "hdr_split_input", "hdr_dynamics", "hdr_output", "hdr_master"};
     for (int i = 0; i < 5; ++i) {
@@ -1432,12 +1440,12 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
             } else if (id == "dynamics_matrix") {
                 FLWidgets::DrawFLPhatOttMatrixStaticBg(c, m_rl.ottMatrix, &m_rl.matrixStyle);
                 FLWidgets::DrawFLPhatOttMatrix(c, m_rl.ottMatrix, ep, meters, activeMatrixHoverPid, true, &m_rl.matrixStyle);
-            } else if (id == "opt_menu_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.optMenuBtn, "\xEF\x81\x9F", true, 0xFFAEC0C3, true, false);
-            else if (id == "freeze_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.freezeBtn, "\xEF\x81\xBE", true, 0xFF86CCFF, m_freezeMonitor, false);
-            else if (id == "vis_in_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn, "\xD7\x80", false, 0xFFB978FF, m_visFlags.inputPeaks, false);
-            else if (id == "vis_out_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visOutBtn, "\xEF\x82\x96", true, 0xFF8BFC56, m_visFlags.outputPeaks, false);
-            else if (id == "vis_ana_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAnaBtn, "\xEF\x81\x89", true, 0xFFF3B35E, m_visFlags.analysisEnv, false);
-            else if (id == "vis_all_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAllBtn, "\xEF\x81\x89", true, 0xFF88EC3C, m_visFlags.gainEnv || m_visFlags.allBandsEnv, false);
+            } else if (id == "opt_menu_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.optMenuBtn, "\xEF\x81\x9F", true, 0xFFAEC0C3, true, false, m_rl.toolbarBtnStyle[0].overridden ? &m_rl.toolbarBtnStyle[0] : nullptr);
+            else if (id == "freeze_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.freezeBtn, "\xEF\x81\xBE", true, 0xFF86CCFF, m_freezeMonitor, false, m_rl.toolbarBtnStyle[1].overridden ? &m_rl.toolbarBtnStyle[1] : nullptr);
+            else if (id == "vis_in_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn, "\xD7\x80", false, 0xFFB978FF, m_visFlags.inputPeaks, false, m_rl.toolbarBtnStyle[2].overridden ? &m_rl.toolbarBtnStyle[2] : nullptr);
+            else if (id == "vis_out_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visOutBtn, "\xEF\x82\x96", true, 0xFF8BFC56, m_visFlags.outputPeaks, false, m_rl.toolbarBtnStyle[3].overridden ? &m_rl.toolbarBtnStyle[3] : nullptr);
+            else if (id == "vis_ana_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAnaBtn, "\xEF\x81\x89", true, 0xFFF3B35E, m_visFlags.analysisEnv, false, m_rl.toolbarBtnStyle[4].overridden ? &m_rl.toolbarBtnStyle[4] : nullptr);
+            else if (id == "vis_all_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAllBtn, "\xEF\x81\x89", true, 0xFF88EC3C, m_visFlags.gainEnv || m_visFlags.allBandsEnv, false, m_rl.toolbarBtnStyle[5].overridden ? &m_rl.toolbarBtnStyle[5] : nullptr);
             else if (id == "speed_slider") {
                 c.fillRoundedRect(static_cast<float>(m_rl.speedTrack.x), static_cast<float>(m_rl.speedTrack.y), static_cast<float>(m_rl.speedTrack.w), static_cast<float>(m_rl.speedTrack.h), 3.5f, m_rl.capsuleBgCol);
                 c.fillRect(m_rl.speedTrack.x + 9, m_rl.speedTrack.y + 5, 2, m_rl.speedTrack.h - 10, 0xFF14181A);
@@ -1615,12 +1623,12 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
                           static_cast<float>(m_rl.leftToolbarCapsule.w),
                           static_cast<float>(m_rl.leftToolbarCapsule.h),
                           3.5f, m_rl.capsuleBgCol);
-    if (!m_rl.toolbarBtnHidden[0]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.optMenuBtn, "\xEF\x81\x9F", true,  0xFFAEC0C3, true, false);
-    if (!m_rl.toolbarBtnHidden[1]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.freezeBtn,  "\xEF\x81\xBE", true,  0xFF86CCFF, m_freezeMonitor, false);
-    if (!m_rl.toolbarBtnHidden[2]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn,   "\xD7\x80",     false, 0xFFB978FF, m_visFlags.inputPeaks, false);
-    if (!m_rl.toolbarBtnHidden[3]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visOutBtn,  "\xEF\x82\x96", true,  0xFF8BFC56, m_visFlags.outputPeaks, false);
-    if (!m_rl.toolbarBtnHidden[4]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAnaBtn,  "\xEF\x81\x89", true,  0xFFF3B35E, m_visFlags.analysisEnv, false);
-    if (!m_rl.toolbarBtnHidden[5]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAllBtn,  "\xEF\x81\x89", true,  0xFF88EC3C, m_visFlags.gainEnv || m_visFlags.allBandsEnv, false);
+    if (!m_rl.toolbarBtnHidden[0]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.optMenuBtn, "\xEF\x81\x9F", true,  0xFFAEC0C3, true, false, m_rl.toolbarBtnStyle[0].overridden ? &m_rl.toolbarBtnStyle[0] : nullptr);
+    if (!m_rl.toolbarBtnHidden[1]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.freezeBtn,  "\xEF\x81\xBE", true,  0xFF86CCFF, m_freezeMonitor, false, m_rl.toolbarBtnStyle[1].overridden ? &m_rl.toolbarBtnStyle[1] : nullptr);
+    if (!m_rl.toolbarBtnHidden[2]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn,   "\xD7\x80",     false, 0xFFB978FF, m_visFlags.inputPeaks, false, m_rl.toolbarBtnStyle[2].overridden ? &m_rl.toolbarBtnStyle[2] : nullptr);
+    if (!m_rl.toolbarBtnHidden[3]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visOutBtn,  "\xEF\x82\x96", true,  0xFF8BFC56, m_visFlags.outputPeaks, false, m_rl.toolbarBtnStyle[3].overridden ? &m_rl.toolbarBtnStyle[3] : nullptr);
+    if (!m_rl.toolbarBtnHidden[4]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAnaBtn,  "\xEF\x81\x89", true,  0xFFF3B35E, m_visFlags.analysisEnv, false, m_rl.toolbarBtnStyle[4].overridden ? &m_rl.toolbarBtnStyle[4] : nullptr);
+    if (!m_rl.toolbarBtnHidden[5]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAllBtn,  "\xEF\x81\x89", true,  0xFF88EC3C, m_visFlags.gainEnv || m_visFlags.allBandsEnv, false, m_rl.toolbarBtnStyle[5].overridden ? &m_rl.toolbarBtnStyle[5] : nullptr);
 
     if (!m_rl.speedHidden) {
         c.fillRoundedRect(static_cast<float>(m_rl.speedTrack.x),

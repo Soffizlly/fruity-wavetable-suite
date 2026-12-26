@@ -121,6 +121,15 @@ inline FLWidgets::KnobLabelStyle resolveKnobLabelStyle(
         }
     }
 
+    if (const auto* pol = w.findPart("polarity"); pol && pol->is_object()) {
+        st.overridden = true;
+        if (pol->contains("offsetX") && (*pol)["offsetX"].is_number()) st.polarityOffsetX = (*pol)["offsetX"].get<float>();
+        if (pol->contains("offsetY") && (*pol)["offsetY"].is_number()) st.polarityOffsetY = (*pol)["offsetY"].get<float>();
+        if (pol->contains("scale") && (*pol)["scale"].is_number()) st.polarityScale = std::clamp((*pol)["scale"].get<float>(), 0.3f, 3.0f);
+        st.polarityColor = resolvePartColor(theme, *pol, "color", st.polarityColor, selectedBand);
+        if (pol->contains("hidden") && (*pol)["hidden"].is_boolean()) st.polarityHidden = (*pol)["hidden"].get<bool>();
+    }
+
     if (w.magnet.isActive() && w.magnet.showTicks) {
         st.magnetTicks = w.magnet.activePoints();
     }
@@ -265,6 +274,90 @@ inline FLWidgets::ControlSurfaceStyle resolveControlSurfaceStyle(
             st.font.aspect = std::clamp(it->get<float>(), 0.4f, 2.0f); st.hasFont = true; st.overridden = true;
         }
     }
+
+    // Resolve editable sub-layers ("parts") so Studio offset/font/color/visibility edits take real effect everywhere!
+    if (const auto* s = w.findPart("surface"); s && s->is_object()) {
+        st.overridden = true;
+        if (s->contains("offsetX") && (*s)["offsetX"].is_number()) st.surfaceOffsetX = (*s)["offsetX"].get<float>();
+        if (s->contains("offsetY") && (*s)["offsetY"].is_number()) st.surfaceOffsetY = (*s)["offsetY"].get<float>();
+        if (s->contains("scale") && (*s)["scale"].is_number()) st.surfaceScale = std::clamp((*s)["scale"].get<float>(), 0.3f, 3.0f);
+        st.bgColor = resolvePartColor(theme, *s, "color", st.bgColor, selectedBand);
+        st.bgColor = resolvePartColor(theme, *s, "topColor", st.bgColor, selectedBand);
+        st.activeColor = resolvePartColor(theme, *s, "activeColor", st.activeColor, selectedBand);
+        if (s->contains("radius") && (*s)["radius"].is_number()) st.cornerRadius = std::clamp((*s)["radius"].get<float>(), 0.0f, 32.0f);
+        if (s->contains("hidden") && (*s)["hidden"].is_boolean()) st.surfaceHidden = (*s)["hidden"].get<bool>();
+    }
+    if (const auto* trk = w.findPart("track"); trk && trk->is_object()) {
+        st.overridden = true;
+        if (trk->contains("offsetX") && (*trk)["offsetX"].is_number()) st.surfaceOffsetX = (*trk)["offsetX"].get<float>();
+        if (trk->contains("offsetY") && (*trk)["offsetY"].is_number()) st.surfaceOffsetY = (*trk)["offsetY"].get<float>();
+        st.bgColor = resolvePartColor(theme, *trk, "color", st.bgColor, selectedBand);
+        if (trk->contains("hidden") && (*trk)["hidden"].is_boolean()) st.surfaceHidden = (*trk)["hidden"].get<bool>();
+    }
+    if (const auto* b = w.findPart("border"); b && b->is_object()) {
+        st.overridden = true;
+        st.borderColor = resolvePartColor(theme, *b, "color", st.borderColor, selectedBand);
+        if (b->contains("width") && (*b)["width"].is_number()) st.borderWidth = std::clamp((*b)["width"].get<float>(), 0.0f, 8.0f);
+        if (b->contains("hidden") && (*b)["hidden"].is_boolean()) st.borderHidden = (*b)["hidden"].get<bool>();
+    }
+    const auto* lblPart = w.findPart("label");
+    if (!lblPart || !lblPart->is_object()) lblPart = w.findPart("value");
+    if (lblPart && lblPart->is_object()) {
+        st.overridden = true;
+        if (lblPart->contains("offsetX") && (*lblPart)["offsetX"].is_number()) st.textOffsetX = (*lblPart)["offsetX"].get<float>();
+        if (lblPart->contains("offsetY") && (*lblPart)["offsetY"].is_number()) st.textOffsetY = (*lblPart)["offsetY"].get<float>();
+        st.textColor = resolvePartColor(theme, *lblPart, "color", st.textColor, selectedBand);
+        if (lblPart->contains("fontFace") && (*lblPart)["fontFace"].is_string()) {
+            QuickFontFace pf = st.font.face;
+            if (parseQuickFontFace((*lblPart)["fontFace"].get<std::string>(), pf)) { st.font.face = pf; st.hasFont = true; }
+        }
+        if (lblPart->contains("fontSize") && (*lblPart)["fontSize"].is_number()) {
+            float fs = (*lblPart)["fontSize"].get<float>();
+            if (fs >= 2.0f) { st.font.heightPx = std::clamp(fs, 2.0f, 72.0f); st.hasFont = true; }
+        }
+        if (lblPart->contains("fontWeight") && (*lblPart)["fontWeight"].is_number()) {
+            st.font.weight = std::clamp((*lblPart)["fontWeight"].get<float>(), 0.0f, 1.5f); st.hasFont = true;
+        } else if (lblPart->contains("weight") && (*lblPart)["weight"].is_number()) {
+            st.font.weight = std::clamp((*lblPart)["weight"].get<float>(), 0.0f, 1.5f); st.hasFont = true;
+        }
+        if (lblPart->contains("italic") && (*lblPart)["italic"].is_number()) {
+            st.font.italic = std::clamp((*lblPart)["italic"].get<float>(), -1.0f, 1.0f); st.hasFont = true;
+        }
+        if (lblPart->contains("letterSpacing") && (*lblPart)["letterSpacing"].is_number()) {
+            st.font.xSpacing = std::clamp((*lblPart)["letterSpacing"].get<float>(), -2.0f, 8.0f); st.hasFont = true;
+        } else if (lblPart->contains("tracking") && (*lblPart)["tracking"].is_number()) {
+            st.font.xSpacing = std::clamp((*lblPart)["tracking"].get<float>(), -2.0f, 8.0f); st.hasFont = true;
+        }
+        if (lblPart->contains("aspect") && (*lblPart)["aspect"].is_number()) {
+            st.font.aspect = std::clamp((*lblPart)["aspect"].get<float>(), 0.4f, 2.0f); st.hasFont = true;
+        }
+        if (lblPart->contains("hidden") && (*lblPart)["hidden"].is_boolean()) st.labelHidden = (*lblPart)["hidden"].get<bool>();
+    }
+    auto applyAuxPart = [&](const char* key, bool isLed) {
+        if (const auto* ap = w.findPart(key); ap && ap->is_object()) {
+            st.overridden = true;
+            if (ap->contains("offsetX") && (*ap)["offsetX"].is_number()) st.auxOffsetX = (*ap)["offsetX"].get<float>();
+            if (ap->contains("offsetY") && (*ap)["offsetY"].is_number()) st.auxOffsetY = (*ap)["offsetY"].get<float>();
+            if (ap->contains("scale") && (*ap)["scale"].is_number()) st.auxScale = std::clamp((*ap)["scale"].get<float>(), 0.3f, 3.0f);
+            if (ap->contains("size") && (*ap)["size"].is_number()) {
+                float sz = (*ap)["size"].get<float>();
+                if (sz >= 2.0f) { st.font.heightPx = std::clamp(sz, 2.0f, 72.0f); st.hasFont = true; }
+            }
+            Color c = resolvePartColor(theme, *ap, "color", 0, selectedBand);
+            if (c != 0) {
+                st.auxColor = c;
+                if (isLed) st.activeColor = c;
+            }
+            Color ac = resolvePartColor(theme, *ap, "activeColor", 0, selectedBand);
+            if (ac != 0 && isLed) st.activeColor = ac;
+            if (ap->contains("hidden") && (*ap)["hidden"].is_boolean()) st.auxHidden = (*ap)["hidden"].get<bool>();
+        }
+    };
+    applyAuxPart("chevrons", false);
+    applyAuxPart("icon", false);
+    applyAuxPart("thumb", false);
+    applyAuxPart("led", true);
+
     return st;
 }
 
@@ -433,39 +526,149 @@ inline FLWidgets::ReadoutParts resolveReadoutParts(
         p.overridden = true;
         if (l->contains("offsetX") && (*l)["offsetX"].is_number()) p.labelOffsetX = (*l)["offsetX"].get<float>();
         if (l->contains("offsetY") && (*l)["offsetY"].is_number()) p.labelOffsetY = (*l)["offsetY"].get<float>();
+        if (l->contains("fontFace") && (*l)["fontFace"].is_string()) {
+            QuickFontFace pf = p.labelFontFace;
+            if (parseQuickFontFace((*l)["fontFace"].get<std::string>(), pf)) { p.labelFontFace = pf; p.hasLabelFontFace = true; }
+        }
         if (l->contains("fontSize") && (*l)["fontSize"].is_number()) {
             float lfs = (*l)["fontSize"].get<float>();
             if (lfs >= 2.0f) p.labelFontSize = std::clamp(lfs, 2.0f, 72.0f);
         }
+        if (l->contains("fontWeight") && (*l)["fontWeight"].is_number()) p.labelWeight = std::clamp((*l)["fontWeight"].get<float>(), 0.0f, 1.5f);
+        else if (l->contains("weight") && (*l)["weight"].is_number()) p.labelWeight = std::clamp((*l)["weight"].get<float>(), 0.0f, 1.5f);
+        if (l->contains("italic") && (*l)["italic"].is_number()) p.labelItalic = std::clamp((*l)["italic"].get<float>(), -1.0f, 1.0f);
+        if (l->contains("letterSpacing") && (*l)["letterSpacing"].is_number()) p.labelTracking = std::clamp((*l)["letterSpacing"].get<float>(), -2.0f, 8.0f);
+        else if (l->contains("tracking") && (*l)["tracking"].is_number()) p.labelTracking = std::clamp((*l)["tracking"].get<float>(), -2.0f, 8.0f);
         p.labelColor = resolvePartColor(theme, *l, "color", p.labelColor, selectedBand);
         if (l->contains("hidden") && (*l)["hidden"].is_boolean()) p.labelHidden = (*l)["hidden"].get<bool>();
     }
     if (const auto* s = w.findPart("surface"); s && s->is_object()) {
         p.overridden = true;
+        if (s->contains("offsetX") && (*s)["offsetX"].is_number()) p.surfaceOffsetX = (*s)["offsetX"].get<float>();
+        if (s->contains("offsetY") && (*s)["offsetY"].is_number()) p.surfaceOffsetY = (*s)["offsetY"].get<float>();
+        p.topColor = resolvePartColor(theme, *s, "color", p.topColor, selectedBand);
         p.topColor = resolvePartColor(theme, *s, "topColor", p.topColor, selectedBand);
         p.botColor = resolvePartColor(theme, *s, "botColor", p.botColor, selectedBand);
         if (s->contains("radius") && (*s)["radius"].is_number()) p.radius = std::clamp((*s)["radius"].get<float>(), 0.0f, 16.0f);
+        if (s->contains("hidden") && (*s)["hidden"].is_boolean()) p.surfaceHidden = (*s)["hidden"].get<bool>();
     }
     if (const auto* b = w.findPart("border"); b && b->is_object()) {
         p.overridden = true;
         p.borderColor = resolvePartColor(theme, *b, "color", p.borderColor, selectedBand);
+        if (b->contains("width") && (*b)["width"].is_number()) p.borderWidth = std::clamp((*b)["width"].get<float>(), 0.0f, 8.0f);
+        if (b->contains("hidden") && (*b)["hidden"].is_boolean()) p.borderHidden = (*b)["hidden"].get<bool>();
     }
     if (const auto* v = w.findPart("value"); v && v->is_object()) {
         p.overridden = true;
         if (v->contains("offsetX") && (*v)["offsetX"].is_number()) p.valueOffsetX = (*v)["offsetX"].get<float>();
         if (v->contains("offsetY") && (*v)["offsetY"].is_number()) p.valueOffsetY = (*v)["offsetY"].get<float>();
+        if (v->contains("fontFace") && (*v)["fontFace"].is_string()) {
+            QuickFontFace pf = p.fontFace;
+            if (parseQuickFontFace((*v)["fontFace"].get<std::string>(), pf)) { p.fontFace = pf; p.hasFontFace = true; }
+        }
         if (v->contains("fontSize") && (*v)["fontSize"].is_number()) {
             float vfs = (*v)["fontSize"].get<float>();
             if (vfs >= 2.0f) p.valueFontSize = std::clamp(vfs, 2.0f, 72.0f);
         }
+        if (v->contains("fontWeight") && (*v)["fontWeight"].is_number()) p.weight = std::clamp((*v)["fontWeight"].get<float>(), 0.0f, 1.5f);
+        else if (v->contains("weight") && (*v)["weight"].is_number()) p.weight = std::clamp((*v)["weight"].get<float>(), 0.0f, 1.5f);
+        if (v->contains("italic") && (*v)["italic"].is_number()) p.italic = std::clamp((*v)["italic"].get<float>(), -1.0f, 1.0f);
+        if (v->contains("letterSpacing") && (*v)["letterSpacing"].is_number()) p.tracking = std::clamp((*v)["letterSpacing"].get<float>(), -2.0f, 8.0f);
+        else if (v->contains("tracking") && (*v)["tracking"].is_number()) p.tracking = std::clamp((*v)["tracking"].get<float>(), -2.0f, 8.0f);
         p.valueColor = resolvePartColor(theme, *v, "color", p.valueColor, selectedBand);
+        if (v->contains("hidden") && (*v)["hidden"].is_boolean()) p.valueHidden = (*v)["hidden"].get<bool>();
     }
     if (const auto* ch = w.findPart("chevrons"); ch && ch->is_object()) {
         p.overridden = true;
         if (ch->contains("offsetX") && (*ch)["offsetX"].is_number()) p.chevronsOffsetX = (*ch)["offsetX"].get<float>();
         if (ch->contains("offsetY") && (*ch)["offsetY"].is_number()) p.chevronsOffsetY = (*ch)["offsetY"].get<float>();
+        if (ch->contains("scale") && (*ch)["scale"].is_number()) p.chevronsScale = std::clamp((*ch)["scale"].get<float>(), 0.3f, 3.0f);
         p.chevronsColor = resolvePartColor(theme, *ch, "color", p.chevronsColor, selectedBand);
         if (ch->contains("hidden") && (*ch)["hidden"].is_boolean()) p.chevronsHidden = (*ch)["hidden"].get<bool>();
+    }
+    return p;
+}
+
+inline FLWidgets::WaveGraphParts resolveWaveGraphParts(
+    const WidgetSpec& w,
+    const ThemeSpec& theme,
+    int selectedBand = 0)
+{
+    FLWidgets::WaveGraphParts p;
+    if (const auto* fb = w.findPart("frame_box"); fb && fb->is_object()) {
+        p.overridden = true;
+        if (fb->contains("offsetX") && (*fb)["offsetX"].is_number()) p.frameBoxOffsetX = (*fb)["offsetX"].get<float>();
+        if (fb->contains("offsetY") && (*fb)["offsetY"].is_number()) p.frameBoxOffsetY = (*fb)["offsetY"].get<float>();
+        if (fb->contains("scale") && (*fb)["scale"].is_number()) p.frameBoxScale = std::clamp((*fb)["scale"].get<float>(), 0.4f, 3.0f);
+        p.frameBoxBg = resolvePartColor(theme, *fb, "color", p.frameBoxBg, selectedBand);
+        p.frameBoxBg = resolvePartColor(theme, *fb, "bgColor", p.frameBoxBg, selectedBand);
+        p.frameBoxBorder = resolvePartColor(theme, *fb, "borderColor", p.frameBoxBorder, selectedBand);
+        if (fb->contains("hidden") && (*fb)["hidden"].is_boolean()) p.frameBoxHidden = (*fb)["hidden"].get<bool>();
+    }
+    if (const auto* fn = w.findPart("frame_number"); fn && fn->is_object()) {
+        p.overridden = true;
+        if (fn->contains("offsetX") && (*fn)["offsetX"].is_number()) p.frameNumOffsetX = (*fn)["offsetX"].get<float>();
+        if (fn->contains("offsetY") && (*fn)["offsetY"].is_number()) p.frameNumOffsetY = (*fn)["offsetY"].get<float>();
+        if (fn->contains("fontFace") && (*fn)["fontFace"].is_string()) {
+            QuickFontFace pf = p.frameNumFace;
+            if (parseQuickFontFace((*fn)["fontFace"].get<std::string>(), pf)) { p.frameNumFace = pf; p.hasFrameNumFace = true; }
+        }
+        if (fn->contains("fontSize") && (*fn)["fontSize"].is_number()) {
+            float fs = (*fn)["fontSize"].get<float>();
+            if (fs >= 2.0f) p.frameNumFontSize = std::clamp(fs, 2.0f, 72.0f);
+        }
+        if (fn->contains("fontWeight") && (*fn)["fontWeight"].is_number()) p.frameNumWeight = std::clamp((*fn)["fontWeight"].get<float>(), 0.0f, 1.5f);
+        if (fn->contains("italic") && (*fn)["italic"].is_number()) p.frameNumItalic = std::clamp((*fn)["italic"].get<float>(), -1.0f, 1.0f);
+        if (fn->contains("letterSpacing") && (*fn)["letterSpacing"].is_number()) p.frameNumTracking = std::clamp((*fn)["letterSpacing"].get<float>(), -2.0f, 8.0f);
+        if (fn->contains("align") && (*fn)["align"].is_string()) p.frameNumAlign = (*fn)["align"].get<std::string>();
+        p.frameNumColor = resolvePartColor(theme, *fn, "color", p.frameNumColor, selectedBand);
+        if (fn->contains("hidden") && (*fn)["hidden"].is_boolean()) p.frameNumHidden = (*fn)["hidden"].get<bool>();
+    }
+    if (const auto* g = w.findPart("grid"); g && g->is_object()) {
+        p.overridden = true;
+        p.gridColor = resolvePartColor(theme, *g, "color", p.gridColor, selectedBand);
+        if (g->contains("hidden") && (*g)["hidden"].is_boolean()) p.gridHidden = (*g)["hidden"].get<bool>();
+    }
+    if (const auto* cv = w.findPart("curve"); cv && cv->is_object()) {
+        p.overridden = true;
+        p.curveColor = resolvePartColor(theme, *cv, "color", p.curveColor, selectedBand);
+        if (cv->contains("hidden") && (*cv)["hidden"].is_boolean()) p.curveHidden = (*cv)["hidden"].get<bool>();
+    }
+    return p;
+}
+
+inline FLWidgets::UnisonGraphParts resolveUnisonGraphParts(
+    const WidgetSpec& w,
+    const ThemeSpec& theme,
+    int selectedBand = 0)
+{
+    FLWidgets::UnisonGraphParts p;
+    if (const auto* vl = w.findPart("voices_label"); vl && vl->is_object()) {
+        p.overridden = true;
+        if (vl->contains("offsetX") && (*vl)["offsetX"].is_number()) p.voicesOffsetX = (*vl)["offsetX"].get<float>();
+        if (vl->contains("offsetY") && (*vl)["offsetY"].is_number()) p.voicesOffsetY = (*vl)["offsetY"].get<float>();
+        if (vl->contains("fontSize") && (*vl)["fontSize"].is_number()) {
+            float fs = (*vl)["fontSize"].get<float>();
+            if (fs >= 2.0f) p.voicesFontSize = std::clamp(fs, 2.0f, 72.0f);
+        }
+        p.voicesColor = resolvePartColor(theme, *vl, "color", p.voicesColor, selectedBand);
+        if (vl->contains("hidden") && (*vl)["hidden"].is_boolean()) p.voicesHidden = (*vl)["hidden"].get<bool>();
+    }
+    if (const auto* dl = w.findPart("detune_label"); dl && dl->is_object()) {
+        p.overridden = true;
+        if (dl->contains("offsetX") && (*dl)["offsetX"].is_number()) p.detuneOffsetX = (*dl)["offsetX"].get<float>();
+        if (dl->contains("offsetY") && (*dl)["offsetY"].is_number()) p.detuneOffsetY = (*dl)["offsetY"].get<float>();
+        if (dl->contains("fontSize") && (*dl)["fontSize"].is_number()) {
+            float fs = (*dl)["fontSize"].get<float>();
+            if (fs >= 2.0f) p.detuneFontSize = std::clamp(fs, 2.0f, 72.0f);
+        }
+        p.detuneColor = resolvePartColor(theme, *dl, "color", p.detuneColor, selectedBand);
+        if (dl->contains("hidden") && (*dl)["hidden"].is_boolean()) p.detuneHidden = (*dl)["hidden"].get<bool>();
+    }
+    if (const auto* br = w.findPart("bars"); br && br->is_object()) {
+        p.overridden = true;
+        p.barsColor = resolvePartColor(theme, *br, "color", p.barsColor, selectedBand);
+        if (br->contains("hidden") && (*br)["hidden"].is_boolean()) p.barsHidden = (*br)["hidden"].get<bool>();
     }
     return p;
 }

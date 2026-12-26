@@ -271,6 +271,7 @@ private:
         ui::FLWidgets::ControlSurfaceStyle scDigiStyle{}, highSplitStyle{}, lowSplitStyle{}, mixDigiStyle{};
         ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, presetBadgeStyle{}, bandTileStyle[3]{};
         ui::FLWidgets::ControlSurfaceStyle kneeStyle{}, rmsStyle{}, slopeTabsStyle{}, linBtnStyle{};
+        ui::FLWidgets::ControlSurfaceStyle toolbarBtnStyle[6]{};
         bool customZOrder = false;
     };
 

@@ -239,6 +239,7 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     }
 
     readRect("wave_graph",  r.graph,      &r.graphHidden);
+    if (const auto* w = m_layoutDoc.findWidget("wave_graph")) r.graphParts = ui::layout::resolveWaveGraphParts(*w, m_themeSpec, 0);
     readRect("panel_phase", r.panelPhase, &r.panelHidden[0]);
     readRect("panel_vfx",   r.panelVfx,   &r.panelHidden[1]);
     readRect("panel_out",   r.panelOut,   &r.panelHidden[2]);
@@ -1126,22 +1127,30 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
     auto drawLinkPill = [&](const ui::RectI& r, const std::string& txt, bool linked, const ui::FLWidgets::ControlSurfaceStyle& ps) {
         const bool ov = ps.overridden;
-        ui::Color onTop = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFFFFFFFFu, 0.08f) : 0xFFF5A333;
-        ui::Color onBot = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFF000000u, 0.12f) : 0xFFE4881A;
-        ui::Color offTop = (ov && ps.bgColor != 0) ? ps.bgColor : 0xFF23272C;
-        ui::Color offBot = ui::LerpColor(offTop, 0xFF000000u, 0.12f);
-        ui::Color bd = (ov && ps.borderColor != 0) ? ps.borderColor : m_rl.grooveDarkCol;
-        float rad = (ov && ps.cornerRadius >= 0.0f) ? ps.cornerRadius : 2.0f;
-        c.fillRoundedRectGradient(static_cast<float>(r.x), static_cast<float>(r.y),
-                                  static_cast<float>(r.w), static_cast<float>(r.h),
-                                  rad, linked ? onTop : offTop, linked ? onBot : offBot, bd, 1.0f);
-        ui::QuickFontStyle st = (ov && ps.hasFont) ? ps.font
-            : ui::QuickFontStyle{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, linked ? 0.65f : 0.45f, 0.0f, 0.40f};
-        ui::Color fg = (ov && ps.textColor != 0) ? ps.textColor : (linked ? 0xFF1A1D21 : 0xFF7D838A);
-        float ty = (ov && ps.hasFont)
-            ? (static_cast<float>(r.y) + (static_cast<float>(r.h) - (st.heightPx + 2.0f)) * 0.5f + ps.textOffsetY)
-            : (static_cast<float>(r.y) + 2.5f + (ov ? ps.textOffsetY : 0.0f));
-        c.drawQuickText(r.centerX() + (ov ? ps.textOffsetX : 0.0f), ty, txt, fg, st, ui::TextAlign::Center);
+        if (!ov || !ps.surfaceHidden) {
+            ui::Color onTop = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFFFFFFFFu, 0.08f) : 0xFFF5A333;
+            ui::Color onBot = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFF000000u, 0.12f) : 0xFFE4881A;
+            ui::Color offTop = (ov && ps.bgColor != 0) ? ps.bgColor : 0xFF23272C;
+            ui::Color offBot = ui::LerpColor(offTop, 0xFF000000u, 0.12f);
+            const bool hideBd = (ov && ps.borderHidden);
+            ui::Color bd = hideBd ? 0u : ((ov && ps.borderColor != 0) ? ps.borderColor : m_rl.grooveDarkCol);
+            float bdW = hideBd ? 0.0f : ((ov && ps.borderWidth >= 0.0f) ? ps.borderWidth : 1.0f);
+            float rad = (ov && ps.cornerRadius >= 0.0f) ? ps.cornerRadius : 2.0f;
+            float sox = ov ? ps.surfaceOffsetX : 0.0f;
+            float soy = ov ? ps.surfaceOffsetY : 0.0f;
+            c.fillRoundedRectGradient(static_cast<float>(r.x) + sox, static_cast<float>(r.y) + soy,
+                                      static_cast<float>(r.w), static_cast<float>(r.h),
+                                      rad, linked ? onTop : offTop, linked ? onBot : offBot, bd, bdW);
+        }
+        if (!ov || !ps.labelHidden) {
+            ui::QuickFontStyle st = (ov && ps.hasFont) ? ps.font
+                : ui::QuickFontStyle{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, linked ? 0.65f : 0.45f, 0.0f, 0.40f};
+            ui::Color fg = (ov && ps.textColor != 0) ? ps.textColor : (linked ? 0xFF1A1D21 : 0xFF7D838A);
+            float ty = (ov && ps.hasFont)
+                ? (static_cast<float>(r.y) + (static_cast<float>(r.h) - (st.heightPx + 2.0f)) * 0.5f + ps.textOffsetY)
+                : (static_cast<float>(r.y) + 2.5f + (ov ? ps.textOffsetY : 0.0f));
+            c.drawQuickText(r.centerX() + (ov ? ps.textOffsetX : 0.0f), ty, txt, fg, st, ui::TextAlign::Center);
+        }
     };
 
     auto drawGraphWidget = [&]() {
@@ -1170,7 +1179,8 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             core.wtPos, core.phaseOffset,
             ls.warp, ls.hasLinkedUnison ? &ls.unison : nullptr,
             m_view3D, m_dragHovering, extPreviewPtr,
-            shaperFn, shaperCtx);
+            shaperFn, shaperCtx,
+            m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
     };
 
     auto drawKnobAt = [&](int i) {

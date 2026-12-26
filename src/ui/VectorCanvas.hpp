@@ -91,6 +91,12 @@ public:
 
     // Image-Line QuickFontCache-accurate FreeType-style renderer (OpenSans-CondLight, Arial, ILGlyphsEx.ilfont, ILLogos.ilfont)
     static bool hasQuickFontFace(QuickFontFace face) noexcept;
+    static RectI measureQuickTextInkRect(float x, float y, const std::string& utf8Text,
+                                         const QuickFontStyle& style,
+                                         TextAlign align = TextAlign::Left) noexcept;
+    static RectI measureRoleTextInkRect(float x, float y, const std::string& text,
+                                        float fontSizePx, FontRole role,
+                                        TextAlign align = TextAlign::Left) noexcept;
     float measureQuickText(const std::string& utf8Text, const QuickFontStyle& style) noexcept;
     void drawQuickText(float x, float y, const std::string& utf8Text,
                        Color color, const QuickFontStyle& style,

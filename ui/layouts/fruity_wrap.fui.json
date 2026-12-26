@@ -248,7 +248,7 @@
     {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [582, 7, 90, 22],
+      "rect": [618, 7, 54, 22],
       "label": "Enable",
       "bind": { "param": "Enable", "bipolar": false },
       "cursor": "Hand",

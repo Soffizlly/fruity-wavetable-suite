@@ -193,6 +193,7 @@ void FruityUnisonPlugin::resolveLayoutFromDoc() noexcept {
     readRect("stereo_panel", r.stereoPanel, &r.panelHidden[1]);
     readRect("motion_panel", r.motionPanel, &r.panelHidden[2]);
     readRect("voice_graph",  r.voiceGraph,  &r.graphHidden);
+    if (const auto* w = m_layoutDoc.findWidget("voice_graph")) r.graphParts = ui::layout::resolveUnisonGraphParts(*w, m_themeSpec, 0);
 
     readRect("voices_box", r.voicesBox, &r.boxHidden[0], &r.voicesLbl);
     readRect("range_box",  r.rangeBox,  &r.boxHidden[1], &r.rangeLbl);
@@ -1027,7 +1028,7 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
                 ui::KnobStyleScope ksScope(m_rl.blendHasStyle ? &m_rl.blendStyle : &fwtKnobStyle);
                 const auto* lp = (m_rl.blendLblStyle.overridden || !m_rl.blendLblStyle.magnetTicks.empty()) ? &m_rl.blendLblStyle : nullptr;
                 ui::FLWidgets::DrawFLKnob(c, m_rl.blendX, m_rl.blendY, m_rl.blendR, up.uniBlend, false, up.enabled, m_hoveredParam == kUnisonParam_UniBlend || m_draggingParam == kUnisonParam_UniBlend, m_rl.blendLbl, bbuf, false, m_rl.blendArc, nullptr, nullptr, false, m_rl.blendLblStyle.offsetY, m_rl.blendLblStyle.fontSize, m_rl.blendLblStyle.color, lp);
-            } else if (id == "voice_graph") ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up);
+            } else if (id == "voice_graph") ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
             else if (id == "width_knob") drawBottomKnob(0);
             else if (id == "pan_fan_knob") drawBottomKnob(1);
             else if (id == "phase_rand_knob") drawBottomKnob(2);
@@ -1104,7 +1105,7 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
     }
 
     if (!m_rl.graphHidden)
-        ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up);
+        ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
 
     for (int i = 0; i < 6; ++i) {
         if (!m_rl.bottomKnobHidden[i]) drawBottomKnob(i);

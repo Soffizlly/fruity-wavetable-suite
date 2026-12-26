@@ -186,6 +186,7 @@ private:
         ui::FLWidgets::ControlSurfaceStyle slotBadgeStyle{}, wrapPillStyle{}, unisonPillStyle{};
         ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, enableStyle{}, tab2DStyle{}, tab3DStyle{};
         ui::FLWidgets::ControlSurfaceStyle wtDropStyle{}, modXDropStyle{}, modYDropStyle{};
+        ui::FLWidgets::WaveGraphParts graphParts{};
     };
 
     ResolvedWTLayout m_rl;

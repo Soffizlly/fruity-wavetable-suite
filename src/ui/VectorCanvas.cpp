@@ -1234,6 +1234,190 @@ bool VectorCanvas::hasQuickFontFace(QuickFontFace face) noexcept {
     return fe.hasSlot(slot);
 }
 
+RectI VectorCanvas::measureQuickTextInkRect(
+    float x, float y, const std::string& utf8Text,
+    const QuickFontStyle& style, TextAlign align) noexcept
+{
+    const float fallbackH = std::max(8.0f, style.heightPx);
+    if (utf8Text.empty()) {
+        const int h = std::max(8, static_cast<int>(std::ceil(fallbackH)));
+        int rx = static_cast<int>(std::lround(x));
+        if (align == TextAlign::Center) rx -= 6;
+        else if (align == TextAlign::Right) rx -= 12;
+        return {rx, static_cast<int>(std::lround(y)), 12, h};
+    }
+    auto& fe = FontEngine::Instance();
+    const float s = 1.0f;
+    float totalW = 0.0f;
+    int count = 0;
+    {
+        size_t i = 0;
+        while (i < utf8Text.size()) {
+            uint32_t cp = nextUtf8(utf8Text, i);
+            const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
+            if (g) totalW += g->advance;
+            else totalW += style.heightPx * 0.5f * style.aspect;
+            ++count;
+        }
+        if (count > 1) totalW += static_cast<float>(count - 1) * style.xSpacing;
+    }
+
+    float cursorX = x;
+    if (align == TextAlign::Center) cursorX -= totalW * 0.5f;
+    else if (align == TextAlign::Right) cursorX -= totalW;
+
+    const float baselineY = y + fe.getQuickBaselineOffset(style, s);
+    const float shear = style.italic;
+    const float spacing = style.xSpacing;
+
+    bool hasInk = false;
+    float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+    size_t i = 0;
+    while (i < utf8Text.size()) {
+        uint32_t cp = nextUtf8(utf8Text, i);
+        const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
+        if (!g) {
+            cursorX += style.heightPx * 0.5f + spacing;
+            continue;
+        }
+        if (g->width > 0 && g->height > 0 && !g->alpha.empty()) {
+            int gMinC = g->width, gMaxC = -1, gMinR = g->height, gMaxR = -1;
+            for (int r = 0; r < g->height; ++r) {
+                for (int col = 0; col < g->width; ++col) {
+                    if (g->alpha[static_cast<size_t>(r) * g->width + col] > 12u) {
+                        if (col < gMinC) gMinC = col;
+                        if (col > gMaxC) gMaxC = col;
+                        if (r < gMinR) gMinR = r;
+                        if (r > gMaxR) gMaxR = r;
+                    }
+                }
+            }
+            if (gMaxC >= gMinC && gMaxR >= gMinR) {
+                const float gxBase = cursorX + static_cast<float>(g->xoff);
+                const float gy0 = std::round(baselineY) + static_cast<float>(g->yoff);
+                const float sTop = static_cast<float>(-g->yoff - gMinR) * shear;
+                const float sBot = static_cast<float>(-g->yoff - gMaxR) * shear;
+                const float x0 = gxBase + static_cast<float>(gMinC) + std::min(sTop, sBot);
+                const float x1 = gxBase + static_cast<float>(gMaxC + 1) + std::max(sTop, sBot);
+                const float y0 = gy0 + static_cast<float>(gMinR);
+                const float y1 = gy0 + static_cast<float>(gMaxR + 1);
+                if (!hasInk) {
+                    minX = x0; maxX = x1; minY = y0; maxY = y1;
+                    hasInk = true;
+                } else {
+                    if (x0 < minX) minX = x0;
+                    if (x1 > maxX) maxX = x1;
+                    if (y0 < minY) minY = y0;
+                    if (y1 > maxY) maxY = y1;
+                }
+            }
+        }
+        cursorX += g->advance + spacing;
+    }
+
+    if (!hasInk) {
+        const int h = std::max(8, static_cast<int>(std::ceil(fallbackH)));
+        int rx = static_cast<int>(std::lround(x));
+        if (align == TextAlign::Center) rx -= static_cast<int>(std::lround(totalW * 0.5f));
+        else if (align == TextAlign::Right) rx -= static_cast<int>(std::lround(totalW));
+        return {rx - 1, static_cast<int>(std::lround(y)) - 1, std::max(8, static_cast<int>(std::ceil(totalW))) + 2, h + 2};
+    }
+
+    const int ix0 = static_cast<int>(std::floor(minX)) - 1;
+    const int iy0 = static_cast<int>(std::floor(minY)) - 1;
+    const int ix1 = static_cast<int>(std::ceil(maxX)) + 1;
+    const int iy1 = static_cast<int>(std::ceil(maxY)) + 1;
+    return {ix0, iy0, std::max(4, ix1 - ix0), std::max(4, iy1 - iy0)};
+}
+
+RectI VectorCanvas::measureRoleTextInkRect(
+    float x, float y, const std::string& text,
+    float fontSizePx, FontRole role, TextAlign align) noexcept
+{
+    const float physPxH = std::max(8.0f, fontSizePx);
+    if (text.empty()) {
+        const int h = std::max(8, static_cast<int>(std::ceil(physPxH)));
+        int rx = static_cast<int>(std::lround(x));
+        if (align == TextAlign::Center) rx -= 6;
+        else if (align == TextAlign::Right) rx -= 12;
+        return {rx, static_cast<int>(std::lround(y)), 12, h};
+    }
+    auto& fe = FontEngine::Instance();
+    float totalW = 0.0f;
+    {
+        size_t i = 0;
+        while (i < text.size()) {
+            uint32_t cp = nextUtf8(text, i);
+            const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
+            if (g) totalW += g->advance;
+            else totalW += physPxH * 0.5f;
+        }
+    }
+
+    float cursorX = x;
+    if (align == TextAlign::Center) cursorX -= totalW * 0.5f;
+    else if (align == TextAlign::Right) cursorX -= totalW;
+
+    const float baselineY = y + fe.getBaselineOffset(physPxH, role);
+    const float shear = (role == FontRole::FLSectionSlant) ? 0.08f : 0.0f;
+
+    bool hasInk = false;
+    float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+    size_t i = 0;
+    while (i < text.size()) {
+        uint32_t cp = nextUtf8(text, i);
+        const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
+        if (!g) continue;
+        if (g->width > 0 && g->height > 0 && !g->alpha.empty()) {
+            int gMinC = g->width, gMaxC = -1, gMinR = g->height, gMaxR = -1;
+            for (int r = 0; r < g->height; ++r) {
+                for (int col = 0; col < g->width; ++col) {
+                    if (g->alpha[static_cast<size_t>(r) * g->width + col] > 12u) {
+                        if (col < gMinC) gMinC = col;
+                        if (col > gMaxC) gMaxC = col;
+                        if (r < gMinR) gMinR = r;
+                        if (r > gMaxR) gMaxR = r;
+                    }
+                }
+            }
+            if (gMaxC >= gMinC && gMaxR >= gMinR) {
+                const float gxBase = cursorX + static_cast<float>(g->xoff);
+                const float gy0 = std::round(baselineY) + static_cast<float>(g->yoff);
+                const float sTop = static_cast<float>(-g->yoff - gMinR) * shear;
+                const float sBot = static_cast<float>(-g->yoff - gMaxR) * shear;
+                const float x0 = gxBase + static_cast<float>(gMinC) + std::min(sTop, sBot);
+                const float x1 = gxBase + static_cast<float>(gMaxC + 1) + std::max(sTop, sBot);
+                const float y0 = gy0 + static_cast<float>(gMinR);
+                const float y1 = gy0 + static_cast<float>(gMaxR + 1);
+                if (!hasInk) {
+                    minX = x0; maxX = x1; minY = y0; maxY = y1;
+                    hasInk = true;
+                } else {
+                    if (x0 < minX) minX = x0;
+                    if (x1 > maxX) maxX = x1;
+                    if (y0 < minY) minY = y0;
+                    if (y1 > maxY) maxY = y1;
+                }
+            }
+        }
+        cursorX += g->advance;
+    }
+
+    if (!hasInk) {
+        const int h = std::max(8, static_cast<int>(std::ceil(physPxH)));
+        int rx = static_cast<int>(std::lround(x));
+        if (align == TextAlign::Center) rx -= static_cast<int>(std::lround(totalW * 0.5f));
+        else if (align == TextAlign::Right) rx -= static_cast<int>(std::lround(totalW));
+        return {rx - 1, static_cast<int>(std::lround(y)) - 1, std::max(8, static_cast<int>(std::ceil(totalW))) + 2, h + 2};
+    }
+
+    const int ix0 = static_cast<int>(std::floor(minX)) - 1;
+    const int iy0 = static_cast<int>(std::floor(minY)) - 1;
+    const int ix1 = static_cast<int>(std::ceil(maxX)) + 1;
+    const int iy1 = static_cast<int>(std::ceil(maxY)) + 1;
+    return {ix0, iy0, std::max(4, ix1 - ix0), std::max(4, iy1 - iy0)};
+}
+
 float VectorCanvas::measureQuickText(const std::string& utf8Text, const QuickFontStyle& style) noexcept {
     if (utf8Text.empty()) return 0.0f;
     const float s = m_scale;

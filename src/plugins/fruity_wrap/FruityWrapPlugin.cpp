@@ -197,14 +197,17 @@ void FruityWrapPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui
 
 void FruityWrapPlugin::recomputePolarityBadgeRects() noexcept {
     for (int s = 0; s < kNumPolarizableKnobs; ++s) {
+        const int pid = paramForPolarizableSlot(s);
         float kx = 0.0f, ky = 0.0f, kr = 12.5f;
         bool hid = false;
-        if (getKnobInfo(paramForPolarizableSlot(s), kx, ky, kr, &hid) && !hid) {
+        const auto& ls = m_rl.knobLblStyle[pid];
+        if (getKnobInfo(pid, kx, ky, kr, &hid) && !hid && !ls.polarityHidden) {
             const float outerR = kr + 3.2f;
             m_polarityBadgeRects[s] = ui::RectI{
-                static_cast<int>(std::lround(kx + outerR - 1.0f)),
-                static_cast<int>(std::lround(ky - outerR - 4.0f)),
-                16, 12
+                static_cast<int>(std::lround(kx + outerR - 1.0f + ls.polarityOffsetX)),
+                static_cast<int>(std::lround(ky - outerR - 4.0f + ls.polarityOffsetY)),
+                std::max(8, static_cast<int>(std::lround(16.0f * ls.polarityScale))),
+                std::max(8, static_cast<int>(std::lround(12.0f * ls.polarityScale)))
             };
         } else {
             m_polarityBadgeRects[s] = ui::RectI{0, 0, 0, 0};

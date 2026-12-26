@@ -211,19 +211,34 @@ inline void drawSmallTogglePill(
     const char* text,
     bool active,
     bool hovered,
-    ui::Color activeCol = ui::FLTheme::kFLAmber) noexcept
+    ui::Color activeCol = ui::FLTheme::kFLAmber,
+    const ui::FLWidgets::ControlSurfaceStyle* style = nullptr) noexcept
 {
-    ui::Color bg = active ? ui::LerpColor(0xFF282E34u, activeCol, 0.25f)
-                          : (hovered ? 0xFF333B42u : 0xFF262C31u);
-    ui::Color border = active ? activeCol : ui::FLTheme::kDropdownBorder;
-    c.fillRoundedRectGradient(static_cast<float>(r.x), static_cast<float>(r.y),
-                              static_cast<float>(r.w), static_cast<float>(r.h), 2.5f,
-                              bg, ui::LerpColor(bg, 0xFF1A1E22u, 0.22f), border, 1.0f);
-    ui::QuickFontStyle st{ui::QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.45f, 0.0f, 0.2f};
-    ui::Color txt = active ? activeCol : ui::FLTheme::kTextLabel;
-    c.drawQuickText(static_cast<float>(r.x + r.w / 2),
-                    static_cast<float>(r.y) + (static_cast<float>(r.h) - 10.5f) * 0.5f,
-                    text, txt, st, ui::TextAlign::Center);
+    const bool ov = (style && style->overridden);
+    if (!ov || !style->surfaceHidden) {
+        ui::Color bg = active
+            ? ((ov && style->activeColor != 0) ? style->activeColor : ui::LerpColor(0xFF282E34u, activeCol, 0.25f))
+            : (hovered ? 0xFF333B42u : ((ov && style->bgColor != 0) ? style->bgColor : 0xFF262C31u));
+        const bool hideBd = (ov && style->borderHidden);
+        ui::Color border = hideBd ? 0u : ((ov && style->borderColor != 0) ? style->borderColor : (active ? activeCol : ui::FLTheme::kDropdownBorder));
+        float bdW = hideBd ? 0.0f : ((ov && style->borderWidth >= 0.0f) ? style->borderWidth : 1.0f);
+        float rad = (ov && style->cornerRadius >= 0.0f) ? style->cornerRadius : 2.5f;
+        float sox = ov ? style->surfaceOffsetX : 0.0f;
+        float soy = ov ? style->surfaceOffsetY : 0.0f;
+        c.fillRoundedRectGradient(static_cast<float>(r.x) + sox, static_cast<float>(r.y) + soy,
+                                  static_cast<float>(r.w), static_cast<float>(r.h), rad,
+                                  bg, ui::LerpColor(bg, 0xFF1A1E22u, 0.22f), border, bdW);
+    }
+    if (!ov || !style->labelHidden) {
+        ui::QuickFontStyle st = (ov && style->hasFont)
+            ? style->font
+            : ui::QuickFontStyle{ui::QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.45f, 0.0f, 0.2f};
+        ui::Color txt = (ov && style->textColor != 0) ? style->textColor : (active ? activeCol : ui::FLTheme::kTextLabel);
+        float ty = (ov && style->hasFont)
+            ? (static_cast<float>(r.y) + (static_cast<float>(r.h) - (st.heightPx + 1.5f)) * 0.5f + style->textOffsetY)
+            : (static_cast<float>(r.y) + (static_cast<float>(r.h) - 10.5f) * 0.5f + (ov ? style->textOffsetY : 0.0f));
+        c.drawQuickText(static_cast<float>(r.x + r.w / 2) + (ov ? style->textOffsetX : 0.0f), ty, text, txt, st, ui::TextAlign::Center);
+    }
 }
 
 } // namespace
@@ -1208,6 +1223,17 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
     readCs("tab_impulse",    r.tabImpulseStyle,   kDefTabF);
     readCs("zoom_pill",      r.zoomPillStyle,     kDefPillF);
     readCs("enable_led",     r.enableStyle,       kDefPillF);
+    readCs("heatmap_btn",    r.heatmapBtnStyle,   kDefPillF);
+    readCs("sc_pill",        r.scPillStyle,       kDefPillF);
+    readCs("band_on_btn",    r.bandOnBtnStyle,    kDefPillF);
+    readCs("band_solo_btn",  r.bandSoloBtnStyle,  kDefPillF);
+    readCs("band_snap_btn",  r.bandSnapBtnStyle,  kDefPillF);
+    readCs("band_pol_btn",   r.bandPolBtnStyle,   kDefPillF);
+    readCs("env_tab",        r.envTabStyle,       kDefPillF);
+    readCs("lfo_tab",        r.lfoTabStyle,       kDefPillF);
+    readCs("mod_opt_btn",    r.modOptBtnStyle,    kDefPillF);
+    readCs("ceil_btn",       r.ceilBtnStyle,      kDefPillF);
+    readCs("dc_btn",         r.dcBtnStyle,        kDefPillF);
     static const char* const kPnlIds[5] = {"graph_panel", "rack_panel", "band_panel", "mod_panel", "master_panel"};
     for (int pi = 0; pi < 5; ++pi) readCs(kPnlIds[pi], r.panelStyle[pi], kDefTabF, true);
     if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
@@ -1858,10 +1884,10 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
         c.drawQuickText(m_rl.bandTitleX, m_rl.bandTitleY, bTitle,
                         m_rl.bandTitleCol ? m_rl.bandTitleCol : bc, m_rl.bandTitleStyle, ui::TextAlign::Left);
 
-    if (!m_rl.bandOnHidden)   drawSmallTogglePill(c, m_rl.bandOnBtn, m_rl.bandOnLbl.c_str(), bp.enabled, false, bc);
-    if (!m_rl.bandSoloHidden) drawSmallTogglePill(c, m_rl.bandSoloBtn, m_rl.bandSoloLbl.c_str(), isSolo, false, m_rl.soloYellow);
-    if (!m_rl.bandSnapHidden) drawSmallTogglePill(c, m_rl.bandSnapBtn, m_rl.bandSnapLbl.c_str(), ep.noteSnap, false, m_rl.accent);
-    if (!m_rl.bandPolHidden)  drawSmallTogglePill(c, m_rl.bandPolBtn, bp.invertPolarity ? "Ø" : "+", bp.invertPolarity, false, bc);
+    if (!m_rl.bandOnHidden)   drawSmallTogglePill(c, m_rl.bandOnBtn, m_rl.bandOnLbl.c_str(), bp.enabled, false, bc, m_rl.bandOnBtnStyle.overridden ? &m_rl.bandOnBtnStyle : nullptr);
+    if (!m_rl.bandSoloHidden) drawSmallTogglePill(c, m_rl.bandSoloBtn, m_rl.bandSoloLbl.c_str(), isSolo, false, m_rl.soloYellow, m_rl.bandSoloBtnStyle.overridden ? &m_rl.bandSoloBtnStyle : nullptr);
+    if (!m_rl.bandSnapHidden) drawSmallTogglePill(c, m_rl.bandSnapBtn, m_rl.bandSnapLbl.c_str(), ep.noteSnap, false, m_rl.accent, m_rl.bandSnapBtnStyle.overridden ? &m_rl.bandSnapBtnStyle : nullptr);
+    if (!m_rl.bandPolHidden)  drawSmallTogglePill(c, m_rl.bandPolBtn, bp.invertPolarity ? "Ø" : "+", bp.invertPolarity, false, bc, m_rl.bandPolBtnStyle.overridden ? &m_rl.bandPolBtnStyle : nullptr);
     if (!m_rl.topoDropHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.topoDrop, dsp::BandTopologyName(bp.topology), false, false, true, m_rl.topoDropStyle.overridden ? &m_rl.topoDropStyle : nullptr);
 
     static constexpr int kBandKnobOffsets[6] = {
@@ -1885,13 +1911,13 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
 
     // --- 2. Routing, Sub-Safe & Dynamic Mod Bay ---
     if (!m_rl.routingHidden) ui::FLWidgets::DrawFLDropdown(c, m_rl.routingDrop, dsp::RoutingModeName(ep.routing), false, false, true, m_rl.routingDropStyle.overridden ? &m_rl.routingDropStyle : nullptr);
-    if (!m_rl.envTabHidden)  drawSmallTogglePill(c, m_rl.envTab, m_rl.envTabLbl.c_str(), m_modTab == 0, false, m_rl.accent);
-    if (!m_rl.lfoTabHidden)  drawSmallTogglePill(c, m_rl.lfoTab, m_rl.lfoTabLbl.c_str(), m_modTab == 1, false, m_rl.accent);
+    if (!m_rl.envTabHidden)  drawSmallTogglePill(c, m_rl.envTab, m_rl.envTabLbl.c_str(), m_modTab == 0, false, m_rl.accent, m_rl.envTabStyle.overridden ? &m_rl.envTabStyle : nullptr);
+    if (!m_rl.lfoTabHidden)  drawSmallTogglePill(c, m_rl.lfoTab, m_rl.lfoTabLbl.c_str(), m_modTab == 1, false, m_rl.accent, m_rl.lfoTabStyle.overridden ? &m_rl.lfoTabStyle : nullptr);
     if (!m_rl.modOptHidden) {
         if (m_modTab == 0) {
-            drawSmallTogglePill(c, m_rl.modOptBtn, ep.envUseSidechain ? "SRC: SC" : "SRC: MAIN", ep.envUseSidechain, false, m_rl.accent);
+            drawSmallTogglePill(c, m_rl.modOptBtn, ep.envUseSidechain ? "SRC: SC" : "SRC: MAIN", ep.envUseSidechain, false, m_rl.accent, m_rl.modOptBtnStyle.overridden ? &m_rl.modOptBtnStyle : nullptr);
         } else {
-            drawSmallTogglePill(c, m_rl.modOptBtn, dsp::LfoShapeName(ep.lfoShape), true, false, m_rl.accent);
+            drawSmallTogglePill(c, m_rl.modOptBtn, dsp::LfoShapeName(ep.lfoShape), true, false, m_rl.accent, m_rl.modOptBtnStyle.overridden ? &m_rl.modOptBtnStyle : nullptr);
         }
     }
 
@@ -1939,8 +1965,8 @@ void FruityPhaseRotatorPlugin::drawBottomDeck(ui::VectorCanvas& c, const dsp::Ph
     // --- 3. Master Bay ---
     if (!m_rl.masterTitleHidden)
         c.drawQuickText(m_rl.masterTitleX, m_rl.masterTitleY, m_rl.masterTitleLbl, m_rl.masterTitleCol, m_rl.masterTitleStyle, ui::TextAlign::Left);
-    if (!m_rl.ceilHidden) drawSmallTogglePill(c, m_rl.ceilBtn, m_rl.ceilLbl.c_str(), ep.softCeiling, false, m_rl.accent);
-    if (!m_rl.dcHidden)   drawSmallTogglePill(c, m_rl.dcBtn, m_rl.dcLbl.c_str(), ep.dcBlock, false, m_rl.accent);
+    if (!m_rl.ceilHidden) drawSmallTogglePill(c, m_rl.ceilBtn, m_rl.ceilLbl.c_str(), ep.softCeiling, false, m_rl.accent, m_rl.ceilBtnStyle.overridden ? &m_rl.ceilBtnStyle : nullptr);
+    if (!m_rl.dcHidden)   drawSmallTogglePill(c, m_rl.dcBtn, m_rl.dcLbl.c_str(), ep.dcBlock, false, m_rl.accent, m_rl.dcBtnStyle.overridden ? &m_rl.dcBtnStyle : nullptr);
     if (!m_rl.mixHidden)  drawParamKnob(kPRParam_GlobalMix, m_rl.mixKnobX, m_rl.mixKnobY, m_rl.mixKnobR, m_rl.mixReadY, m_rl.mixLbl, m_rl.mixCol, m_rl.mixHasStyle ? &m_rl.mixStyle : nullptr, &m_rl.mixLblStyle);
     if (!m_rl.outHidden)  drawParamKnob(kPRParam_OutGain,   m_rl.outKnobX, m_rl.outKnobY, m_rl.outKnobR, m_rl.outReadY, m_rl.outLbl, m_rl.outCol, m_rl.outHasStyle ? &m_rl.outStyle : nullptr, &m_rl.outLblStyle);
 
@@ -2034,10 +2060,10 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
             else if (id == "tab_impulse") ui::FLWidgets::DrawFLTab(canvas, m_rl.tabImpulse, m_rl.tabImpulseLbl, m_viewMode == PhaseRotatorViewMode::Impulse, ui::FLTheme::kFLAmber, m_rl.tabImpulseStyle.overridden ? &m_rl.tabImpulseStyle : nullptr);
             else if (id == "heatmap_btn") {
                 const char* heatLabel = (m_heatmapMode == PhaseRotatorHeatmapMode::Post) ? "SPEC: POST" : ((m_heatmapMode == PhaseRotatorHeatmapMode::Pre) ? "SPEC: PRE" : "SPEC: OFF");
-                drawSmallTogglePill(canvas, m_rl.heatmapBtn, heatLabel, m_heatmapMode != PhaseRotatorHeatmapMode::Off, false, m_rl.accent);
+                drawSmallTogglePill(canvas, m_rl.heatmapBtn, heatLabel, m_heatmapMode != PhaseRotatorHeatmapMode::Off, false, m_rl.accent, m_rl.heatmapBtnStyle.overridden ? &m_rl.heatmapBtnStyle : nullptr);
             } else if (id == "sc_pill") {
                 std::string scLabel = "SC: " + querySidechainInputName(m_scInputIndex.load(std::memory_order_relaxed));
-                drawSmallTogglePill(canvas, m_rl.scPill, scLabel.c_str(), ep.envUseSidechain, false, m_rl.accent);
+                drawSmallTogglePill(canvas, m_rl.scPill, scLabel.c_str(), ep.envUseSidechain, false, m_rl.accent, m_rl.scPillStyle.overridden ? &m_rl.scPillStyle : nullptr);
             } else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(canvas, m_rl.zoomPill, m_window.userScale(), false, ui::RectI{}, ep.enabled, false, m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr, nullptr);
             else if (id == "enable_led") ui::FLWidgets::DrawFLTopEnableAndZoom(canvas, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, ep.enabled, false, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
             else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(canvas, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionText, m_rl.versionTextOverride, &m_rl.versionStyle);
@@ -2047,10 +2073,10 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
                 if (m_rl.bandTitlePrefix.find("%d") != std::string::npos) std::snprintf(bTitle, sizeof(bTitle), m_rl.bandTitlePrefix.c_str(), b + 1);
                 else std::snprintf(bTitle, sizeof(bTitle), "%s%d", m_rl.bandTitlePrefix.c_str(), b + 1);
                 canvas.drawQuickText(m_rl.bandTitleX, m_rl.bandTitleY, bTitle, m_rl.bandTitleCol ? m_rl.bandTitleCol : bc, m_rl.bandTitleStyle, ui::TextAlign::Left);
-            } else if (id == "band_on_btn") drawSmallTogglePill(canvas, m_rl.bandOnBtn, m_rl.bandOnLbl.c_str(), bp.enabled, false, bc);
-            else if (id == "band_solo_btn") drawSmallTogglePill(canvas, m_rl.bandSoloBtn, m_rl.bandSoloLbl.c_str(), isSolo, false, m_rl.soloYellow);
-            else if (id == "band_snap_btn") drawSmallTogglePill(canvas, m_rl.bandSnapBtn, m_rl.bandSnapLbl.c_str(), ep.noteSnap, false, m_rl.accent);
-            else if (id == "band_pol_btn") drawSmallTogglePill(canvas, m_rl.bandPolBtn, bp.invertPolarity ? "Ø" : "+", bp.invertPolarity, false, bc);
+            } else if (id == "band_on_btn") drawSmallTogglePill(canvas, m_rl.bandOnBtn, m_rl.bandOnLbl.c_str(), bp.enabled, false, bc, m_rl.bandOnBtnStyle.overridden ? &m_rl.bandOnBtnStyle : nullptr);
+            else if (id == "band_solo_btn") drawSmallTogglePill(canvas, m_rl.bandSoloBtn, m_rl.bandSoloLbl.c_str(), isSolo, false, m_rl.soloYellow, m_rl.bandSoloBtnStyle.overridden ? &m_rl.bandSoloBtnStyle : nullptr);
+            else if (id == "band_snap_btn") drawSmallTogglePill(canvas, m_rl.bandSnapBtn, m_rl.bandSnapLbl.c_str(), ep.noteSnap, false, m_rl.accent, m_rl.bandSnapBtnStyle.overridden ? &m_rl.bandSnapBtnStyle : nullptr);
+            else if (id == "band_pol_btn") drawSmallTogglePill(canvas, m_rl.bandPolBtn, bp.invertPolarity ? "Ø" : "+", bp.invertPolarity, false, bc, m_rl.bandPolBtnStyle.overridden ? &m_rl.bandPolBtnStyle : nullptr);
             else if (id == "band_topo_drop") ui::FLWidgets::DrawFLDropdown(canvas, m_rl.topoDrop, dsp::BandTopologyName(bp.topology), false, false, true, m_rl.topoDropStyle.overridden ? &m_rl.topoDropStyle : nullptr);
             else if (id == "band_freq_knob")   drawFullKnob(bandParamId(b, kPRBand_Freq),   m_rl.bandKnobX[0], m_rl.bandKnobY[0], m_rl.bandKnobR[0], m_rl.bandReadoutY[0], m_rl.bandKnobLabels[0], m_rl.bandKnobUseSelected[0] ? bc : m_rl.bandKnobColor[0], m_rl.bandKnobHasStyle[0] ? &m_rl.bandKnobStyle[0] : nullptr, &m_rl.bandLblStyle[0]);
             else if (id == "band_amount_knob") drawFullKnob(bandParamId(b, kPRBand_Amount), m_rl.bandKnobX[1], m_rl.bandKnobY[1], m_rl.bandKnobR[1], m_rl.bandReadoutY[1], m_rl.bandKnobLabels[1], m_rl.bandKnobUseSelected[1] ? bc : m_rl.bandKnobColor[1], m_rl.bandKnobHasStyle[1] ? &m_rl.bandKnobStyle[1] : nullptr, &m_rl.bandLblStyle[1]);
@@ -2059,11 +2085,11 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
             else if (id == "band_stereo_knob") drawFullKnob(bandParamId(b, kPRBand_Stereo), m_rl.bandKnobX[4], m_rl.bandKnobY[4], m_rl.bandKnobR[4], m_rl.bandReadoutY[4], m_rl.bandKnobLabels[4], m_rl.bandKnobUseSelected[4] ? bc : m_rl.bandKnobColor[4], m_rl.bandKnobHasStyle[4] ? &m_rl.bandKnobStyle[4] : nullptr, &m_rl.bandLblStyle[4]);
             else if (id == "band_mix_knob")    drawFullKnob(bandParamId(b, kPRBand_Mix),    m_rl.bandKnobX[5], m_rl.bandKnobY[5], m_rl.bandKnobR[5], m_rl.bandReadoutY[5], m_rl.bandKnobLabels[5], m_rl.bandKnobUseSelected[5] ? bc : m_rl.bandKnobColor[5], m_rl.bandKnobHasStyle[5] ? &m_rl.bandKnobStyle[5] : nullptr, &m_rl.bandLblStyle[5]);
             else if (id == "routing_drop") ui::FLWidgets::DrawFLDropdown(canvas, m_rl.routingDrop, dsp::RoutingModeName(ep.routing), false, false, true, m_rl.routingDropStyle.overridden ? &m_rl.routingDropStyle : nullptr);
-            else if (id == "env_tab") drawSmallTogglePill(canvas, m_rl.envTab, m_rl.envTabLbl.c_str(), m_modTab == 0, false, m_rl.accent);
-            else if (id == "lfo_tab") drawSmallTogglePill(canvas, m_rl.lfoTab, m_rl.lfoTabLbl.c_str(), m_modTab == 1, false, m_rl.accent);
+            else if (id == "env_tab") drawSmallTogglePill(canvas, m_rl.envTab, m_rl.envTabLbl.c_str(), m_modTab == 0, false, m_rl.accent, m_rl.envTabStyle.overridden ? &m_rl.envTabStyle : nullptr);
+            else if (id == "lfo_tab") drawSmallTogglePill(canvas, m_rl.lfoTab, m_rl.lfoTabLbl.c_str(), m_modTab == 1, false, m_rl.accent, m_rl.lfoTabStyle.overridden ? &m_rl.lfoTabStyle : nullptr);
             else if (id == "mod_opt_btn") {
-                if (m_modTab == 0) drawSmallTogglePill(canvas, m_rl.modOptBtn, ep.envUseSidechain ? "SRC: SC" : "SRC: MAIN", ep.envUseSidechain, false, m_rl.accent);
-                else drawSmallTogglePill(canvas, m_rl.modOptBtn, dsp::LfoShapeName(ep.lfoShape), true, false, m_rl.accent);
+                if (m_modTab == 0) drawSmallTogglePill(canvas, m_rl.modOptBtn, ep.envUseSidechain ? "SRC: SC" : "SRC: MAIN", ep.envUseSidechain, false, m_rl.accent, m_rl.modOptBtnStyle.overridden ? &m_rl.modOptBtnStyle : nullptr);
+                else drawSmallTogglePill(canvas, m_rl.modOptBtn, dsp::LfoShapeName(ep.lfoShape), true, false, m_rl.accent, m_rl.modOptBtnStyle.overridden ? &m_rl.modOptBtnStyle : nullptr);
             } else if (id == "subsafe_knob") drawFullKnob(kPRParam_SubSafeHz, m_rl.subSafeX, m_rl.subSafeY, m_rl.subSafeR, m_rl.subSafeReadY, m_rl.subSafeLbl, m_rl.subSafeCol, m_rl.subSafeHasStyle ? &m_rl.subSafeStyle : nullptr, &m_rl.subSafeLblStyle);
             else if (id == "pitch_knob") drawFullKnob(kPRParam_PitchFollow, m_rl.pitchX, m_rl.pitchY, m_rl.pitchR, m_rl.pitchReadY, m_rl.pitchLbl, m_rl.pitchCol, m_rl.pitchHasStyle ? &m_rl.pitchStyle : nullptr, &m_rl.pitchLblStyle);
             else if (id == "env_depth_knob" && m_modTab == 0) drawFullKnob(kPRParam_EnvDepth, m_rl.envKnobX[0], m_rl.envKnobY[0], m_rl.envKnobR[0], m_rl.envReadY[0], m_rl.envKnobLbl[0], m_rl.envCol[0], m_rl.envHasStyle[0] ? &m_rl.envStyle[0] : nullptr, &m_rl.envLblStyle[0]);
@@ -2075,8 +2101,8 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
                 ui::FLWidgets::DrawFLDropdown(canvas, m_rl.modDstDrop, dsp::ModTargetName(ep.lfoTarget), false, false, true, m_rl.modDstDropStyle.overridden ? &m_rl.modDstDropStyle : nullptr);
                 canvas.drawQuickText(static_cast<float>(m_rl.modDstDrop.x + m_rl.modDstDrop.w / 2), m_rl.modDstCaptionY, m_rl.modDstCaption, ui::FLTheme::kTextLabel, valSt, ui::TextAlign::Center);
             } else if (id == "master_title") canvas.drawQuickText(m_rl.masterTitleX, m_rl.masterTitleY, m_rl.masterTitleLbl, m_rl.masterTitleCol, m_rl.masterTitleStyle, ui::TextAlign::Left);
-            else if (id == "ceil_btn") drawSmallTogglePill(canvas, m_rl.ceilBtn, m_rl.ceilLbl.c_str(), ep.softCeiling, false, m_rl.accent);
-            else if (id == "dc_btn") drawSmallTogglePill(canvas, m_rl.dcBtn, m_rl.dcLbl.c_str(), ep.dcBlock, false, m_rl.accent);
+            else if (id == "ceil_btn") drawSmallTogglePill(canvas, m_rl.ceilBtn, m_rl.ceilLbl.c_str(), ep.softCeiling, false, m_rl.accent, m_rl.ceilBtnStyle.overridden ? &m_rl.ceilBtnStyle : nullptr);
+            else if (id == "dc_btn") drawSmallTogglePill(canvas, m_rl.dcBtn, m_rl.dcLbl.c_str(), ep.dcBlock, false, m_rl.accent, m_rl.dcBtnStyle.overridden ? &m_rl.dcBtnStyle : nullptr);
             else if (id == "master_mix_knob") drawFullKnob(kPRParam_GlobalMix, m_rl.mixKnobX, m_rl.mixKnobY, m_rl.mixKnobR, m_rl.mixReadY, m_rl.mixLbl, m_rl.mixCol, m_rl.mixHasStyle ? &m_rl.mixStyle : nullptr, &m_rl.mixLblStyle);
             else if (id == "master_out_knob") drawFullKnob(kPRParam_OutGain, m_rl.outKnobX, m_rl.outKnobY, m_rl.outKnobR, m_rl.outReadY, m_rl.outLbl, m_rl.outCol, m_rl.outHasStyle ? &m_rl.outStyle : nullptr, &m_rl.outLblStyle);
             else if (id == "stereo_meter") {
@@ -2123,12 +2149,12 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
     if (!m_rl.topHidden[6]) {
         const char* heatLabel = (m_heatmapMode == PhaseRotatorHeatmapMode::Post) ? "SPEC: POST"
                               : ((m_heatmapMode == PhaseRotatorHeatmapMode::Pre) ? "SPEC: PRE" : "SPEC: OFF");
-        drawSmallTogglePill(canvas, m_rl.heatmapBtn, heatLabel, m_heatmapMode != PhaseRotatorHeatmapMode::Off, false, m_rl.accent);
+        drawSmallTogglePill(canvas, m_rl.heatmapBtn, heatLabel, m_heatmapMode != PhaseRotatorHeatmapMode::Off, false, m_rl.accent, m_rl.heatmapBtnStyle.overridden ? &m_rl.heatmapBtnStyle : nullptr);
     }
 
     if (!m_rl.topHidden[7]) {
         std::string scLabel = "SC: " + querySidechainInputName(m_scInputIndex.load(std::memory_order_relaxed));
-        drawSmallTogglePill(canvas, m_rl.scPill, scLabel.c_str(), ep.envUseSidechain, false, m_rl.accent);
+        drawSmallTogglePill(canvas, m_rl.scPill, scLabel.c_str(), ep.envUseSidechain, false, m_rl.accent, m_rl.scPillStyle.overridden ? &m_rl.scPillStyle : nullptr);
     }
 
     if (!m_rl.versionHidden)

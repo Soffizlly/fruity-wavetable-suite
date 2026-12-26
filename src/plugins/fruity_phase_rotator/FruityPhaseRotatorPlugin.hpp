@@ -327,6 +327,9 @@ private:
         float outKnobX = 695.0f, outKnobY = 372.0f, outKnobR = 13.5f, outReadY = 418.0f;
         float outLblOffY = 0.0f, outLblFs = 0.0f; ui::Color outLblCol = 0; std::string outLbl = "OUT";
         ui::FLWidgets::KnobLabelStyle outLblStyle{}; ui::KnobStyle outStyle{}; bool outHasStyle = false; core::MagnetSpec outMagnet{};
+        ui::FLWidgets::ControlSurfaceStyle heatmapBtnStyle{}, scPillStyle{};
+        ui::FLWidgets::ControlSurfaceStyle bandOnBtnStyle{}, bandSoloBtnStyle{}, bandSnapBtnStyle{}, bandPolBtnStyle{};
+        ui::FLWidgets::ControlSurfaceStyle envTabStyle{}, lfoTabStyle{}, modOptBtnStyle{}, ceilBtnStyle{}, dcBtnStyle{};
         ui::RectI meterRect{736, 344, 22, 74};
         bool masterPanelHidden = false, masterTitleHidden = false, ceilHidden = false, dcHidden = false;
         bool mixHidden = false, outHidden = false, meterHidden = false;

@@ -158,6 +158,7 @@ private:
         ui::FLWidgets::ControlSurfaceStyle panelStyle[3]{};
         ui::FLWidgets::ControlSurfaceStyle targetDropStyle{}, stackDropStyle{}, modeDropStyle{};
         ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, enableStyle{};
+        ui::FLWidgets::UnisonGraphParts graphParts{};
         bool customZOrder = false;
     };
 

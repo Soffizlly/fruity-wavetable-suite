@@ -28,6 +28,11 @@ namespace fwt::ui::FLWidgets {
         Color color = 0;
         Color hoverColor = 0;
         bool hidden = false;
+        float polarityOffsetX = 0.0f;
+        float polarityOffsetY = 0.0f;
+        float polarityScale = 1.0f;
+        Color polarityColor = 0;
+        bool polarityHidden = false;
         std::vector<float> magnetTicks; // normalized 0..1 detent marks
     };
 
@@ -43,6 +48,59 @@ namespace fwt::ui::FLWidgets {
         QuickFontStyle font{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
         float textOffsetX = 0.0f;
         float textOffsetY = 0.0f;
+        float surfaceOffsetX = 0.0f;
+        float surfaceOffsetY = 0.0f;
+        float surfaceScale = 1.0f;
+        bool surfaceHidden = false;
+        float borderWidth = -1.0f;
+        bool borderHidden = false;
+        bool labelHidden = false;
+        float auxOffsetX = 0.0f; // chevrons / led / icon / thumb offset X
+        float auxOffsetY = 0.0f; // chevrons / led / icon / thumb offset Y
+        float auxScale = 1.0f;   // chevrons / led / icon / thumb scale
+        Color auxColor = 0;      // chevrons / led / icon / thumb color override
+        bool auxHidden = false;
+    };
+
+    struct WaveGraphParts {
+        bool overridden = false;
+        float frameBoxOffsetX = 0.0f;
+        float frameBoxOffsetY = 0.0f;
+        float frameBoxScale = 1.0f;
+        Color frameBoxBg = 0;
+        Color frameBoxBorder = 0;
+        bool frameBoxHidden = false;
+        float frameNumOffsetX = 0.0f;
+        float frameNumOffsetY = 0.0f;
+        float frameNumFontSize = 0.0f;
+        QuickFontFace frameNumFace = QuickFontFace::SegoeUI;
+        bool hasFrameNumFace = false;
+        float frameNumWeight = -1.0f;
+        float frameNumItalic = -99.0f;
+        float frameNumTracking = -99.0f;
+        Color frameNumColor = 0;
+        std::string frameNumAlign; // "" (default right) | "left" | "center" | "right"
+        bool frameNumHidden = false;
+        Color gridColor = 0;
+        bool gridHidden = false;
+        Color curveColor = 0;
+        bool curveHidden = false;
+    };
+
+    struct UnisonGraphParts {
+        bool overridden = false;
+        float voicesOffsetX = 0.0f;
+        float voicesOffsetY = 0.0f;
+        float voicesFontSize = 0.0f;
+        Color voicesColor = 0;
+        bool voicesHidden = false;
+        float detuneOffsetX = 0.0f;
+        float detuneOffsetY = 0.0f;
+        float detuneFontSize = 0.0f;
+        Color detuneColor = 0;
+        bool detuneHidden = false;
+        Color barsColor = 0;
+        bool barsHidden = false;
     };
 
     struct StepButtonParts {
@@ -69,15 +127,26 @@ namespace fwt::ui::FLWidgets {
         float labelOffsetY = 0.0f;
         Color labelColor = 0;
         float labelFontSize = 0.0f;
+        QuickFontFace labelFontFace = QuickFontFace::OpenSansCondLight;
+        bool hasLabelFontFace = false;
+        float labelWeight = -1.0f;
+        float labelItalic = -99.0f;
+        float labelTracking = -99.0f;
         bool labelHidden = false;
+        float surfaceOffsetX = 0.0f;
+        float surfaceOffsetY = 0.0f;
+        bool surfaceHidden = false;
         Color topColor = 0;
         Color botColor = 0;
         Color borderColor = 0;
+        float borderWidth = 1.0f;
+        bool borderHidden = false;
         float radius = 3.8f;
         float valueOffsetX = 0.0f;
         float valueOffsetY = 0.0f;
         Color valueColor = 0;
         float valueFontSize = 0.0f;
+        bool valueHidden = false;
         QuickFontFace fontFace = QuickFontFace::SegoeUI;
         bool hasFontFace = false;
         float weight = -1.0f;
@@ -87,6 +156,7 @@ namespace fwt::ui::FLWidgets {
         bool hasAspect = false;
         float chevronsOffsetX = 0.0f;
         float chevronsOffsetY = 0.0f;
+        float chevronsScale = 1.0f;
         Color chevronsColor = 0;
         bool chevronsHidden = false;
     };
@@ -232,13 +302,15 @@ namespace fwt::ui::FLWidgets {
         bool dragFileHover,
         const dsp::ExternalOscillatorSource* liveExtMod = nullptr,
         WavetablePreviewShaperFn postShaperFn = nullptr,
-        const void* postShaperCtx = nullptr);
+        const void* postShaperCtx = nullptr,
+        const WaveGraphParts* parts = nullptr);
 
     // Authentic FL Studio #212830 Gridded Unison Voice Graph (styled like Ogun UNISON )( & Fruity Envelope Controller)
     void DrawFLUnisonGraph(
         VectorCanvas& c,
         const RectI& bounds,
-        const dsp::UnisonParams& up);
+        const dsp::UnisonParams& up,
+        const UnisonGraphParts* parts = nullptr);
 
     // Clean passive FL Studio notice if opened directly outside Patcher
     void DrawFLPatcherOnlyNotice(VectorCanvas& c);
@@ -355,7 +427,8 @@ namespace fwt::ui::FLWidgets {
         bool useGlyphFont,
         Color activeColor,
         bool active,
-        bool hovered);
+        bool hovered,
+        const ControlSurfaceStyle* style = nullptr);
 
     // Flat Maximus / Fruity Limiter toggle pill button
     void DrawFLTogglePill(

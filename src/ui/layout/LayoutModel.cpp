@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstdio>
 
+#include "../../core/Version.hpp"
+#include "../VectorCanvas.hpp"
+
 namespace fwt::ui::layout {
 
 namespace {
@@ -235,16 +238,66 @@ RectI WidgetSpec::boundingRect() const noexcept {
         return {x, y, d, d};
     }
     if (geomKind == WidgetGeometryKind::Point) {
-        const int estW = std::max(44, static_cast<int>(label.size()) * 7 + 8);
-        const int estH = (type == "fl.versionCorner") ? 12 : 16;
-        int x = static_cast<int>(std::lround(posX));
-        std::string align = propString("align", "left");
-        if (align == "right") x -= estW;
-        else if (align == "center") x -= estW / 2;
-        int y = static_cast<int>(std::lround(posY));
-        std::string valign = propString("valign", "center");
-        if (valign != "top") y -= estH / 2;
-        return {x, y, estW, estH};
+        const float ox = propFloat("offsetX", 0.0f);
+        const float oy = propFloat("offsetY", 0.0f);
+        const std::string alignStr = propString("align", (type == "fl.versionCorner") ? "right" : "left");
+        const TextAlign align = (alignStr == "right") ? TextAlign::Right
+                              : ((alignStr == "center") ? TextAlign::Center : TextAlign::Left);
+
+        auto applyQuickOverrides = [&](QuickFontStyle& st) -> bool {
+            bool hasOv = false;
+            if (!props.is_object()) return false;
+            std::string faceStr = propString("fontFace", "");
+            if (!faceStr.empty()) {
+                QuickFontFace pf = st.face;
+                if (parseQuickFontFace(faceStr, pf)) { st.face = pf; hasOv = true; }
+            }
+            float fs = propFloat("fontSize", 0.0f);
+            if (fs < 2.0f) {
+                if (auto it = props.find("QuickFont.Height"); it != props.end() && it->is_number()) {
+                    fs = std::fabs(it->get<float>());
+                }
+            }
+            if (fs >= 2.0f) { st.heightPx = std::clamp(fs, 2.0f, 72.0f); hasOv = true; }
+            if (auto it = props.find("fontWeight"); it != props.end() && it->is_number()) {
+                st.weight = std::clamp(it->get<float>(), 0.0f, 1.5f); hasOv = true;
+            }
+            if (auto it = props.find("italic"); it != props.end() && it->is_number()) {
+                st.italic = std::clamp(it->get<float>(), -1.0f, 1.0f); hasOv = true;
+            }
+            if (auto it = props.find("letterSpacing"); it != props.end() && it->is_number()) {
+                st.xSpacing = std::clamp(it->get<float>(), -2.0f, 8.0f); hasOv = true;
+            }
+            if (auto it = props.find("aspect"); it != props.end() && it->is_number()) {
+                st.aspect = std::clamp(it->get<float>(), 0.4f, 2.0f); hasOv = true;
+            }
+            return hasOv;
+        };
+
+        if (type == "fl.sectionTitle") {
+            const std::string txt = label.empty() ? id : label;
+            QuickFontStyle st{QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
+            const bool hasOv = applyQuickOverrides(st);
+            return VectorCanvas::measureQuickTextInkRect(posX + ox, posY + oy + (hasOv ? 0.0f : 1.5f), txt, st, align);
+        }
+        if (type == "fl.versionCorner") {
+            const std::string txt = label.empty() ? std::string(core::kVersionDisplay) : label;
+            QuickFontStyle st{QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
+            applyQuickOverrides(st);
+            return VectorCanvas::measureQuickTextInkRect(posX + ox, posY + oy, txt, st, align);
+        }
+        const std::string txt = label.empty() ? id : label;
+        const bool hasQuickProps = props.is_object() &&
+            (!propString("fontFace", "").empty() ||
+             props.contains("fontWeight") || props.contains("italic") ||
+             props.contains("letterSpacing") || props.contains("aspect") ||
+             props.contains("QuickFont.Height"));
+        if (hasQuickProps) {
+            QuickFontStyle st{QuickFontFace::OpenSansCondLight, propFloat("fontSize", 11.5f), 1.0f, 0.50f, 0.0f, 0.35f};
+            applyQuickOverrides(st);
+            return VectorCanvas::measureQuickTextInkRect(posX + ox, posY + oy, txt, st, align);
+        }
+        return VectorCanvas::measureRoleTextInkRect(posX + ox, posY + oy, txt, propFloat("fontSize", 11.5f), FontRole::UIRegular, align);
     }
     return rect;
 }
