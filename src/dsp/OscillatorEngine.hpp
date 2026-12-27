@@ -90,6 +90,13 @@ struct ActivePolyVoice {
     float voicePan = 0.0f;
     float voiceModX = 0.0f;
     float voiceModY = 0.0f;
+    bool  phaseLockedPunch = false;
+
+    // Per-voice stereo Cytomic TPT SVF state (Mod X = Lowpass Cutoff, Mod Y = Resonance)
+    float svfIc1eqL = 0.0f;
+    float svfIc2eqL = 0.0f;
+    float svfIc1eqR = 0.0f;
+    float svfIc2eqR = 0.0f;
 
     std::array<float, kMaxUnisonVoices> subPhases{};
     std::array<float, kMaxUnisonVoices> subModPhases{};

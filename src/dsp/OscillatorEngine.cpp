@@ -88,6 +88,10 @@ int PolyWavetableEngine::triggerVoice(
     v.voiceModX = initModX;
     v.voiceModY = initModY;
     v.smoothedWtPos = core.wtPos;
+    v.svfIc1eqL = 0.0f;
+    v.svfIc2eqL = 0.0f;
+    v.svfIc1eqR = 0.0f;
+    v.svfIc2eqR = 0.0f;
 
     m_rngState += 0x9E3779B9u;
     v.randomSeed = m_rngState;
@@ -96,6 +100,7 @@ int PolyWavetableEngine::triggerVoice(
     const float singleRandAmt = std::clamp(core.randPhase, 0.0f, 1.0f);
     const float unisonRandAmt = std::clamp(unison.phaseRand, 0.0f, 1.0f);
     const bool unisonActive = (unison.enabled && unison.voices > 1);
+    v.phaseLockedPunch = (singleRandAmt < 0.02f && std::fabs(std::sin(kTwoPi * basePhase)) < 0.05f);
 
     // Fisher-Yates shuffled stratified uniform bins across [0, 1):
     // 1. Guarantees 100% uniform phase balance around the unit circle on every Note-On (rock-steady RMS, zero dip/surge!).
@@ -228,6 +233,31 @@ void PolyWavetableEngine::renderBlock(
     for (int vi = 0; vi < kMaxPolyNotes; ++vi) {
         auto& v = m_voices[vi];
         if (!v.active) continue;
+
+        // Per-voice Cytomic TPT SVF Lowpass + Resonance driven directly by FL Studio native Mod X (FCut) & Mod Y (FRes)
+        // FL default unmodulated note sends FCut=0, FRes=0 -> bypass completely (0 coloration, 0 CPU!).
+        const bool filterActive = (v.voiceModX < -1e-4f || v.voiceModY > 1e-4f);
+        float svfG = 0.0f, svfK = 0.0f, svfA1 = 0.0f, svfA2 = 0.0f, svfA3 = 0.0f;
+        if (filterActive) {
+            const float cutNorm = std::clamp(1.0f + std::min(0.0f, v.voiceModX), 0.0f, 1.0f);
+            float cutoffHz = 35.0f * std::pow(20000.0f / 35.0f, cutNorm);
+            if (v.voiceModX >= -1e-4f && v.voiceModY > 1e-4f) {
+                cutoffHz = std::min(cutoffHz, 16500.0f);
+            }
+            cutoffHz = std::clamp(cutoffHz, 20.0f, m_sampleRate * 0.45f);
+            const float resNorm = std::clamp(v.voiceModY, -1.0f, 1.0f);
+            const float qVal = (resNorm <= 0.0f)
+                ? (0.7071f * (1.0f + 0.35f * resNorm))
+                : (0.7071f * std::pow(12.0f / 0.7071f, resNorm));
+            svfG  = std::tan(kPi * cutoffHz * m_invSampleRate);
+            svfK  = 1.0f / std::max(0.25f, qVal);
+            svfA1 = 1.0f / (1.0f + svfG * (svfG + svfK));
+            svfA2 = svfG * svfA1;
+            svfA3 = svfG * svfA2;
+        }
+        const float voiceAttackStep = v.phaseLockedPunch
+            ? (1.0f / std::max(6.0f, 0.00012f * m_sampleRate))
+            : attackStep;
 
         float voiceWtOffset = 0.0f;
         float voiceWarpMod = 0.0f;
@@ -373,7 +403,7 @@ void PolyWavetableEngine::renderBlock(
             float atkEnv = 1.0f;
             if (v.attackProgress < 1.0f) {
                 atkEnv = 0.5f * (1.0f - std::cos(kPi * v.attackProgress));
-                v.attackProgress = std::min(1.0f, v.attackProgress + attackStep);
+                v.attackProgress = std::min(1.0f, v.attackProgress + voiceAttackStep);
             }
 
             // Smooth S-curve release envelope
@@ -443,6 +473,21 @@ void PolyWavetableEngine::renderBlock(
 
                 sumL += y * v.subGainL[u];
                 sumR += y * v.subGainR[u];
+            }
+
+            if (filterActive) {
+                auto tickSVF = [&](float x, float& ic1, float& ic2) noexcept -> float {
+                    const float v3 = x - ic2;
+                    const float v1 = svfA1 * ic1 + svfA2 * v3;
+                    const float v2 = ic2 + svfA2 * ic1 + svfA3 * v3;
+                    ic1 = 2.0f * v1 - ic1;
+                    ic2 = 2.0f * v2 - ic2;
+                    if (std::fabs(ic1) > 2.5f) ic1 *= 0.96f;
+                    if (std::fabs(ic2) > 2.5f) ic2 *= 0.96f;
+                    return v2; // Lowpass output
+                };
+                sumL = tickSVF(sumL, v.svfIc1eqL, v.svfIc2eqL);
+                sumR = tickSVF(sumR, v.svfIc1eqR, v.svfIc2eqR);
             }
 
             float env = atkEnv * relEnv;

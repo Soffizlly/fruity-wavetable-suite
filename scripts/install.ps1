@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.34 beta) - Local Build Windows Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.39 beta) - Local Build Windows Installer
 param(
     [string]$BuildDir = (Join-Path $PSScriptRoot "..\build"),
     [switch]$IncludeDev = $true
@@ -27,7 +27,7 @@ if (-not $TargetFL) {
 }
 
 $ResolvedBuild = (Resolve-Path $BuildDir).Path
-if ((Test-Path (Join-Path $ResolvedBuild "Release\Fruity Wavetable_x64.dll")) -and -not (Test-Path (Join-Path $ResolvedBuild "Fruity Wavetable_x64.dll"))) {
+if ((Test-Path (Join-Path $ResolvedBuild "Release\VFX Wavetable_x64.dll")) -and -not (Test-Path (Join-Path $ResolvedBuild "VFX Wavetable_x64.dll"))) {
     $ResolvedBuild = Join-Path $ResolvedBuild "Release"
 }
 $StagingDir = Join-Path $env:TEMP ("FruityLocalInstall_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -41,25 +41,24 @@ try {
         ('$TargetFL = "' + $TargetFL + '"'),
         ('$ExtractDir = "' + $ResolvedBuild + '"'),
         ('$IncludeDev = ' + $incDevFlag),
-        'foreach ($legacySub in @("Plugins\Fruity\Effects\VIMH", "Plugins\Fruity\Effects\Fruity Phat", "Plugins\Fruity\Effects\Phat", "Plugins\Fruity\Effects\Fruity Wrap")) {',
+        'foreach ($legacySub in @("Plugins\Fruity\Effects\VIMH", "Plugins\Fruity\Effects\Fruity Phat", "Plugins\Fruity\Effects\Phat", "Plugins\Fruity\Effects\Fruity Wrap", "Plugins\Fruity\Generators\Fruity Wavetable", "Plugins\Fruity\Generators\Fruity Wavetable Dev", "Plugins\Fruity\Effects\Fruity Warp Distortion", "Plugins\Fruity\Effects\Fruity Warp Distortion Dev", "Plugins\Fruity\Effects\Fruity Unison", "Plugins\Fruity\Effects\Fruity Unison Dev")) {',
         '  $legacyDir = Join-Path $TargetFL $legacySub',
-        '  if (Test-Path $legacyDir) { Remove-Item -Recurse -Force $legacyDir -ErrorAction SilentlyContinue }',
+        '  if (Test-Path $legacyDir) { try { Remove-Item -Recurse -Force $legacyDir -ErrorAction Stop } catch { } }',
         '}',
         '$Items = @(',
-        '  @{ Dll = "Fruity Wavetable_x64.dll";       Sub = "Plugins\Fruity\Generators\Fruity Wavetable";       Name = "Fruity Wavetable";       Optional = $false },',
-        '  @{ Dll = "Fruity Warp Distortion_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion";    Name = "Fruity Warp Distortion"; Optional = $false },',
-        '  @{ Dll = "Fruity Unison_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison";             Name = "Fruity Unison";          Optional = $false },',
-        '  @{ Dll = "Fruity Unison (Legacy)_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)"; Optional = $false },',
+        '  @{ Dll = "VFX Wavetable_x64.dll";          Sub = "Plugins\Fruity\Generators\VFX Wavetable";          Name = "VFX Wavetable";          Optional = $false },',
+        '  @{ Dll = "VFX Warp Distortion_x64.dll";    Sub = "Plugins\Fruity\Effects\VFX Warp Distortion";       Name = "VFX Warp Distortion";    Optional = $false },',
         '  @{ Dll = "VFX Unison_x64.dll";             Sub = "Plugins\Fruity\Effects\VFX Unison";                Name = "VFX Unison";             Optional = $false },',
+        '  @{ Dll = "Fruity Unison (Legacy)_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)"; Optional = $false },',
         '  @{ Dll = "Multiband Dynamics_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";     Optional = $false },',
         '  @{ Dll = "Fruity Phase Rotator_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator";   Optional = $false }',
         ')',
         'if ($IncludeDev) {',
         '  $Items += @(',
-        '    @{ Dll = "Fruity Wavetable Dev_x64.dll";       Sub = "Plugins\Fruity\Generators\Fruity Wavetable Dev";    Name = "Fruity Wavetable Dev";       Optional = $true },',
-        '    @{ Dll = "Fruity Warp Distortion Dev_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Warp Distortion Dev"; Name = "Fruity Warp Distortion Dev"; Optional = $true },',
-        '    @{ Dll = "Fruity Unison Dev_x64.dll";          Sub = "Plugins\Fruity\Effects\Fruity Unison Dev";          Name = "Fruity Unison Dev";          Optional = $true },',
+        '    @{ Dll = "VFX Wavetable Dev_x64.dll";          Sub = "Plugins\Fruity\Generators\VFX Wavetable Dev";       Name = "VFX Wavetable Dev";          Optional = $true },',
+        '    @{ Dll = "VFX Warp Distortion Dev_x64.dll";    Sub = "Plugins\Fruity\Effects\VFX Warp Distortion Dev";    Name = "VFX Warp Distortion Dev";    Optional = $true },',
         '    @{ Dll = "VFX Unison Dev_x64.dll";             Sub = "Plugins\Fruity\Effects\VFX Unison Dev";             Name = "VFX Unison Dev";             Optional = $true },',
+        '    @{ Dll = "Fruity Unison (Legacy) Dev_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Unison (Legacy) Dev"; Name = "Fruity Unison (Legacy) Dev"; Optional = $true },',
         '    @{ Dll = "Multiband Dynamics Dev_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics Dev";     Name = "Multiband Dynamics Dev";     Optional = $true },',
         '    @{ Dll = "Fruity Phase Rotator Dev_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator Dev";   Name = "Fruity Phase Rotator Dev";   Optional = $true }',
         '  )',
@@ -90,11 +89,14 @@ try {
             throw "Elevated copy failed (exit code $($proc.ExitCode)). Make sure FL Studio is closed."
         }
     }
-    Write-Host "[OK] Installed v0.1.34 beta DLLs into $TargetFL" -ForegroundColor Green
+    Write-Host "[OK] Installed v0.1.39 beta DLLs into $TargetFL" -ForegroundColor Green
     $sharedData = (Get-ItemProperty -Path "HKCU:\Software\Image-Line\Shared\Paths" -ErrorAction SilentlyContinue).'Shared data'
     if (-not $sharedData) { $sharedData = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Image-Line" }
     $dbRoot = Join-Path $sharedData "FL Studio\Presets\Plugin database"
     if (Test-Path $dbRoot) {
+        foreach ($stalePat in @("Fruity Phat.*", "VIMH.*", "Fruity Wrap.*", "Fruity Wavetable.*", "Fruity Wavetable Dev.*", "Fruity Warp Distortion.*", "Fruity Warp Distortion Dev.*", "Fruity Unison.*", "Fruity Unison Dev.*")) {
+            Get-ChildItem -Path $dbRoot -Recurse -Force -Filter $stalePat -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        }
         function New-NativeFruityFstBytes([string]$Name, [bool]$IsGen) {
             $u16 = [Text.Encoding]::Unicode.GetBytes($Name + "`0")
             $lenVar = New-Object System.Collections.Generic.List[byte]
@@ -149,22 +151,21 @@ try {
             }
         }
         $regItems = @(
-            @{ Name = "Fruity Wavetable";       Gen = $true;  Rel = "Plugins\Fruity\Generators\Fruity Wavetable\Fruity Wavetable_x64.dll";       Vfx = $false },
-            @{ Name = "Fruity Warp Distortion"; Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Warp Distortion\Fruity Warp Distortion_x64.dll"; Vfx = $false },
-            @{ Name = "Fruity Unison";          Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Unison\Fruity Unison_x64.dll";                 Vfx = $false },
+            @{ Name = "VFX Wavetable";          Gen = $true;  Rel = "Plugins\Fruity\Generators\VFX Wavetable\VFX Wavetable_x64.dll";          Vfx = $true  },
+            @{ Name = "VFX Warp Distortion";    Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Warp Distortion\VFX Warp Distortion_x64.dll"; Vfx = $true  },
+            @{ Name = "VFX Unison";             Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Unison\VFX Unison_x64.dll";                   Vfx = $true  },
             @{ Name = "Fruity Unison (Legacy)"; Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Unison (Legacy)\Fruity Unison (Legacy)_x64.dll"; Vfx = $false },
-            @{ Name = "VFX Unison";             Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Unison\VFX Unison_x64.dll";                       Vfx = $true  },
-            @{ Name = "Multiband Dynamics";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics\Multiband Dynamics_x64.dll";       Vfx = $false },
-            @{ Name = "Fruity Phase Rotator";   Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Phase Rotator\Fruity Phase Rotator_x64.dll";   Vfx = $false }
+            @{ Name = "Multiband Dynamics";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics\Multiband Dynamics_x64.dll";   Vfx = $false },
+            @{ Name = "Fruity Phase Rotator";   Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Phase Rotator\Fruity Phase Rotator_x64.dll"; Vfx = $false }
         )
         if ($IncludeDev) {
             $regItems += @(
-                @{ Name = "Fruity Wavetable Dev";       Gen = $true;  Rel = "Plugins\Fruity\Generators\Fruity Wavetable Dev\Fruity Wavetable Dev_x64.dll";       Vfx = $false },
-                @{ Name = "Fruity Warp Distortion Dev"; Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Warp Distortion Dev\Fruity Warp Distortion Dev_x64.dll"; Vfx = $false },
-                @{ Name = "Fruity Unison Dev";          Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Unison Dev\Fruity Unison Dev_x64.dll";                 Vfx = $false },
-                @{ Name = "VFX Unison Dev";             Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Unison Dev\VFX Unison Dev_x64.dll";                       Vfx = $true  },
-                @{ Name = "Multiband Dynamics Dev";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics Dev\Multiband Dynamics Dev_x64.dll";       Vfx = $false },
-                @{ Name = "Fruity Phase Rotator Dev";   Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Phase Rotator Dev\Fruity Phase Rotator Dev_x64.dll";   Vfx = $false }
+                @{ Name = "VFX Wavetable Dev";          Gen = $true;  Rel = "Plugins\Fruity\Generators\VFX Wavetable Dev\VFX Wavetable Dev_x64.dll";          Vfx = $true  },
+                @{ Name = "VFX Warp Distortion Dev";    Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Warp Distortion Dev\VFX Warp Distortion Dev_x64.dll"; Vfx = $true  },
+                @{ Name = "VFX Unison Dev";             Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Unison Dev\VFX Unison Dev_x64.dll";                   Vfx = $true  },
+                @{ Name = "Fruity Unison (Legacy) Dev"; Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Unison (Legacy) Dev\Fruity Unison (Legacy) Dev_x64.dll"; Vfx = $false },
+                @{ Name = "Multiband Dynamics Dev";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics Dev\Multiband Dynamics Dev_x64.dll";   Vfx = $false },
+                @{ Name = "Fruity Phase Rotator Dev";   Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Phase Rotator Dev\Fruity Phase Rotator Dev_x64.dll"; Vfx = $false }
             )
         }
         $regCount = 0
@@ -174,13 +175,21 @@ try {
             $instDir = Join-Path $dbRoot ("Installed\" + $cat + "\Fruity")
             Write-SuiteEntry $instDir $r.Name $r.Gen $r.Rel $false
             $favBase = Join-Path $dbRoot $cat
-            $existing = if (Test-Path $favBase) { Get-ChildItem -Path $favBase -Recurse -Force -Filter ($r.Name + ".fst") -ErrorAction SilentlyContinue | Select-Object -First 1 } else { $null }
-            if ($existing) {
-                Write-SuiteEntry $existing.DirectoryName $r.Name $r.Gen $r.Rel $true
-            } elseif ($r.Vfx -and (Test-Path (Join-Path $dbRoot "Effects\Patcher"))) {
-                Write-SuiteEntry (Join-Path $dbRoot "Effects\Patcher") $r.Name $r.Gen $r.Rel $true
+            if ($r.Vfx) {
+                foreach ($ext in @(".fst", ".nfo")) {
+                    $staleRoot = Join-Path $favBase ($r.Name + $ext)
+                    if (Test-Path -LiteralPath $staleRoot) {
+                        Remove-Item -LiteralPath $staleRoot -Force -ErrorAction SilentlyContinue
+                    }
+                }
+                Write-SuiteEntry (Join-Path $dbRoot ($cat + "\Patcher")) $r.Name $r.Gen $r.Rel $true
             } else {
-                Write-SuiteEntry $favBase $r.Name $r.Gen $r.Rel $true
+                $existing = if (Test-Path $favBase) { Get-ChildItem -Path $favBase -Recurse -Force -Filter ($r.Name + ".fst") -ErrorAction SilentlyContinue | Select-Object -First 1 } else { $null }
+                if ($existing) {
+                    Write-SuiteEntry $existing.DirectoryName $r.Name $r.Gen $r.Rel $true
+                } else {
+                    Write-SuiteEntry $favBase $r.Name $r.Gen $r.Rel $true
+                }
             }
             $regCount++
         }

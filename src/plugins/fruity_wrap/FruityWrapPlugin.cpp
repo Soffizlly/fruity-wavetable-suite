@@ -49,11 +49,11 @@ const std::array<core::ParamSpec, kWrapParam_Count> kWrapSpecs = {{
 }};
 
 #ifdef FWT_DEV_HOT_RELOAD
-char gWrapLongName[]  = "Fruity Warp Distortion Dev";
-char gWrapShortName[] = "Warp Dist Dev";
+char gWrapLongName[]  = "VFX Warp Distortion Dev";
+char gWrapShortName[] = "VFX Warp Dev";
 #else
-char gWrapLongName[]  = "Fruity Warp Distortion";
-char gWrapShortName[] = "Warp Dist";
+char gWrapLongName[]  = "VFX Warp Distortion";
+char gWrapShortName[] = "VFX Warp";
 #endif
 
 #ifdef __APPLE__
@@ -80,8 +80,8 @@ namespace WrapLayout {
     constexpr ui::RectI kFromDrop         {202, 7, 126, 22};
     constexpr ui::RectI kGlobalPolarityBox{370, 7,  96, 22};
     constexpr ui::RectI kResetBtn         {474, 7,  46, 22};
-    constexpr ui::RectI kZoomPill         {528, 7,  46, 22};
-    constexpr ui::RectI kEnableHit        {582, 7,  90, 22};
+    constexpr ui::RectI kZoomPill         {626, 7,  46, 22};
+    constexpr ui::RectI kEnableHit        {610, 376, 62, 20};
 
     // Left Bay: Wavetable & Audio Phase Warp (8..404)
     constexpr ui::RectI kPhasePanel{8, 42, 396, 174};
@@ -392,12 +392,12 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
         r.resetBtnParts = ui::layout::resolveStepButtonParts(*w, m_themeSpec, 0);
     }
     static const std::vector<std::pair<const char*, int>> kDefZ = {
-        {"toolbar_strip", 0},
+        {"toolbar_strip", 0}, {"vfx_footer_strip", 0},
         {"phase_panel", 1}, {"fm_panel", 1}, {"am_panel", 1}, {"rm_panel", 1}, {"dist_panel", 1},
-        {"toolbar_divider", 2}, {"deck_lighting", 2},
+        {"toolbar_divider", 2}, {"deck_lighting", 2}, {"vfx_footer_divider", 2},
         {"lbl_link", 5}, {"lbl_from", 5}, {"lbl_range", 5},
         {"title_phase", 5}, {"title_fm", 5}, {"title_am", 5}, {"title_rm", 5}, {"title_dist", 5},
-        {"version_corner", 5}, {"dist_scope", 10},
+        {"vfx_brand_vfx", 5}, {"vfx_brand_title", 5}, {"version_corner", 5}, {"dist_scope", 10},
         {"target_drop", 20}, {"from_drop", 20}, {"global_polarity_box", 20},
         {"reset_btn", 20}, {"zoom_pill", 20}, {"enable_hit", 20}, {"dist_mode_drop", 20},
         {"sync_knob", 20}, {"bend_knob", 20}, {"formant_knob", 20}, {"pwm_knob", 20},
@@ -441,7 +441,7 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     }
 #endif
 
-    m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
+    m_inPatcher = (m_host == nullptr) ? true : core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
 
@@ -1098,6 +1098,13 @@ int _stdcall FruityWrapPlugin::ProcessParam(int Index, int Value, int RECFlags) 
 void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestBuffer, int Length) {
     if (!SourceBuffer || !DestBuffer || Length <= 0) return;
 
+    if (m_host && !m_inPatcher) {
+        if (SourceBuffer != DestBuffer) {
+            std::memcpy(DestBuffer, SourceBuffer, static_cast<size_t>(Length) * 2 * sizeof(float));
+        }
+        return;
+    }
+
     m_effRenderActive.store(true, std::memory_order_relaxed);
     auto& hub = link::FruityLinkHub::Instance();
     const auto* srcStereo = reinterpret_cast<const float (*)[2]>(SourceBuffer);
@@ -1324,10 +1331,15 @@ int FruityWrapPlugin::hitTestKnob(int x, int y) const noexcept {
 }
 
 void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
+    if (m_host && !m_inPatcher) {
+        ui::FLWidgets::DrawFLPatcherOnlyNotice(c);
+        return;
+    }
     const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
     ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
     static const std::unordered_set<std::string> kBuiltinIds = {
         "toolbar_strip", "toolbar_divider", "deck_lighting",
+        "vfx_footer_strip", "vfx_footer_divider", "vfx_brand_vfx", "vfx_brand_title",
         "phase_panel", "fm_panel", "am_panel", "rm_panel", "dist_panel",
         "lbl_link", "lbl_from", "lbl_range", "title_phase", "title_fm", "title_am", "title_rm", "title_dist",
         "version_corner", "target_drop", "from_drop", "global_polarity_box", "reset_btn", "zoom_pill", "enable_hit",
@@ -1453,10 +1465,10 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
         const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
         std::string targetTxt;
         if (tgtUid != 0 && link::FruityLinkHub::Instance().isWavetableActive(tgtUid)) {
-            const std::string base = resolveScopedLabel(tgtUid, m_inPatcher ? "Patcher Audio" : "Audio In (Mixer)");
+            const std::string base = resolveScopedLabel(tgtUid, m_inPatcher ? "Patcher Audio" : "Audio In (Cable)");
             targetTxt = m_cableAutoLinked.load(std::memory_order_relaxed) ? ("Cable: " + base) : base;
         } else {
-            targetTxt = m_inPatcher ? "Patcher Audio In" : "Audio In (Mixer)";
+            targetTxt = m_inPatcher ? "Patcher Audio In" : "Audio In (Cable)";
         }
         ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetTxt, false, false, true, m_rl.targetDropStyle.overridden ? &m_rl.targetDropStyle : nullptr);
     };
@@ -1587,6 +1599,8 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             if (!m_rl.panelHidden[4]) ui::layout::drawStyledFlatPanel(c, m_rl.distPanel,  m_rl.panelCols[4], m_rl.panelStyle[4], m_rl.panelBevel[4]);
             drawInteriorById("toolbar_divider");
             drawInteriorById("deck_lighting");
+            drawInteriorById("vfx_footer_strip");
+            drawInteriorById("vfx_footer_divider");
             if (!m_rl.lblHidden[0]) drawWrapLbl(0, m_rl.lblLinkX,  m_rl.lblLinkY,  m_rl.lblLink);
             if (!m_rl.lblHidden[1]) drawWrapLbl(1, m_rl.lblFromX,  m_rl.lblFromY,  m_rl.lblFrom);
             if (!m_rl.lblHidden[2]) drawWrapLbl(2, m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange);
@@ -1595,6 +1609,8 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             if (!m_rl.titleHidden[2]) drawWrapTitle(2, m_rl.titleAmX,    m_rl.titleAmY,    m_rl.titleAm);
             if (!m_rl.titleHidden[3]) drawWrapTitle(3, m_rl.titleRmX,    m_rl.titleRmY,    m_rl.titleRm);
             if (!m_rl.titleHidden[4]) drawWrapTitle(4, m_rl.titleDistX,  m_rl.titleDistY,  m_rl.titleDist);
+            drawInteriorById("vfx_brand_vfx");
+            drawInteriorById("vfx_brand_title");
             if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
             if (!m_rl.distScopeHidden) drawScopeGrid();
             auto bakeKnob = [&](int pid, bool bakedEn) {
@@ -1676,6 +1692,7 @@ void FruityWrapPlugin::onTimerTick() {
 }
 
 void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
+    if (m_host && !m_inPatcher) return;
     // 1. Check per-knob Polarity Micro-Badges ([+/-] -> [+] -> [-]) first so clicks near top-right of knob toggle cleanly!
     const int polSlot = hitTestPolarityBadge(x, y);
     if (polSlot >= 0 && button == ui::MouseButton::Left) {
@@ -1841,6 +1858,7 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
 }
 
 void FruityWrapPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
+    if (m_host && !m_inPatcher) return;
     if (m_draggingParam >= 0) {
         const auto& spec = kWrapSpecs[m_draggingParam];
         float sensitivity = mods.ctrl ? 650.0f : 165.0f;
@@ -1886,6 +1904,7 @@ void FruityWrapPlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyModifi
 }
 
 void FruityWrapPlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
+    if (m_host && !m_inPatcher) return;
     if (!m_rl.distModeHidden && m_rl.distModeDrop.contains(x, y)) {
         int dir = (deltaSteps > 0.0f) ? -1 : 1;
         int next = (m_params[kWrapParam_DistMode].load() + dir + 10) % 10;

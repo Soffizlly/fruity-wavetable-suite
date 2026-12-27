@@ -31,12 +31,8 @@ enum FruityWavetableParamId : int {
     kWTParam_Fine,             // -100 .. +100 cents
     kWTParam_Coarse,           // -6400 .. +6400 (-64.00 .. +64.00 st)
     kWTParam_WtPos,            // 0 .. 10000 (0.00% .. 100.00%)
-    kWTParam_Phase,            // 0 .. 3600 (0.0 .. 360.0 deg)
-    kWTParam_RandPhase,        // 0 .. 10000 (default 0% = zero-click zero-crossing start!)
     kWTParam_Pan,              // -10000 .. +10000 (-100% .. +100%)
     kWTParam_Level,            // 0 .. 10000 (0.00% .. 100.00%)
-    kWTParam_ModXTarget,       // 0 .. 4 (VoiceModTarget)
-    kWTParam_ModYTarget,       // 0 .. 4 (VoiceModTarget)
     kWTParam_Enabled,          // 0 .. 1
     kWTParam_Count
 };
@@ -44,7 +40,7 @@ enum FruityWavetableParamId : int {
 class FruityWavetablePlugin final : public TFruityPlug, public ui::IEditorView {
 public:
     static constexpr int kEditorWidth = 520;
-    static constexpr int kEditorHeight = 360;
+    static constexpr int kEditorHeight = 416;
 
     FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityWavetablePlugin() override;
@@ -129,46 +125,38 @@ private:
 
         ui::RectI graph{8, 66, 504, 202};
 
-        ui::RectI panelPhase{8, 274, 204, 80};
-        ui::RectI panelVfx{216, 274, 172, 80};
-        ui::RectI panelOut{392, 274, 120, 80};
+        ui::RectI panelPhase{8, 274, 166, 80};
+        ui::RectI panelOut{180, 274, 332, 80};
 
-        float knobX[5]{44.0f, 110.0f, 176.0f, 426.0f, 480.0f};
-        float knobY[5]{309.0f, 309.0f, 309.0f, 309.0f, 309.0f};
-        float knobR[5]{12.5f, 12.5f, 12.5f, 12.5f, 12.5f};
-        ui::Color knobArc[5]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber,
-                             ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
-        std::string knobLbl[5]{"WT POS", "PHASE", "RAND", "PAN", "LEVEL"};
-        bool knobHidden[5]{};
-        ui::KnobStyle knobStyle[5]{};
-        bool knobHasStyle[5]{};
-        ui::FLWidgets::KnobLabelStyle knobLblStyle[5]{};
-        core::MagnetSpec knobMagnet[5]{};
+        float knobX[3]{91.0f, 263.0f, 429.0f};
+        float knobY[3]{311.0f, 311.0f, 311.0f};
+        float knobR[3]{13.0f, 13.0f, 13.0f};
+        ui::Color knobArc[3]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
+        std::string knobLbl[3]{"WT POS", "PAN", "LEVEL"};
+        bool knobHidden[3]{};
+        ui::KnobStyle knobStyle[3]{};
+        bool knobHasStyle[3]{};
+        ui::FLWidgets::KnobLabelStyle knobLblStyle[3]{};
+        core::MagnetSpec knobMagnet[3]{};
         ui::FLWidgets::StepButtonParts openBtnParts{};
         ui::FLWidgets::StepButtonParts prevBtnParts{};
         ui::FLWidgets::StepButtonParts nextBtnParts{};
         ui::FLWidgets::ReadoutParts pitchBoxParts[4]{};
         bool customZOrder = false;
 
-        ui::RectI modXDrop{266, 298, 114, 20};
-        ui::RectI modYDrop{266, 324, 114, 20};
-
-        float lblLinkX = 10.0f, lblLinkY = 7.0f; std::string lblLink = "Link";
-        float titlePhaseX = 16.0f, titlePhaseY = 278.0f; std::string titlePhase = "PHASE & TABLE";
-        float titleModX = 224.0f, titleModY = 278.0f; std::string titleMod = "MODULATION";
-        float titleOutX = 400.0f, titleOutY = 278.0f; std::string titleOut = "OUTPUT";
-        float lblModXX = 225.0f, lblModXY = 301.0f; std::string lblModX = "Mod X";
-        float lblModYX = 225.0f, lblModYY = 327.0f; std::string lblModY = "Mod Y";
-        float versionX = 506.0f, versionY = 340.5f;
+        float lblLinkX = 11.22f, lblLinkY = 7.38f; std::string lblLink = "Link";
+        float titlePhaseX = 16.0f, titlePhaseY = 278.0f; std::string titlePhase = "WAVETABLE";
+        float titleOutX = 188.0f, titleOutY = 278.0f; std::string titleOut = "OUTPUT";
+        float versionX = 510.0f, versionY = 367.0f;
         bool versionHidden = false;
         std::string wrapPillLbl = "Warp", unisonPillLbl = "Unison", tab2DLbl = "2D Wave", tab3DLbl = "3D Table";
         std::string openLbl = "...", prevLbl = "<", nextLbl = ">";
         std::string pitchLbl[4]{"Oct", "Sem", "Fin", "Crs"};
-        bool panelHidden[3]{};
+        bool panelHidden[2]{};
         bool topHidden[7]{}; // slot, wrap, uni, zoom, enable, tab2d, tab3d
         bool barHidden[8]{}; // open, wtDrop, prev, next, oct, sem, fin, crs
-        bool graphHidden = false, modXHidden = false, modYHidden = false;
-        bool lblHidden[3]{}, titleHidden[3]{};
+        bool graphHidden = false;
+        bool lblHidden[1]{}, titleHidden[2]{};
 
         ui::Color tabStripBgCol = ui::FLTheme::kTabStripBg;
         ui::Color panelMainCol = ui::FLTheme::kPanelMain;
@@ -176,16 +164,16 @@ private:
         ui::Color grooveDarkCol = ui::FLTheme::kGrooveDark;
         ui::Color accentCol = ui::FLTheme::kFLAmber;
         ui::Color textLabelCol = ui::FLTheme::kTextLabel;
-        ui::Color versionTextCol = 0xFF8C8E92u;
+        ui::Color versionTextCol = 0xFF5E676Eu;
         std::string slotBadgeLblOverride;
         std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
-        ui::layout::TextWidgetStyle titleStyle[3]{}; // phase, mod, out
-        ui::layout::TextWidgetStyle lblStyle[3]{};   // link, mod_x, mod_y
-        ui::FLWidgets::ControlSurfaceStyle panelStyle[3]{}; // phase, vfx, out
+        ui::layout::TextWidgetStyle titleStyle[2]{}; // phase, out
+        ui::layout::TextWidgetStyle lblStyle[1]{};   // link
+        ui::FLWidgets::ControlSurfaceStyle panelStyle[2]{}; // phase, out
         ui::FLWidgets::ControlSurfaceStyle slotBadgeStyle{}, wrapPillStyle{}, unisonPillStyle{};
         ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, enableStyle{}, tab2DStyle{}, tab3DStyle{};
-        ui::FLWidgets::ControlSurfaceStyle wtDropStyle{}, modXDropStyle{}, modYDropStyle{};
+        ui::FLWidgets::ControlSurfaceStyle wtDropStyle{};
         ui::FLWidgets::WaveGraphParts graphParts{};
     };
 

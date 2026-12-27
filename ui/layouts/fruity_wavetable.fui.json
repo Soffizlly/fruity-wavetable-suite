@@ -1,25 +1,103 @@
 {
   "schema": "fui-layout/1",
   "plugin": "fruity_wavetable",
-  "canvas": { "w": 520, "h": 360 },
+  "canvas": { "w": 520, "h": 416 },
   "theme": "fl_default",
+  "interiorLayers": true,
   "widgets": [
     {
-      "id": "panel_phase",
+      "id": "top_tab_strip",
       "type": "fl.panel",
-      "rect": [8, 274, 204, 80],
-      "color": "@panelMain",
+      "rect": [0, 0, 520, 28],
+      "color": "@tabStripBg",
       "cursor": "Arrow",
-      "z": 1,
+      "z": 0,
       "group": "chassis",
       "props": {
-        "innerBevel": true
+        "flatFill": true,
+        "innerBevel": false
       }
     },
     {
-      "id": "panel_vfx",
+      "id": "toolbar_strip",
       "type": "fl.panel",
-      "rect": [216, 274, 172, 80],
+      "rect": [0, 28, 520, 36],
+      "color": "@panelToolbar",
+      "cursor": "Arrow",
+      "z": 0,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
+      "id": "vfx_footer_strip",
+      "type": "fl.panel",
+      "rect": [0, 360, 520, 56],
+      "color": "@vfxFooterBg",
+      "cursor": "Arrow",
+      "z": 0,
+      "group": "vfx_footer",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
+      "id": "top_tab_divider",
+      "type": "fl.divider",
+      "rect": [0, 27, 520, 1],
+      "color": "@grooveDark",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "toolbar_divider",
+      "type": "fl.divider",
+      "rect": [0, 62, 520, 1],
+      "color": "@grooveDark",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "vfx_footer_divider",
+      "type": "fl.divider",
+      "rect": [0, 360, 520, 1],
+      "color": "@grooveDark",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "vfx_footer",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "deck_lighting",
+      "type": "fl.gradient",
+      "rect": [0, 268, 520, 92],
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "lightX": -70.0,
+        "lightY": 8.0,
+        "highlight": 0.46000000834465027,
+        "shadow": 0.4000000059604645
+      }
+    },
+    {
+      "id": "panel_phase",
+      "type": "fl.panel",
+      "rect": [8, 274, 166, 80],
       "color": "@panelMain",
       "cursor": "Arrow",
       "z": 1,
@@ -31,7 +109,7 @@
     {
       "id": "panel_out",
       "type": "fl.panel",
-      "rect": [392, 274, 120, 80],
+      "rect": [180, 274, 332, 80],
       "color": "@panelMain",
       "cursor": "Arrow",
       "z": 1,
@@ -43,7 +121,7 @@
     {
       "id": "lbl_link",
       "type": "fl.text",
-      "pos": [10, 7],
+      "pos": [11.22, 7.38],
       "label": "Link",
       "color": "@textLabel",
       "cursor": "Arrow",
@@ -69,23 +147,9 @@
       }
     },
     {
-      "id": "title_mod",
-      "type": "fl.sectionTitle",
-      "pos": [224, 278],
-      "label": "MODULATION",
-      "color": "@textSection",
-      "cursor": "Arrow",
-      "z": 5,
-      "group": "modulation",
-      "props": {
-        "align": "left",
-        "valign": "top"
-      }
-    },
-    {
       "id": "title_out",
       "type": "fl.sectionTitle",
-      "pos": [400, 278],
+      "pos": [188, 278],
       "label": "OUTPUT",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -97,29 +161,39 @@
       }
     },
     {
-      "id": "lbl_mod_x",
+      "id": "vfx_brand_vfx",
       "type": "fl.text",
-      "pos": [225, 301],
-      "label": "Mod X",
-      "color": "@textLabel",
+      "pos": [9.0, 360.0],
+      "label": "VFX",
+      "color": "#3F484D",
       "cursor": "Arrow",
       "z": 5,
-      "group": "modulation",
+      "group": "vfx_footer",
       "props": {
+        "fontFace": "Arial",
+        "fontSize": 40.0,
+        "fontWeight": 0.5,
+        "italic": 0.185,
+        "letterSpacing": 0.5,
         "align": "left",
         "valign": "top"
       }
     },
     {
-      "id": "lbl_mod_y",
+      "id": "vfx_brand_title",
       "type": "fl.text",
-      "pos": [225, 327],
-      "label": "Mod Y",
-      "color": "@textLabel",
+      "pos": [94.0, 386.0],
+      "label": "Wavetable",
+      "color": "#9FA8AD",
       "cursor": "Arrow",
       "z": 5,
-      "group": "modulation",
+      "group": "vfx_footer",
       "props": {
+        "fontFace": "Arial",
+        "fontSize": 16.0,
+        "fontWeight": 0.0,
+        "italic": 0.0,
+        "letterSpacing": 0.5,
         "align": "left",
         "valign": "top"
       }
@@ -127,11 +201,11 @@
     {
       "id": "version_corner",
       "type": "fl.versionCorner",
-      "pos": [506, 340.5],
-      "color": "#8C8E92",
+      "pos": [510, 367],
+      "color": "#5E676E",
       "cursor": "Arrow",
       "z": 5,
-      "group": "output",
+      "group": "vfx_footer",
       "props": {
         "align": "right",
         "valign": "top"
@@ -140,7 +214,7 @@
     {
       "id": "wave_graph",
       "type": "wt.waveGraph",
-      "rect": [8, 66, 504, 202],
+      "rect": [8, 65, 504, 201],
       "bind": { "param": "Wavetable Position", "bipolar": false },
       "cursor": "SizeNS",
       "z": 10,
@@ -149,33 +223,51 @@
     {
       "id": "slot_badge",
       "type": "fl.slotBadge",
-      "rect": [42, 5, 46, 19],
+      "rect": [39, 5, 82, 19],
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "parts": {
+        "label": {
+          "offsetX": 1.0000020265579224,
+          "offsetY": -1.2500009536743164
+        }
+      }
     },
     {
       "id": "wrap_pill",
       "type": "fl.pill",
-      "rect": [94, 5, 46, 19],
+      "rect": [130, 4, 46, 19],
       "label": "Warp",
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "parts": {
+        "label": {
+          "offsetX": 0.125,
+          "offsetY": -2.124999523162842
+        }
+      }
     },
     {
       "id": "unison_pill",
       "type": "fl.pill",
-      "rect": [144, 5, 52, 19],
+      "rect": [184, 4, 52, 19],
       "label": "Unison",
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "parts": {
+        "label": {
+          "offsetX": -7.092952728271484e-06,
+          "offsetY": -1.0000008344650269
+        }
+      }
     },
     {
       "id": "zoom_pill",
       "type": "fl.pill",
-      "rect": [216, 5, 44, 19],
+      "rect": [244, 4, 44, 19],
       "label": "100%",
       "cursor": "Hand",
       "z": 20,
@@ -184,17 +276,17 @@
     {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [286, 4, 54, 20],
+      "rect": [450, 388, 62, 20],
       "label": "Enable",
       "bind": { "param": "Enable", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "vfx_footer"
     },
     {
       "id": "tab_2d",
       "type": "fl.tab",
-      "rect": [358, 4, 82, 24],
+      "rect": [347, 4, 82, 24],
       "label": "2D Wave",
       "cursor": "Hand",
       "z": 20,
@@ -206,7 +298,7 @@
     {
       "id": "tab_3d",
       "type": "fl.tab",
-      "rect": [432, 4, 82, 24],
+      "rect": [430, 4, 82, 24],
       "label": "3D Table",
       "cursor": "Hand",
       "z": 20,
@@ -218,16 +310,22 @@
     {
       "id": "open_btn",
       "type": "fl.stepButton",
-      "rect": [8, 35, 24, 22],
+      "rect": [8, 34, 22, 22],
       "label": "...",
       "cursor": "Hand",
       "z": 20,
-      "group": "toolbar"
+      "group": "toolbar",
+      "parts": {
+        "icon": {
+          "offsetX": -0.5,
+          "offsetY": -0.4999985694885254
+        }
+      }
     },
     {
       "id": "wt_dropdown",
       "type": "fl.dropdown",
-      "rect": [34, 35, 162, 22],
+      "rect": [38, 34, 162, 22],
       "label": "Basic Shapes",
       "cursor": "Hand",
       "z": 20,
@@ -236,7 +334,7 @@
     {
       "id": "prev_btn",
       "type": "fl.stepButton",
-      "rect": [198, 35, 20, 22],
+      "rect": [208, 34, 15, 22],
       "label": "<",
       "cursor": "Hand",
       "z": 20,
@@ -245,7 +343,7 @@
     {
       "id": "next_btn",
       "type": "fl.stepButton",
-      "rect": [219, 35, 20, 22],
+      "rect": [226, 34, 15, 22],
       "label": ">",
       "cursor": "Hand",
       "z": 20,
@@ -254,37 +352,71 @@
     {
       "id": "oct_box",
       "type": "fl.burgundyReadout",
-      "rect": [272, 35, 38, 22],
+      "rect": [265, 34, 38, 22],
       "label": "Oct",
       "bind": { "param": "Octave", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "toolbar"
+      "group": "toolbar",
+      "parts": {
+        "label": {
+          "offsetX": 1.4657477140426636,
+          "offsetY": -1.2500032186508179
+        },
+        "value": {
+          "offsetX": 4.999999046325684,
+          "offsetY": -1.2500009536743164
+        },
+        "chevrons": {
+          "offsetX": -0.20021790266036987,
+          "offsetY": -2.60770320892334e-08
+        }
+      }
     },
     {
       "id": "sem_box",
       "type": "fl.burgundyReadout",
-      "rect": [338, 35, 38, 22],
+      "rect": [331, 34, 38, 22],
       "label": "Sem",
       "bind": { "param": "Semitones", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "toolbar"
+      "group": "toolbar",
+      "parts": {
+        "label": {
+          "offsetX": 2.0000147819519043,
+          "offsetY": -1.2848148345947266
+        },
+        "value": {
+          "offsetX": 5.125013828277588,
+          "offsetY": -1.250001072883606
+        },
+        "chevrons": {
+          "offsetX": -0.20110033452510834,
+          "offsetY": -7.450580596923828e-08
+        }
+      }
     },
     {
       "id": "fin_box",
       "type": "fl.burgundyReadout",
-      "rect": [402, 35, 42, 22],
+      "rect": [392, 34, 42, 22],
       "label": "Fin",
       "bind": { "param": "Fine Tuning", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "toolbar"
+      "group": "toolbar",
+      "parts": {
+        "label": {
+          "offsetX": 0.0,
+          "offsetY": 0.0
+        }
+      }
     },
     {
       "id": "crs_box",
       "type": "fl.burgundyReadout",
-      "rect": [472, 35, 40, 22],
+      "rect": [472, 34, 40, 22],
       "label": "Crs",
       "bind": { "param": "Coarse Pitch", "bipolar": true },
       "cursor": "SizeNS",
@@ -294,8 +426,8 @@
     {
       "id": "wt_pos_knob",
       "type": "fl.knob",
-      "center": [44, 309],
-      "radius": 12.5,
+      "center": [91, 311],
+      "radius": 13.0,
       "label": "WT POS",
       "arcColor": "@accent",
       "bind": { "param": "Wavetable Position", "bipolar": false },
@@ -304,52 +436,10 @@
       "group": "phase"
     },
     {
-      "id": "phase_knob",
-      "type": "fl.knob",
-      "center": [110, 309],
-      "radius": 12.5,
-      "label": "PHASE",
-      "arcColor": "@accent",
-      "bind": { "param": "Phase", "bipolar": false },
-      "cursor": "SizeNS",
-      "z": 20,
-      "group": "phase"
-    },
-    {
-      "id": "rand_phase_knob",
-      "type": "fl.knob",
-      "center": [176, 309],
-      "radius": 12.5,
-      "label": "RAND",
-      "arcColor": "@accent",
-      "bind": { "param": "Random Phase", "bipolar": false },
-      "cursor": "SizeNS",
-      "z": 20,
-      "group": "phase"
-    },
-    {
-      "id": "mod_x_drop",
-      "type": "fl.dropdown",
-      "rect": [266, 298, 114, 20],
-      "bind": { "param": "VFX Mod X Target", "bipolar": false },
-      "cursor": "Hand",
-      "z": 20,
-      "group": "modulation"
-    },
-    {
-      "id": "mod_y_drop",
-      "type": "fl.dropdown",
-      "rect": [266, 324, 114, 20],
-      "bind": { "param": "VFX Mod Y Target", "bipolar": false },
-      "cursor": "Hand",
-      "z": 20,
-      "group": "modulation"
-    },
-    {
       "id": "pan_knob",
       "type": "fl.knob",
-      "center": [426, 309],
-      "radius": 12.5,
+      "center": [263, 311],
+      "radius": 13.0,
       "label": "PAN",
       "arcColor": "@accent",
       "bind": { "param": "Panning", "bipolar": true },
@@ -360,8 +450,8 @@
     {
       "id": "level_knob",
       "type": "fl.knob",
-      "center": [480, 309],
-      "radius": 12.5,
+      "center": [429, 311],
+      "radius": 13.0,
       "label": "LEVEL",
       "arcColor": "@accent",
       "bind": { "param": "Output Level", "bipolar": false },

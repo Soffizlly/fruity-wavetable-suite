@@ -1279,4 +1279,26 @@ void FruityLinkHub::queryLinkedState(
     outState.hasLinkedUnison = queryLinkedUnison(wavetableUid, outState.unison, onlyLegacySynthMode);
 }
 
+void FruityLinkHub::publishVfxUnisonPhase(bool active, float startPhase01, float phaseRand01) noexcept {
+    if (!m_mem) return;
+    if (active) {
+        const float p = startPhase01 - std::floor(startPhase01);
+        const float r = std::clamp(phaseRand01, 0.0f, 1.0f);
+        m_mem->vfxStartPhase01.store(p, std::memory_order_relaxed);
+        m_mem->vfxPhaseRand01.store(r, std::memory_order_relaxed);
+        m_mem->vfxUnisonActive.store(1u, std::memory_order_release);
+    } else {
+        m_mem->vfxUnisonActive.store(0u, std::memory_order_release);
+    }
+}
+
+bool FruityLinkHub::queryVfxUnisonPhase(float& outStartPhase01, float& outPhaseRand01, uint32_t& outSubIndex) const noexcept {
+    if (!m_mem) return false;
+    if (!m_mem->vfxUnisonActive.load(std::memory_order_acquire)) return false;
+    outStartPhase01 = m_mem->vfxStartPhase01.load(std::memory_order_relaxed);
+    outPhaseRand01  = m_mem->vfxPhaseRand01.load(std::memory_order_relaxed);
+    outSubIndex     = m_mem->vfxSubCounter.fetch_add(1u, std::memory_order_relaxed);
+    return true;
+}
+
 } // namespace fwt::link

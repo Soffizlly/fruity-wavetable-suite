@@ -2,6 +2,7 @@
 #include "../../ui/layout/LayoutJson.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
+#include "EmbeddedLayouts.hpp"
 #include "FrozenLayoutEmbed.hpp"
 
 #include <algorithm>
@@ -39,8 +40,13 @@ const std::array<core::ParamSpec, kUnisonLegacyParam_Count> kUnisonLegacySpecs =
     {"Dry / Wet Mix", "MIX",       0,      10000, 10000, false, PT_Percent},
 }};
 
+#ifdef FWT_DEV_HOT_RELOAD
+char gUnisonLegacyLongName[]  = "Fruity Unison (Legacy) Dev";
+char gUnisonLegacyShortName[] = "Unison Leg Dev";
+#else
 char gUnisonLegacyLongName[]  = "Fruity Unison (Legacy)";
 char gUnisonLegacyShortName[] = "Unison (Legacy)";
+#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -82,6 +88,46 @@ const std::array<core::ParamSpec, kUnisonLegacyParam_Count>& FruityUnisonLegacyP
     return kUnisonLegacySpecs;
 }
 
+void FruityUnisonLegacyPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme) {
+    m_layoutDoc = doc;
+    m_layoutDoc.rebuildIndex();
+    const auto prevVoiceColors = m_themeSpec.hostVoiceColors;
+    const bool prevHasVoiceColors = m_themeSpec.hasHostVoiceColors;
+    const ui::Color prevTrackColor = m_themeSpec.hostTrackColor;
+    const bool prevHasTrackColor = m_themeSpec.hasHostTrackColor;
+    m_themeSpec = theme;
+    m_themeSpec.hostVoiceColors = prevVoiceColors;
+    m_themeSpec.hasHostVoiceColors = prevHasVoiceColors;
+    m_themeSpec.hostTrackColor = prevTrackColor;
+    m_themeSpec.hasHostTrackColor = prevHasTrackColor;
+    if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
+        m_canvasW = doc.canvasW;
+        m_canvasH = doc.canvasH;
+        if (m_window.isOpen()) {
+            m_window.applyEditorDimensions();
+            if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
+        }
+    }
+    resolveLayoutFromDoc();
+    ++m_layoutRevision;
+    m_window.requestRepaint();
+}
+
+void FruityUnisonLegacyPlugin::resetToHardcodedReferenceLayout() noexcept {
+    auto themeRes = ui::layout::parseThemeJson(legacy_unison::kFrozenTheme_fl_default);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_unison_legacy);
+    if (!layoutRes.ok) layoutRes = ui::layout::parseLayoutJson(legacy_unison::kFrozenLayout_fruity_unison_legacy);
+    if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
+    m_layoutDoc.rebuildIndex();
+    m_rl = ResolvedUnisonLegacyLayout{};
+    m_canvasW = kEditorWidth;
+    m_canvasH = kEditorHeight;
+    resolveLayoutFromDoc();
+    ++m_layoutRevision;
+}
+
 void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
     ResolvedUnisonLegacyLayout r{};
     r.panelMainCol    = m_themeSpec.resolveColor("@panelMain", ui::FLTheme::kPanelMain);
@@ -90,11 +136,17 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
     r.accentCol       = m_themeSpec.resolveColor("@accent", ui::FLTheme::kFLAmber);
     r.textLabelCol    = m_themeSpec.resolveColor("@textLabel", ui::FLTheme::kTextLabel);
 
+    const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
+    if (hasDocWidgets) {
+        ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
+    }
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readPt = [&](const char* id, float& px, float& py, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr) {
@@ -103,6 +155,8 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readKnob = [&](const char* id, float& cx, float& cy, float& rad, bool& hid, ui::Color& arc, std::string& lbl,
@@ -115,6 +169,8 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
             hasSt = m_themeSpec.resolveWidgetKnobStyle(*w, kst);
             lst   = ui::layout::resolveKnobLabelStyle(*w, m_themeSpec, 0);
             mag   = w->magnet;
+        } else if (hasDocWidgets) {
+            hid = true;
         }
     };
 
@@ -169,8 +225,10 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
             r.versionY += vs.offsetY;
         }
     }
-    // Always preserve frozen legacy version label regardless of global core::kVersionDisplay
-    r.versionTextOverride = "v0.1.29 legacy";
+    // Preserve frozen legacy version label unless the user explicitly overrides it in the layout JSON
+    if (const auto* vw = m_layoutDoc.findWidget("version_corner"); !vw || vw->label.empty()) {
+        r.versionTextOverride = "v0.1.29 legacy";
+    }
 
     const ui::QuickFontStyle kDefTitleSt{ui::QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
     const ui::QuickFontStyle kDefLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
@@ -194,7 +252,9 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
     if (const auto* w = m_layoutDoc.findWidget("enable_hit"))  r.enableStyle     = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
+        {"toolbar_strip", 0},
         {"core_panel", 1}, {"stereo_panel", 1}, {"motion_panel", 1},
+        {"toolbar_divider", 2}, {"deck_lighting", 2},
         {"lbl_cable", 5}, {"lbl_stack", 5}, {"lbl_mode", 5},
         {"title_unison", 5}, {"title_stereo", 5}, {"title_motion", 5}, {"version_corner", 5},
         {"voice_graph", 10},
@@ -221,9 +281,19 @@ FruityUnisonLegacyPlugin::FruityUnisonLegacyPlugin(TPluginTag hostTag, TFruityPl
 
     auto themeRes = ui::layout::parseThemeJson(legacy_unison::kFrozenTheme_fl_default);
     m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
-    auto layoutRes = ui::layout::parseLayoutJson(legacy_unison::kFrozenLayout_fruity_unison_legacy);
+    auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_unison_legacy);
+    if (!layoutRes.ok) layoutRes = ui::layout::parseLayoutJson(legacy_unison::kFrozenLayout_fruity_unison_legacy);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
+#ifdef FWT_DEV_HOT_RELOAD
+    {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, true)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -463,6 +533,15 @@ intptr_t _stdcall FruityUnisonLegacyPlugin::Dispatcher(intptr_t ID, intptr_t Ind
 void _stdcall FruityUnisonLegacyPlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityUnisonLegacyPlugin::Idle_Public() {
+#ifdef FWT_DEV_HOT_RELOAD
+    if (m_window.isOpen()) {
+        ui::layout::LayoutDoc devDoc;
+        ui::layout::ThemeSpec devTheme;
+        if (m_devReloader.poll(devDoc, devTheme, false)) {
+            applyLayoutDoc(devDoc, devTheme);
+        }
+    }
+#endif
     const int curTrk = core::QueryHostMixerTrackIndex(m_host, HostTag);
     if (curTrk >= 0) m_mixerTrackIdx = curTrk;
     auto& hub = link::FruityLinkHub::Instance();
@@ -825,29 +904,11 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
         else ui::FLWidgets::DrawFLSectionTitle(c, x, y, txt);
     };
 
-    if (!c.restoreBackdrop(kBackdropKey)) {
-        c.clear(m_rl.panelMainCol);
-
-        c.fillRect(0, 0, m_canvasW, 36, m_rl.panelToolbarCol);
-        c.fillRect(0, 35, m_canvasW, 1, m_rl.grooveDarkCol);
-
-        if (!m_rl.lblHidden[0]) drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
-        if (!m_rl.lblHidden[1]) drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
-        if (!m_rl.lblHidden[2]) drawUniLbl(2, m_rl.lblModeX,  m_rl.lblModeY,  m_rl.lblMode);
-
-        if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.corePanel,   m_rl.panelMainCol, m_rl.panelStyle[0]);
-        if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
-        if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
-        c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, m_canvasH - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
-
-        if (!m_rl.titleHidden[0]) drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
-        if (!m_rl.titleHidden[1]) drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
-        if (!m_rl.titleHidden[2]) drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
-        if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
-                                                                     m_rl.versionTextOverride, &m_rl.versionStyle);
-
-        c.saveBackdrop(kBackdropKey);
-    }
+    auto drawInteriorById = [&](const char* id) {
+        if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
+            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+        }
+    };
 
     const legacy_unison::LegacyUnisonParams up = buildLegacyUnisonParams();
 
@@ -887,6 +948,78 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
             m_rl.bottomLblStyle[i].offsetY, m_rl.bottomLblStyle[i].fontSize, m_rl.bottomLblStyle[i].color, lsPtr);
     };
 
+    if (m_rl.customZOrder) {
+        const auto zSorted = ui::layout::buildZSortedVisibleWidgets(m_layoutDoc);
+        const size_t prefixCnt = ui::layout::computeStaticPrefixCount(zSorted);
+        auto drawOne = [&](const ui::layout::WidgetSpec& w) {
+            const std::string& id = w.id;
+            if (id == "core_panel") ui::layout::drawStyledFlatPanel(c, m_rl.corePanel, m_rl.panelMainCol, m_rl.panelStyle[0]);
+            else if (id == "stereo_panel") ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
+            else if (id == "motion_panel") ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
+            else if (id == "lbl_cable") drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
+            else if (id == "lbl_stack") drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
+            else if (id == "lbl_mode") drawUniLbl(2, m_rl.lblModeX, m_rl.lblModeY, m_rl.lblMode);
+            else if (id == "title_unison") drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
+            else if (id == "title_stereo") drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
+            else if (id == "title_motion") drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
+            else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
+            else if (id == "target_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetText(), false, false, true, m_rl.targetDropStyle.overridden ? &m_rl.targetDropStyle : nullptr);
+            else if (id == "stack_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.stackDrop, legacy_unison::LegacyUnisonStackName(up.stack), m_hoveredParam == kUnisonLegacyParam_Stack, true, true, m_rl.stackDropStyle.overridden ? &m_rl.stackDropStyle : nullptr);
+            else if (id == "mode_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modeDrop, legacy_unison::LegacyUnisonModeName(up.mode), m_hoveredParam == kUnisonLegacyParam_Mode, true, true, m_rl.modeDropStyle.overridden ? &m_rl.modeDropStyle : nullptr);
+            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, up.enabled, false, m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr, nullptr);
+            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, up.enabled, m_hoverEnable, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
+            else if (id == "voices_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.voicesBox, m_rl.voicesLbl, vStr, m_hoveredParam == kUnisonLegacyParam_Voices || m_draggingParam == kUnisonLegacyParam_Voices, true, m_rl.boxParts[0].overridden ? &m_rl.boxParts[0] : nullptr);
+            else if (id == "range_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.rangeBox, m_rl.rangeLbl, rStr, m_hoveredParam == kUnisonLegacyParam_Range || m_draggingParam == kUnisonLegacyParam_Range, true, m_rl.boxParts[1].overridden ? &m_rl.boxParts[1] : nullptr);
+            else if (id == "mix_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.mixBox, m_rl.mixLbl, mixStr, m_hoveredParam == kUnisonLegacyParam_Mix || m_draggingParam == kUnisonLegacyParam_Mix, true, m_rl.boxParts[2].overridden ? &m_rl.boxParts[2] : nullptr);
+            else if (id == "detune_knob") {
+                ui::KnobStyleScope ksScope(m_rl.detuneHasStyle ? &m_rl.detuneStyle : &fwtKnobStyle);
+                const auto* lp = (m_rl.detuneLblStyle.overridden || !m_rl.detuneLblStyle.magnetTicks.empty()) ? &m_rl.detuneLblStyle : nullptr;
+                ui::FLWidgets::DrawFLKnob(c, m_rl.detuneX, m_rl.detuneY, m_rl.detuneR, up.detune, false, up.enabled, m_hoveredParam == kUnisonLegacyParam_Detune || m_draggingParam == kUnisonLegacyParam_Detune, m_rl.detuneLbl, dbuf, false, m_rl.detuneArc, nullptr, nullptr, false, m_rl.detuneLblStyle.offsetY, m_rl.detuneLblStyle.fontSize, m_rl.detuneLblStyle.color, lp);
+            } else if (id == "blend_knob") {
+                ui::KnobStyleScope ksScope(m_rl.blendHasStyle ? &m_rl.blendStyle : &fwtKnobStyle);
+                const auto* lp = (m_rl.blendLblStyle.overridden || !m_rl.blendLblStyle.magnetTicks.empty()) ? &m_rl.blendLblStyle : nullptr;
+                ui::FLWidgets::DrawFLKnob(c, m_rl.blendX, m_rl.blendY, m_rl.blendR, up.uniBlend, false, up.enabled, m_hoveredParam == kUnisonLegacyParam_UniBlend || m_draggingParam == kUnisonLegacyParam_UniBlend, m_rl.blendLbl, bbuf, false, m_rl.blendArc, nullptr, nullptr, false, m_rl.blendLblStyle.offsetY, m_rl.blendLblStyle.fontSize, m_rl.blendLblStyle.color, lp);
+            } else if (id == "voice_graph") legacy_unison::DrawLegacyUnisonGraph(c, m_rl.voiceGraph, up);
+            else if (id == "width_knob") drawBottomKnob(0);
+            else if (id == "pan_fan_knob") drawBottomKnob(1);
+            else if (id == "phase_rand_knob") drawBottomKnob(2);
+            else if (id == "drift_knob") drawBottomKnob(3);
+            else if (id == "warp_spread_knob") drawBottomKnob(4);
+            else if (id == "wt_pos_spread_knob") drawBottomKnob(5);
+            else ui::layout::LayoutRenderer::renderSingleWidget(c, w, m_themeSpec, 0, false);
+        };
+        const uint64_t kCustomZKey = 0x554E4C5A303031ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
+        if (!c.restoreBackdrop(kCustomZKey)) {
+            c.clear(m_rl.panelMainCol);
+            for (size_t k = 0; k < prefixCnt; ++k) drawOne(*zSorted[k]);
+            c.saveBackdrop(kCustomZKey);
+        }
+        for (size_t k = prefixCnt; k < zSorted.size(); ++k) drawOne(*zSorted[k]);
+        return;
+    }
+
+    if (!c.restoreBackdrop(kBackdropKey)) {
+        c.clear(m_rl.panelMainCol);
+
+        drawInteriorById("toolbar_strip");
+        if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.corePanel,   m_rl.panelMainCol, m_rl.panelStyle[0]);
+        if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
+        if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
+        drawInteriorById("toolbar_divider");
+        drawInteriorById("deck_lighting");
+
+        if (!m_rl.lblHidden[0]) drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
+        if (!m_rl.lblHidden[1]) drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
+        if (!m_rl.lblHidden[2]) drawUniLbl(2, m_rl.lblModeX,  m_rl.lblModeY,  m_rl.lblMode);
+        if (!m_rl.titleHidden[0]) drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
+        if (!m_rl.titleHidden[1]) drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
+        if (!m_rl.titleHidden[2]) drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
+        if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
+                                                                     m_rl.versionTextOverride, &m_rl.versionStyle);
+
+        c.saveBackdrop(kBackdropKey);
+    }
+
     if (!m_rl.topHidden[0]) {
         ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetText(), false, false, true, m_rl.targetDropStyle.overridden ? &m_rl.targetDropStyle : nullptr);
     }
@@ -902,8 +1035,9 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
 
     if (!m_rl.topHidden[3] || !m_rl.topHidden[4])
         ui::FLWidgets::DrawFLTopEnableAndZoom(
-            c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom,
-            m_rl.enableHit, up.enabled, m_hoverEnable,
+            c,
+            m_rl.topHidden[3] ? ui::RectI{} : m_rl.zoomPill, m_window.userScale(), m_rl.topHidden[3] ? false : m_hoverZoom,
+            m_rl.topHidden[4] ? ui::RectI{} : m_rl.enableHit, up.enabled, m_rl.topHidden[4] ? false : m_hoverEnable,
             m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
             m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
 
@@ -948,6 +1082,16 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
     for (int i = 0; i < 6; ++i) {
         if (!m_rl.bottomKnobHidden[i]) drawBottomKnob(i);
     }
+
+    static const std::unordered_set<std::string> kBuiltinIds = {
+        "toolbar_strip", "toolbar_divider", "deck_lighting",
+        "target_drop", "stack_drop", "mode_drop", "zoom_pill", "enable_hit",
+        "core_panel", "stereo_panel", "motion_panel", "voice_graph",
+        "voices_box", "range_box", "mix_box", "detune_knob", "blend_knob",
+        "width_knob", "pan_fan_knob", "phase_rand_knob", "drift_knob", "warp_spread_knob", "wt_pos_spread_knob",
+        "lbl_cable", "lbl_stack", "lbl_mode", "title_unison", "title_stereo", "title_motion", "version_corner"
+    };
+    ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
 }
 
 void FruityUnisonLegacyPlugin::onTimerTick() {
@@ -960,11 +1104,11 @@ void FruityUnisonLegacyPlugin::onMouseDown(int x, int y, ui::MouseButton button,
     if (button == ui::MouseButton::Right) {
         if (pid >= 0) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), pid);
-        } else if (m_rl.stackDrop.contains(x, y)) {
+        } else if (!m_rl.topHidden[1] && m_rl.stackDrop.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kUnisonLegacyParam_Stack);
-        } else if (m_rl.modeDrop.contains(x, y)) {
+        } else if (!m_rl.topHidden[2] && m_rl.modeDrop.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kUnisonLegacyParam_Mode);
-        } else if (m_rl.enableHit.contains(x, y)) {
+        } else if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kUnisonLegacyParam_Enabled);
         }
         return;
@@ -977,32 +1121,32 @@ void FruityUnisonLegacyPlugin::onMouseDown(int x, int y, ui::MouseButton button,
 
     if (button != ui::MouseButton::Left) return;
 
-    if (m_rl.enableHit.contains(x, y)) {
+    if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
         setParamFromUI(kUnisonLegacyParam_Enabled, m_params[kUnisonLegacyParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (m_rl.zoomPill.contains(x, y)) {
+    if (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) {
         m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.bottom());
         return;
     }
 
-    if (m_rl.voicesBox.contains(x, y) && x >= m_rl.voicesBox.right() - 12) {
+    if (!m_rl.boxHidden[0] && m_rl.voicesBox.contains(x, y) && x >= m_rl.voicesBox.right() - 12) {
         int dir = (y < m_rl.voicesBox.y + m_rl.voicesBox.h / 2) ? 1 : -1;
         setParamFromUI(kUnisonLegacyParam_Voices, m_params[kUnisonLegacyParam_Voices].load() + dir);
         return;
     }
-    if (m_rl.rangeBox.contains(x, y) && x >= m_rl.rangeBox.right() - 12) {
+    if (!m_rl.boxHidden[1] && m_rl.rangeBox.contains(x, y) && x >= m_rl.rangeBox.right() - 12) {
         int dir = (y < m_rl.rangeBox.y + m_rl.rangeBox.h / 2) ? 1 : -1;
         setParamFromUI(kUnisonLegacyParam_Range, m_params[kUnisonLegacyParam_Range].load() + dir);
         return;
     }
-    if (m_rl.mixBox.contains(x, y) && x >= m_rl.mixBox.right() - 11) {
+    if (!m_rl.boxHidden[2] && m_rl.mixBox.contains(x, y) && x >= m_rl.mixBox.right() - 11) {
         int dir = (y < m_rl.mixBox.y + m_rl.mixBox.h / 2) ? 500 : -500;
         setParamFromUI(kUnisonLegacyParam_Mix, m_params[kUnisonLegacyParam_Mix].load() + dir);
         return;
     }
 
-    if (m_rl.targetDrop.contains(x, y)) {
+    if (!m_rl.topHidden[0] && m_rl.targetDrop.contains(x, y)) {
         auto& hub = link::FruityLinkHub::Instance();
         const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
         auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, curTgt);
@@ -1094,8 +1238,8 @@ void FruityUnisonLegacyPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) 
     }
 
     int hov = hitTestParam(x, y);
-    bool hovEn = m_rl.enableHit.contains(x, y);
-    bool hovZm = m_rl.zoomPill.contains(x, y);
+    bool hovEn = !m_rl.topHidden[4] && m_rl.enableHit.contains(x, y);
+    bool hovZm = !m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y);
     if (hov != m_hoveredParam || hovEn != m_hoverEnable || hovZm != m_hoverZoom) {
         m_hoveredParam = hov;
         m_hoverEnable = hovEn;

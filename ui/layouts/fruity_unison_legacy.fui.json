@@ -1,6 +1,6 @@
 {
   "schema": "fui-layout/1",
-  "plugin": "fruity_unison",
+  "plugin": "fruity_unison_legacy",
   "canvas": { "w": 520, "h": 322 },
   "theme": "fl_default",
   "interiorLayers": true,
@@ -168,6 +168,7 @@
       "id": "version_corner",
       "type": "fl.versionCorner",
       "pos": [506, 300],
+      "label": "v0.1.29 legacy",
       "color": "#8C8E92",
       "cursor": "Arrow",
       "z": 5,
@@ -223,7 +224,7 @@
     {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [458, 7, 54, 22],
+      "rect": [440, 7, 72, 22],
       "label": "Enable",
       "bind": { "param": "Enable Unison", "bipolar": false },
       "cursor": "Hand",

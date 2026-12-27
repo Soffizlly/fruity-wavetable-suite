@@ -38,6 +38,7 @@ namespace FLTheme {
     constexpr Color kPanelMain      = 0xFF343B41; // Standard FL module surface (Ogun / Slicex)
     constexpr Color kPanelToolbar   = 0xFF2E343A; // Secondary control strip (VFX Envelope toolbar)
     constexpr Color kPanelFooter    = 0xFF2B3137; // Bottom watermark & Enable LED bar
+    constexpr Color kVfxFooterBg    = 0xFF21272B; // Exact decompiled VFX TitlePanel.Color (2828065 BGR)
     constexpr Color kPanelSubBar    = 0xFF292F35; // Bottom scrollbar/mini-toolbar under graph
 
     // 1px precision grooves & bevels

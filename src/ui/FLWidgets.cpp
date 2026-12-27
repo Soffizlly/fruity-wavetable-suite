@@ -173,16 +173,19 @@ void DrawFLTopEnableAndZoom(
             const float ledCx = ledCxBase + (eo ? enableStyle->auxOffsetX : 0.0f);
             const float ledCy = ledCyBase + (eo ? enableStyle->auxOffsetY : 0.0f);
             const float ls = eo ? enableStyle->auxScale : 1.0f;
-            c.fillCircle(ledCx, ledCy, 6.8f * ls, 0xFF171A1E);
-            c.strokeCircle(ledCx, ledCy, 5.8f * ls, 1.1f, enableHovered ? 0xFF6B737B : ((eo && enableStyle->borderColor != 0) ? enableStyle->borderColor : 0xFF4B5157));
+            // Exact decompiled Image-Line VFX Key Mapper 15x15 coral-orange glass dome LED
+            const Color bezelCol = enableHovered ? 0xFF73797Eu
+                : ((eo && enableStyle->borderColor != 0) ? enableStyle->borderColor : 0xFF5B5F62u);
+            c.fillCircle(ledCx, ledCy, 7.0f * ls, bezelCol);
+            c.fillCircle(ledCx, ledCy, 5.8f * ls, enabled ? 0xFF472021u : 0xFF1B1F23u);
             if (enabled) {
                 const Color actBase = (eo && enableStyle->activeColor != 0) ? enableStyle->activeColor : ((eo && enableStyle->auxColor != 0) ? enableStyle->auxColor : 0u);
-                Color ledTop = (actBase != 0) ? LerpColor(actBase, 0xFFFFFFFFu, 0.25f) : 0xFFFFC247;
-                Color ledBot = (actBase != 0) ? LerpColor(actBase, 0xFF000000u, 0.15f) : 0xFFE67E12;
-                c.fillCircleGradient(ledCx, ledCy, 4.3f * ls, ledTop, ledBot);
-                c.fillCircle(ledCx - 1.1f * ls, ledCy - 1.1f * ls, 1.1f * ls, 0xCCFFF0CC);
+                Color ledTop = (actBase != 0) ? LerpColor(actBase, 0xFFFFFFFFu, 0.12f) : 0xFFEC734Du;
+                Color ledBot = (actBase != 0) ? LerpColor(actBase, 0xFFFFFFFFu, 0.45f) : 0xFFF6C6A4u;
+                c.fillCircleGradient(ledCx, ledCy, 4.8f * ls, ledTop, ledBot);
+                c.fillCircle(ledCx, ledCy - 2.1f * ls, 1.25f * ls, 0xE6FCF5D6u);
             } else {
-                c.fillCircle(ledCx, ledCy, 4.1f * ls, (eo && enableStyle->bgColor != 0) ? enableStyle->bgColor : 0xFF2B3035);
+                c.fillCircle(ledCx, ledCy, 4.6f * ls, (eo && enableStyle->bgColor != 0) ? enableStyle->bgColor : 0xFF2B3035u);
             }
         }
     }

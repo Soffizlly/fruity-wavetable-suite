@@ -124,6 +124,7 @@ ThemeSpec ThemeSpec::makeDefaultFLTheme() {
     addC("panelMain",      FLTheme::kPanelMain);
     addC("panelToolbar",   FLTheme::kPanelToolbar);
     addC("panelFooter",    FLTheme::kPanelFooter);
+    addC("vfxFooterBg",    FLTheme::kVfxFooterBg);
     addC("grooveDark",     FLTheme::kGrooveDark);
     addC("bevelLight",     FLTheme::kBevelLight);
     addC("graphBg",        FLTheme::kGraphBg);
@@ -682,7 +683,7 @@ bool upgradeLegacyInteriorLayers(LayoutDoc& doc) {
     const bool isWt = (p == "fruity_wavetable");
     const bool isPr = (p == "fruity_phase_rotator");
     const bool isWr = (p == "fruity_wrap");
-    const bool isUn = (p == "fruity_unison" || p == "vfx_unison");
+    const bool isUn = (p == "fruity_unison" || p == "vfx_unison" || p == "fruity_unison_legacy");
     const bool isPh = (p == "fruity_phat");
     if (!isWt && !isPr && !isWr && !isUn && !isPh) return false;
 
@@ -734,14 +735,16 @@ bool upgradeLegacyInteriorLayers(LayoutDoc& doc) {
         addStrip("toolbar_strip",     {0, 28, cw, 36},                "@panelToolbar", 0);
         addDivider("top_tab_divider", {0, 27, cw, 1},                 "@grooveDark",   2);
         addDivider("toolbar_divider", {0, 63, cw, 1},                 "@grooveDark",   2);
-        addGradient("deck_lighting",  {0, 268, cw, std::max(1, ch - 268)}, -70.0f, 8.0f, 0.46f, 0.40f, 2);
+        const int deckH = (doc.findWidget("vfx_footer_strip") != nullptr && ch > 324) ? (ch - 56 - 268) : std::max(1, ch - 268);
+        addGradient("deck_lighting",  {0, 268, cw, std::max(1, deckH)}, -70.0f, 8.0f, 0.46f, 0.40f, 2);
     } else if (isPr) {
         addStrip("top_tab_strip",     {0, 0, cw, 32},                 "@tabStripBg",   0);
         addDivider("top_tab_divider", {0, 32, cw, 1},                 "@grooveDark",   2);
     } else if (isWr || isUn) {
         addStrip("toolbar_strip",     {0, 0, cw, 36},                 "@panelToolbar", 0);
         addDivider("toolbar_divider", {0, 35, cw, 1},                 "@grooveDark",   2);
-        addGradient("deck_lighting",  {0, 36, cw, std::max(1, ch - 36)}, -70.0f, 10.0f, 0.46f, 0.40f, 2);
+        const int deckH = (doc.findWidget("vfx_footer_strip") != nullptr && ch > 92) ? (ch - 56 - 36) : std::max(1, ch - 36);
+        addGradient("deck_lighting",  {0, 36, cw, std::max(1, deckH)}, -70.0f, 10.0f, 0.46f, 0.40f, 2);
     } else if (isPh) {
         int headerY = 142, headerH = 18, deckY = 160, deckH = 240;
         int col1 = 88, col2 = 224, col3 = 552, col4 = 616;

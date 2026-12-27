@@ -62,7 +62,7 @@ inline constexpr uint64_t kModFromSidechainAudioUid = 0xFFFFFFFFFFFFFFFEULL;
 class FruityWrapPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
     static constexpr int kEditorWidth  = 680;
-    static constexpr int kEditorHeight = 348;
+    static constexpr int kEditorHeight = 404;
     static constexpr int kNumPolarizableKnobs = 5; // Bend, Formant, Asym, Bias, Tone
 
     FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
@@ -133,8 +133,8 @@ private:
         ui::RectI fromDrop{202, 7, 126, 22};
         ui::RectI globalPolarityBox{370, 7, 96, 22};
         ui::RectI resetBtn{474, 7, 46, 22};
-        ui::RectI zoomPill{528, 7, 46, 22};
-        ui::RectI enableHit{582, 7, 90, 22};
+        ui::RectI zoomPill{626, 7, 46, 22};
+        ui::RectI enableHit{610, 376, 62, 20};
         ui::RectI phasePanel{8, 42, 396, 174};
         ui::RectI fmPanel{8, 222, 128, 118};
         ui::RectI amPanel{142, 222, 128, 118};
@@ -177,7 +177,7 @@ private:
         float titleAmX = 152.0f, titleAmY = 227.0f; std::string titleAm = "AM MOD";
         float titleRmX = 286.0f, titleRmY = 227.0f; std::string titleRm = "RM MOD";
         float titleDistX = 420.0f, titleDistY = 47.0f; std::string titleDist = "DISTORTION";
-        float versionX = 666.0f, versionY = 326.0f;
+        float versionX = 670.0f, versionY = 355.0f;
         bool versionHidden = false;
         bool panelHidden[5]{}; // phase, fm, am, rm, dist
         bool lblHidden[3]{};   // link, from, range
@@ -191,7 +191,7 @@ private:
         ui::Color graphBgCol = ui::FLTheme::kGraphBg;
         ui::Color accentCol = ui::FLTheme::kFLAmber;
         ui::Color textLabelCol = ui::FLTheme::kTextLabel;
-        ui::Color versionTextCol = 0xFF8C8E92u;
+        ui::Color versionTextCol = 0xFF5E676Eu;
 
         ResolvedWrapLayout() noexcept;
     };

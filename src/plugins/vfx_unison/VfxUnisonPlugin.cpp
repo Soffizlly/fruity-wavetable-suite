@@ -1,5 +1,6 @@
 #include "VfxUnisonPlugin.hpp"
 
+#include "../../link/FruityLinkHub.hpp"
 #include "../../ui/layout/LayoutJson.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
@@ -37,6 +38,8 @@ const std::array<core::ParamSpec, kVfxUniParam_Count> kVfxUnisonSpecs = {{
     {"Micro Strum",   "STRUM",     0,      10000, 0,     false, PT_Ms},
     {"Analog Drift",  "DRIFT",     0,      10000, 0,     false, PT_Percent},
     {"Voice Level",   "LEVEL",     0,      15000, 10000, false, PT_Percent},
+    {"Start Phase",   "PHASE",     0,      3600,  0,     false, PT_Number},
+    {"Phase Scatter", "RAND",      0,      10000, 10000, false, PT_Percent},
 }};
 
 #ifdef FWT_DEV_HOT_RELOAD
@@ -70,7 +73,9 @@ TFruityPlugInfo gVfxUnisonPlugInfo = {
 };
 
 namespace VfxLayout {
-    constexpr int kBottomParamIds[6] = {
+    constexpr int kBottomParamIds[8] = {
+        kVfxUniParam_StartPhase,
+        kVfxUniParam_PhaseScatter,
         kVfxUniParam_Width,
         kVfxUniParam_PanFan,
         kVfxUniParam_Strum,
@@ -236,10 +241,11 @@ void VfxUnisonPlugin::resolveLayoutFromDoc() noexcept {
     readKnob("blend_knob",  r.blendX,  r.blendY,  r.blendR,  r.blendHidden,  r.blendArc,  r.blendLbl,
              r.blendStyle, r.blendHasStyle, r.blendLblStyle, r.blendMagnet);
 
-    static const char* const kBotIds[6] = {
+    static const char* const kBotIds[8] = {
+        "start_phase_knob", "phase_scatter_knob",
         "width_knob", "pan_fan_knob", "phase_rand_knob", "drift_knob", "warp_spread_knob", "wt_pos_spread_knob"
     };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 8; ++i) {
         readKnob(kBotIds[i], r.bottomKnobX[i], r.bottomKnobY[i], r.bottomKnobR[i],
                  r.bottomKnobHidden[i], r.bottomKnobArc[i], r.bottomKnobLbl[i],
                  r.bottomKnobStyle[i], r.bottomHasStyle[i], r.bottomLblStyle[i], r.bottomMagnet[i]);
@@ -284,15 +290,17 @@ void VfxUnisonPlugin::resolveLayoutFromDoc() noexcept {
     if (const auto* w = m_layoutDoc.findWidget("enable_hit"))  r.enableStyle     = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
-        {"toolbar_strip", 0},
+        {"toolbar_strip", 0}, {"vfx_footer_strip", 0},
         {"core_panel", 1}, {"stereo_panel", 1}, {"motion_panel", 1},
-        {"toolbar_divider", 2}, {"deck_lighting", 2},
+        {"toolbar_divider", 2}, {"deck_lighting", 2}, {"vfx_footer_divider", 2},
         {"lbl_cable", 5}, {"lbl_stack", 5}, {"lbl_mode", 5},
-        {"title_unison", 5}, {"title_stereo", 5}, {"title_motion", 5}, {"version_corner", 5},
+        {"title_unison", 5}, {"title_stereo", 5}, {"title_motion", 5},
+        {"vfx_brand_vfx", 5}, {"vfx_brand_title", 5}, {"version_corner", 5},
         {"voice_graph", 10},
         {"target_drop", 20}, {"stack_drop", 20}, {"mode_drop", 20}, {"zoom_pill", 20}, {"enable_hit", 20},
         {"voices_box", 20}, {"range_box", 20}, {"mix_box", 20},
         {"detune_knob", 20}, {"blend_knob", 20},
+        {"start_phase_knob", 20}, {"phase_scatter_knob", 20},
         {"width_knob", 20}, {"pan_fan_knob", 20}, {"phase_rand_knob", 20},
         {"drift_knob", 20}, {"warp_spread_knob", 20}, {"wt_pos_spread_knob", 20},
     };
@@ -329,9 +337,11 @@ VfxUnisonPlugin::VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
     if (m_host) {
         m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 2);
     }
+    syncPhaseToLinkHub();
 }
 
 VfxUnisonPlugin::~VfxUnisonPlugin() {
+    link::FruityLinkHub::Instance().publishVfxUnisonPhase(false, 0.0f, 0.0f);
     m_window.detach();
     killAllVoices();
 }
@@ -348,7 +358,7 @@ dsp::UnisonParams VfxUnisonPlugin::buildUnisonParams() const noexcept {
     up.rangeSemitones = std::clamp(m_params[kVfxUniParam_Range].load(std::memory_order_relaxed), 0, 2);
     up.width          = static_cast<float>(m_params[kVfxUniParam_Width].load(std::memory_order_relaxed)) * 0.0001f;
     up.panFan         = static_cast<float>(m_params[kVfxUniParam_PanFan].load(std::memory_order_relaxed)) * 0.0001f;
-    up.phaseRand      = 1.0f;
+    up.phaseRand      = static_cast<float>(m_params[kVfxUniParam_PhaseScatter].load(std::memory_order_relaxed)) * 0.0001f;
     up.drift          = static_cast<float>(m_params[kVfxUniParam_Drift].load(std::memory_order_relaxed)) * 0.0001f;
     up.warpSpread     = static_cast<float>(m_params[kVfxUniParam_ModXSpread].load(std::memory_order_relaxed)) * 0.0001f;
     up.wtPosSpread    = static_cast<float>(m_params[kVfxUniParam_ModYSpread].load(std::memory_order_relaxed)) * 0.0001f;
@@ -356,6 +366,15 @@ dsp::UnisonParams VfxUnisonPlugin::buildUnisonParams() const noexcept {
     up.mode           = static_cast<dsp::UnisonMode>(std::clamp(m_params[kVfxUniParam_Mode].load(std::memory_order_relaxed), 0, 4));
     up.enabled        = (m_params[kVfxUniParam_Enabled].load(std::memory_order_relaxed) != 0);
     return up;
+}
+
+void VfxUnisonPlugin::syncPhaseToLinkHub() const noexcept {
+    const bool enabled = (m_params[kVfxUniParam_Enabled].load(std::memory_order_relaxed) != 0);
+    const float startPhase01 = std::clamp(
+        static_cast<float>(m_params[kVfxUniParam_StartPhase].load(std::memory_order_relaxed)) / 3600.0f, 0.0f, 1.0f);
+    const float rand01 = std::clamp(
+        static_cast<float>(m_params[kVfxUniParam_PhaseScatter].load(std::memory_order_relaxed)) * 0.0001f, 0.0f, 1.0f);
+    link::FruityLinkHub::Instance().publishVfxUnisonPhase(enabled, startPhase01, rand01);
 }
 
 float VfxUnisonPlugin::voiceLevelMultiplier() const noexcept {
@@ -541,6 +560,8 @@ intptr_t _stdcall VfxUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intpt
                             raw = static_cast<int>(std::lround(num));
                         } else if (pid == kVfxUniParam_Strum) {
                             raw = static_cast<int>(std::lround((num / kMaxStrumMs) * 10000.0));
+                        } else if (pid == kVfxUniParam_StartPhase) {
+                            raw = static_cast<int>(std::lround(num * 10.0));
                         } else {
                             raw = static_cast<int>(std::lround(num * 100.0));
                         }
@@ -659,6 +680,7 @@ void _stdcall VfxUnisonPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
         if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
             m_window.setUserScale(savedScale, m_window.isOpen());
         }
+        syncPhaseToLinkHub();
         m_window.requestRepaint();
     }
 }
@@ -695,6 +717,9 @@ int _stdcall VfxUnisonPlugin::ProcessParam(int Index, int Value, int RECFlags) {
     if (RECFlags & REC_UpdateValue) {
         Value = std::clamp(Value, spec.minVal, spec.maxVal);
         m_params[Index].store(Value, std::memory_order_relaxed);
+        if (Index == kVfxUniParam_StartPhase || Index == kVfxUniParam_PhaseScatter || Index == kVfxUniParam_Enabled) {
+            syncPhaseToLinkHub();
+        }
     } else if (RECFlags & REC_GetValue) {
         Value = m_params[Index].load(std::memory_order_relaxed);
     }
@@ -776,6 +801,7 @@ TVoiceHandle _stdcall VfxUnisonPlugin::TriggerVoice(PVoiceParams VoiceParams, in
     }
 
     const dsp::UnisonParams up = buildUnisonParams();
+    syncPhaseToLinkHub();
     const dsp::UnisonDistribution dist = dsp::ComputeUnisonDistribution(up, slot.randomSeed);
     slot.spawnedCount = dist.count;
 
@@ -1023,9 +1049,13 @@ void VfxUnisonPlugin::formatParamValue(int paramIdx, int rawVal, char* outBuf, s
             }
             break;
         }
+        case kVfxUniParam_StartPhase:
+            std::snprintf(outBuf, bufLen, "%.0f deg", static_cast<float>(rawVal) * 0.1f);
+            break;
         case kVfxUniParam_UniBlend:
         case kVfxUniParam_Width:
         case kVfxUniParam_PanFan:
+        case kVfxUniParam_PhaseScatter:
         case kVfxUniParam_VoiceLevel:
             std::snprintf(outBuf, bufLen, "%.0f%%", static_cast<float>(rawVal) * 0.01f);
             break;
@@ -1063,6 +1093,9 @@ void VfxUnisonPlugin::setParamFromUI(int paramIdx, int newRawVal, bool showHint)
     const int clamped = std::clamp(newRawVal, spec.minVal, spec.maxVal);
     const int prev = m_params[paramIdx].exchange(clamped, std::memory_order_relaxed);
     if (prev == clamped) return;
+    if (paramIdx == kVfxUniParam_StartPhase || paramIdx == kVfxUniParam_PhaseScatter || paramIdx == kVfxUniParam_Enabled) {
+        syncPhaseToLinkHub();
+    }
     if (m_host) m_host->OnParamChanged(HostTag, paramIdx, clamped);
     if (showHint) sendParamHint(paramIdx);
     m_window.requestRepaint();
@@ -1090,7 +1123,7 @@ int VfxUnisonPlugin::hitTestParam(int x, int y) const noexcept {
         }
     }
 
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 8; ++i) {
         if (m_rl.bottomKnobHidden[i]) continue;
         const float dx = static_cast<float>(x) - m_rl.bottomKnobX[i];
         const float dy = static_cast<float>(y) - m_rl.bottomKnobY[i];
@@ -1137,6 +1170,8 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
 
         drawInteriorById("toolbar_divider");
         drawInteriorById("deck_lighting");
+        drawInteriorById("vfx_footer_strip");
+        drawInteriorById("vfx_footer_divider");
 
         if (!m_rl.lblHidden[0]) drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
         if (!m_rl.lblHidden[1]) drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
@@ -1144,6 +1179,8 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
         if (!m_rl.titleHidden[0]) drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
         if (!m_rl.titleHidden[1]) drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
         if (!m_rl.titleHidden[2]) drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
+        drawInteriorById("vfx_brand_vfx");
+        drawInteriorById("vfx_brand_title");
         if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
                                                                      m_rl.versionTextOverride, &m_rl.versionStyle);
 
@@ -1212,12 +1249,14 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
                 const auto* lp = (m_rl.blendLblStyle.overridden || !m_rl.blendLblStyle.magnetTicks.empty()) ? &m_rl.blendLblStyle : nullptr;
                 ui::FLWidgets::DrawFLKnob(c, m_rl.blendX, m_rl.blendY, m_rl.blendR, up.uniBlend, false, up.enabled, m_hoveredParam == kVfxUniParam_UniBlend || m_draggingParam == kVfxUniParam_UniBlend, m_rl.blendLbl, bbuf, false, m_rl.blendArc, nullptr, nullptr, false, m_rl.blendLblStyle.offsetY, m_rl.blendLblStyle.fontSize, m_rl.blendLblStyle.color, lp);
             } else if (id == "voice_graph") ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
-            else if (id == "width_knob") drawBottomKnob(0);
-            else if (id == "pan_fan_knob") drawBottomKnob(1);
-            else if (id == "phase_rand_knob") drawBottomKnob(2);
-            else if (id == "drift_knob") drawBottomKnob(3);
-            else if (id == "warp_spread_knob") drawBottomKnob(4);
-            else if (id == "wt_pos_spread_knob") drawBottomKnob(5);
+            else if (id == "start_phase_knob") drawBottomKnob(0);
+            else if (id == "phase_scatter_knob") drawBottomKnob(1);
+            else if (id == "width_knob") drawBottomKnob(2);
+            else if (id == "pan_fan_knob") drawBottomKnob(3);
+            else if (id == "phase_rand_knob") drawBottomKnob(4);
+            else if (id == "drift_knob") drawBottomKnob(5);
+            else if (id == "warp_spread_knob") drawBottomKnob(6);
+            else if (id == "wt_pos_spread_knob") drawBottomKnob(7);
             else ui::layout::LayoutRenderer::renderSingleWidget(c, w, m_themeSpec, 0, false);
         };
         const uint64_t kCustomZKey = 0x5646585A505F3031ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
@@ -1287,15 +1326,17 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
     if (!m_rl.graphHidden)
         ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
 
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 8; ++i) {
         if (!m_rl.bottomKnobHidden[i]) drawBottomKnob(i);
     }
 
     static const std::unordered_set<std::string> kBuiltinIds = {
         "toolbar_strip", "toolbar_divider", "deck_lighting",
+        "vfx_footer_strip", "vfx_footer_divider", "vfx_brand_vfx", "vfx_brand_title",
         "target_drop", "stack_drop", "mode_drop", "zoom_pill", "enable_hit",
         "core_panel", "stereo_panel", "motion_panel", "voice_graph",
         "voices_box", "range_box", "mix_box", "detune_knob", "blend_knob",
+        "start_phase_knob", "phase_scatter_knob",
         "width_knob", "pan_fan_knob", "phase_rand_knob", "drift_knob", "warp_spread_knob", "wt_pos_spread_knob",
         "lbl_cable", "lbl_stack", "lbl_mode", "title_unison", "title_stereo", "title_motion", "version_corner"
     };
@@ -1407,7 +1448,7 @@ void VfxUnisonPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
         if (m_draggingParam == kVfxUniParam_Detune) mag = &m_rl.detuneMagnet;
         else if (m_draggingParam == kVfxUniParam_UniBlend) mag = &m_rl.blendMagnet;
         else {
-            for (int i = 0; i < 6; ++i) {
+            for (int i = 0; i < 8; ++i) {
                 if (VfxLayout::kBottomParamIds[i] == m_draggingParam) { mag = &m_rl.bottomMagnet[i]; break; }
             }
         }

@@ -16,7 +16,7 @@
 namespace fwt::link {
 
 constexpr int kMaxLinkedInstances = 64;
-constexpr uint64_t kHubAbiMagic = 0x4657544855423130ULL; // "FWTHUB10" (Sub-Block-Exact Cable Tracer + POSIX/Win32 + ARM64 Fenced Seqlock)
+constexpr uint64_t kHubAbiMagic = 0x4657544855423131ULL; // "FWTHUB11" (VFX Unison Phase/Scatter coupling + Sub-Block-Exact Cable Tracer)
 
 enum class LinkRole : int {
     Wrap = 0,
@@ -121,6 +121,11 @@ struct SharedHubMemory {
     std::array<SharedWavetableSlot, kMaxLinkedInstances> wavetables{};
     std::array<SharedWrapSlot, kMaxLinkedInstances> wraps{};
     std::array<SharedUnisonSlot, kMaxLinkedInstances> unisons{};
+    // Direct VFX Unison -> VFX Wavetable phase & scatter coupling (atomic lock-free)
+    std::atomic<uint32_t> vfxUnisonActive{0};
+    std::atomic<float>    vfxStartPhase01{0.0f};
+    std::atomic<float>    vfxPhaseRand01{1.0f};
+    std::atomic<uint32_t> vfxSubCounter{0};
 };
 
 class ScopedExternalModView {
@@ -248,6 +253,10 @@ public:
     // Visual state query (used by Fruity Wavetable's 2D/3D Graph Viewer to animate cable-connected Warp Distortion & Unison!)
     void queryLinkedState(uint64_t wavetableUid, LinkedSynthesisState& outState, bool onlyLegacySynthMode = false) const noexcept;
     bool queryLinkedUnison(uint64_t wavetableUid, dsp::UnisonParams& outUnison, bool onlyLegacySynthMode = false) const noexcept;
+
+    // VFX Unison -> VFX Wavetable global phase/scatter bridge (used for phase-locked supersaws in Patcher)
+    void publishVfxUnisonPhase(bool active, float startPhase01, float phaseRand01) noexcept;
+    bool queryVfxUnisonPhase(float& outStartPhase01, float& outPhaseRand01, uint32_t& outSubIndex) const noexcept;
 
 private:
     FruityLinkHub();

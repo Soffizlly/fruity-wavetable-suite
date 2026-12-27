@@ -1,7 +1,7 @@
 {
   "schema": "fui-layout/1",
   "plugin": "fruity_wrap",
-  "canvas": { "w": 680, "h": 348 },
+  "canvas": { "w": 680, "h": 404 },
   "theme": "fl_default",
   "interiorLayers": true,
   "widgets": [
@@ -19,6 +19,19 @@
       }
     },
     {
+      "id": "vfx_footer_strip",
+      "type": "fl.panel",
+      "rect": [0, 348, 680, 56],
+      "color": "@vfxFooterBg",
+      "cursor": "Arrow",
+      "z": 0,
+      "group": "vfx_footer",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
       "id": "toolbar_divider",
       "type": "fl.divider",
       "rect": [0, 35, 680, 1],
@@ -26,6 +39,18 @@
       "cursor": "Arrow",
       "z": 2,
       "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "vfx_footer_divider",
+      "type": "fl.divider",
+      "rect": [0, 348, 680, 1],
+      "color": "@grooveDark",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "vfx_footer",
       "props": {
         "etched": false
       }
@@ -217,13 +242,51 @@
       }
     },
     {
-      "id": "version_corner",
-      "type": "fl.versionCorner",
-      "pos": [666, 326],
-      "color": "#8C8E92",
+      "id": "vfx_brand_vfx",
+      "type": "fl.text",
+      "pos": [9.0, 348.0],
+      "label": "VFX",
+      "color": "#3F484D",
       "cursor": "Arrow",
       "z": 5,
-      "group": "distortion",
+      "group": "vfx_footer",
+      "props": {
+        "fontFace": "Arial",
+        "fontSize": 40.0,
+        "fontWeight": 0.5,
+        "italic": 0.185,
+        "letterSpacing": 0.5,
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "vfx_brand_title",
+      "type": "fl.text",
+      "pos": [94.0, 374.0],
+      "label": "Warp Distortion",
+      "color": "#9FA8AD",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "vfx_footer",
+      "props": {
+        "fontFace": "Arial",
+        "fontSize": 16.0,
+        "fontWeight": 0.0,
+        "italic": 0.0,
+        "letterSpacing": 0.5,
+        "align": "left",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "version_corner",
+      "type": "fl.versionCorner",
+      "pos": [670, 355],
+      "color": "#5E676E",
+      "cursor": "Arrow",
+      "z": 5,
+      "group": "vfx_footer",
       "props": {
         "align": "right",
         "valign": "top"
@@ -279,7 +342,7 @@
     {
       "id": "zoom_pill",
       "type": "fl.pill",
-      "rect": [528, 7, 46, 22],
+      "rect": [626, 7, 46, 22],
       "label": "100%",
       "cursor": "Hand",
       "z": 20,
@@ -288,12 +351,12 @@
     {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [618, 7, 54, 22],
+      "rect": [610, 376, 62, 20],
       "label": "Enable",
       "bind": { "param": "Enable", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "vfx_footer"
     },
     {
       "id": "dist_mode_drop",

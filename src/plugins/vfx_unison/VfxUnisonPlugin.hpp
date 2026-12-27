@@ -34,13 +34,15 @@ enum VfxUnisonParamId : int {
     kVfxUniParam_Strum,          // 0 .. 10000 (0.0 .. 25.0 ms micro-stagger)
     kVfxUniParam_Drift,          // 0 .. 10000 (0..100% analog pitch micro-drift)
     kVfxUniParam_VoiceLevel,     // 0 .. 15000 (0..150% output voice level scale)
+    kVfxUniParam_StartPhase,     // 0 .. 3600 (0.0 .. 360.0 deg -> coupled to VFX Wavetable)
+    kVfxUniParam_PhaseScatter,   // 0 .. 10000 (0 .. 100% -> coupled to VFX Wavetable)
     kVfxUniParam_Count
 };
 
 class VfxUnisonPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
     static constexpr int kEditorWidth     = 520;
-    static constexpr int kEditorHeight    = 322;
+    static constexpr int kEditorHeight    = 378;
     static constexpr int kMaxParentVoices = 64;
 
     VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
@@ -119,36 +121,36 @@ private:
         ui::RectI targetDrop{38, 7, 114, 22};
         ui::RectI stackDrop{186, 7, 86, 22};
         ui::RectI modeDrop{306, 7, 76, 22};
-        ui::RectI zoomPill{390, 7, 44, 22};
-        ui::RectI enableHit{440, 7, 72, 22};
+        ui::RectI zoomPill{468, 7, 44, 22};
+        ui::RectI enableHit{450, 350, 62, 20};
 
         ui::RectI corePanel{8, 42, 206, 156};
         ui::RectI voicesBox{16, 74, 54, 22};
         ui::RectI rangeBox{84, 74, 54, 22};
         ui::RectI mixBox{152, 74, 54, 22};
         float detuneX = 64.0f, detuneY = 150.0f, detuneR = 13.5f;
-        float blendX = 152.0f, blendY = 150.0f, blendR = 13.5f;
+        float blendX = 158.0f, blendY = 150.0f, blendR = 13.5f;
         ui::RectI voiceGraph{218, 42, 294, 156};
 
-        ui::RectI stereoPanel{8, 204, 250, 110};
-        ui::RectI motionPanel{262, 204, 250, 110};
-        float bottomKnobX[6]{50.0f, 133.0f, 216.0f, 304.0f, 387.0f, 470.0f};
-        float bottomKnobY[6]{260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f};
-        float bottomKnobR[6]{13.2f, 13.2f, 13.2f, 13.2f, 13.2f, 13.2f};
-        ui::Color bottomKnobArc[6]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber,
-                                   ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
-        std::string bottomKnobLbl[6]{"WIDTH", "PAN FAN", "STRUM", "DRIFT", "MOD X", "MOD Y"};
-        bool bottomKnobHidden[6]{};
+        ui::RectI stereoPanel{8, 204, 248, 110};
+        ui::RectI motionPanel{264, 204, 248, 110};
+        float bottomKnobX[8]{39.0f, 101.0f, 163.0f, 225.0f, 295.0f, 357.0f, 419.0f, 481.0f};
+        float bottomKnobY[8]{260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f};
+        float bottomKnobR[8]{12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f};
+        ui::Color bottomKnobArc[8]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber,
+                                   ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
+        std::string bottomKnobLbl[8]{"PHASE", "RAND", "WIDTH", "PAN FAN", "STRUM", "DRIFT", "MOD X", "MOD Y"};
+        bool bottomKnobHidden[8]{};
 
         ui::Color detuneArc = ui::FLTheme::kFLAmber, blendArc = ui::FLTheme::kFLAmber;
         std::string detuneLbl = "DETUNE", blendLbl = "UNI BLEND";
         std::string voicesLbl = "VOICES", rangeLbl = "RANGE", mixLbl = "LEVEL";
         float lblCableX = 8.0f, lblCableY = 10.5f, lblStackX = 158.0f, lblStackY = 10.5f, lblModeX = 278.0f, lblModeY = 10.5f;
         std::string lblCable = "Out", lblStack = "Stack", lblMode = "Mode";
-        float titleUnisonX = 18.0f, titleUnisonY = 47.0f; std::string titleUnison = "VFX UNISON )(";
-        float titleStereoX = 18.0f, titleStereoY = 209.0f; std::string titleStereo = "STEREO & STRUM";
-        float titleMotionX = 272.0f, titleMotionY = 209.0f; std::string titleMotion = "DRIFT & FILTER";
-        float versionX = 506.0f, versionY = 300.0f;
+        float titleUnisonX = 18.0f, titleUnisonY = 47.0f; std::string titleUnison = "UNISON";
+        float titleStereoX = 18.0f, titleStereoY = 209.0f; std::string titleStereo = "PHASE & STEREO";
+        float titleMotionX = 272.0f, titleMotionY = 209.0f; std::string titleMotion = "MOTION & FILTER";
+        float versionX = 510.0f, versionY = 329.0f;
         bool versionHidden = false;
         bool panelHidden[3]{};
         bool topHidden[5]{};
@@ -161,13 +163,13 @@ private:
         ui::Color grooveDarkCol = ui::FLTheme::kGrooveDark;
         ui::Color accentCol = ui::FLTheme::kFLAmber;
         ui::Color textLabelCol = ui::FLTheme::kTextLabel;
-        ui::Color versionTextCol = 0xFF8C8E92u;
+        ui::Color versionTextCol = 0xFF5E676Eu;
         std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
-        ui::KnobStyle detuneStyle{}, blendStyle{}, bottomKnobStyle[6]{};
-        bool detuneHasStyle = false, blendHasStyle = false, bottomHasStyle[6]{};
-        ui::FLWidgets::KnobLabelStyle detuneLblStyle{}, blendLblStyle{}, bottomLblStyle[6]{};
-        core::MagnetSpec detuneMagnet{}, blendMagnet{}, bottomMagnet[6]{};
+        ui::KnobStyle detuneStyle{}, blendStyle{}, bottomKnobStyle[8]{};
+        bool detuneHasStyle = false, blendHasStyle = false, bottomHasStyle[8]{};
+        ui::FLWidgets::KnobLabelStyle detuneLblStyle{}, blendLblStyle{}, bottomLblStyle[8]{};
+        core::MagnetSpec detuneMagnet{}, blendMagnet{}, bottomMagnet[8]{};
         ui::FLWidgets::ReadoutParts boxParts[3]{};
         ui::layout::TextWidgetStyle titleStyle[3]{};
         ui::layout::TextWidgetStyle lblStyle[3]{};
@@ -218,6 +220,7 @@ private:
     static bool decodeSubTag(intptr_t tag, int& outSlot, int& outSub, uint32_t& outGen) noexcept;
 
     dsp::UnisonParams buildUnisonParams() const noexcept;
+    void syncPhaseToLinkHub() const noexcept;
     float voiceLevelMultiplier() const noexcept;
     void updateSlotSubParams(ParentVoiceSlot& slot, const dsp::UnisonParams& up, float voiceLevelMul, float tickSec) noexcept;
     void refreshActiveCounters() noexcept;

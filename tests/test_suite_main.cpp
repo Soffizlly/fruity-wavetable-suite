@@ -42,7 +42,6 @@
 #include "../src/core/MagnetKnob.hpp"
 #include "EmbeddedLayouts.hpp"
 #include "../src/plugins/fruity_phat/FruityPhatPlugin.hpp"
-#include "../src/plugins/fruity_unison/FruityUnisonPlugin.hpp"
 #include "../src/plugins/fruity_unison_legacy/FruityUnisonLegacyPlugin.hpp"
 #include "../src/plugins/vfx_unison/VfxUnisonPlugin.hpp"
 #include "../src/plugins/fruity_wavetable/FruityWavetablePlugin.hpp"
@@ -393,20 +392,20 @@ void testCableAutoTracerAndScopedLinking() {
         MockFruityHost h1, h2, hu, hw;
         fwt::plugins::FruityWavetablePlugin wt1(0, &h1); wt1.setPatcherWindowIdForTest(0x1001);
         fwt::plugins::FruityWavetablePlugin wt2(0, &h2); wt2.setPatcherWindowIdForTest(0x1002);
-        fwt::plugins::FruityUnisonPlugin    uni2(0, &hu); uni2.setLinkedTargetUid(0, false); uni2.setPatcherWindowIdForTest(0x1002);
+        fwt::plugins::FruityUnisonLegacyPlugin uni2(0, &hu); uni2.setLinkedTargetUid(0, false); uni2.setPatcherWindowIdForTest(0x1002);
         fwt::plugins::FruityWrapPlugin      wrap2(0, &hw); wrap2.setLinkedTargetUid(0, false); wrap2.setPatcherWindowIdForTest(0x1002);
 
-        CHECK(uni2.linkedTargetUid() == wt2.instanceUid(), "Unison in Patcher #2 must scope to Patcher #2's WT");
-        CHECK(wrap2.linkedTargetUid() == wt2.instanceUid(), "Warp Distortion in Patcher #2 must scope to Patcher #2's WT");
+        CHECK(uni2.linkedTargetUid() == wt2.instanceUid(), "Unison (Legacy) in Patcher #2 must scope to Patcher #2's WT");
+        CHECK(wrap2.linkedTargetUid() == wt2.instanceUid(), "VFX Warp Distortion in Patcher #2 must scope to Patcher #2's WT");
     }
 
-    // Part B: Authoritative -220 dBFS Yellow Audio Cable Auto-Tracer across chain WT 2 ==> Warp Distortion ==> Unison!
+    // Part B: Authoritative -220 dBFS Yellow Audio Cable Auto-Tracer across chain WT 2 ==> VFX Warp Distortion ==> Unison (Legacy)!
     {
         MockFruityHost hWt1, hWt2, hWarp, hUni;
         fwt::plugins::FruityWavetablePlugin wt1(10, &hWt1);
         fwt::plugins::FruityWavetablePlugin wt2(11, &hWt2);
         fwt::plugins::FruityWrapPlugin      warp(12, &hWarp);
-        fwt::plugins::FruityUnisonPlugin    uni(13, &hUni);
+        fwt::plugins::FruityUnisonLegacyPlugin uni(13, &hUni);
 
         wt1.Dispatcher(FPD_PreferredNumIO, 1, 0);
         wt2.Dispatcher(FPD_PreferredNumIO, 1, 0);
@@ -421,7 +420,7 @@ void testCableAutoTracerAndScopedLinking() {
         std::vector<StereoFrame> cableWt2(256), cableWarpOut(256), cableUniOut(256);
         int len = 256;
         wt2.Gen_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()), len);
-        CHECK(len == 256, "Startup Fruity Wavetable must emit brief -220 dBFS cable beacon buffer for instant discovery");
+        CHECK(len == 256, "Startup VFX Wavetable must emit brief -220 dBFS cable beacon buffer for instant discovery");
 
         float maxIdleAmp = 0.0f;
         float maxMonoSum = 0.0f;
@@ -432,22 +431,22 @@ void testCableAutoTracerAndScopedLinking() {
         CHECK(maxIdleAmp <= 2.0e-11f, "Cable tracer beacon must be <= -214 dBFS (80 dB below 24-bit LSB)");
         CHECK(maxMonoSum == 0.0f, "Anti-phase Manchester cable beacon must sum to exact 0.0 in mono");
 
-        // Route idle cable WT 2 ==> Warp Distortion ==> Unison
+        // Route idle cable WT 2 ==> Warp Distortion ==> Unison (Legacy)
         warp.Eff_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()),
                         reinterpret_cast<PWAV32FS>(cableWarpOut.data()), 256);
         uni.Eff_Render(reinterpret_cast<PWAV32FS>(cableWarpOut.data()),
                        reinterpret_cast<PWAV32FS>(cableUniOut.data()), 256);
 
         CHECK(warp.isCableAutoLinked() && warp.linkedTargetUid() == wt2.instanceUid(),
-              "Fruity Warp Distortion must auto-link to WT 2 immediately from yellow audio cable even while idle!");
+              "VFX Warp Distortion must auto-link to WT 2 immediately from yellow audio cable even while idle!");
         CHECK(uni.isCableAutoLinked() && uni.linkedTargetUid() == wt2.instanceUid(),
-              "Chained Fruity Unison downstream of Warp Distortion must ALSO trace cable back to WT 2!");
+              "Chained Fruity Unison (Legacy) downstream of Warp Distortion must ALSO trace cable back to WT 2!");
 
-        // Now trigger an active note on WT 2 with heavy Sine Fold distortion + 16-voice Unison!
+        // Now trigger an active note on WT 2 with heavy Sine Fold distortion + 12-voice Unison!
         warp.ProcessParam(fwt::plugins::kWrapParam_Bend, 4500, REC_UpdateValue);
         warp.ProcessParam(fwt::plugins::kWrapParam_DistMode, static_cast<int>(fwt::dsp::WarpDistortionMode::SineFold), REC_UpdateValue);
         warp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 6200, REC_UpdateValue);
-        uni.ProcessParam(fwt::plugins::kUnisonParam_Voices, 12, REC_UpdateValue);
+        uni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 12, REC_UpdateValue);
 
         TVoiceParams vp{};
         vp.InitLevels  = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
@@ -558,21 +557,42 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
               "Fruity Warp Distortion FWD4 state must persist per-knob polarities, distortion parameters & Mixer sidechain index");
     }
 
-    // 2. Standalone Channel Rack Fruity Wavetable + Channel-to-Mixer Coupling (NO Patcher required!)
+    // 2. Patcher-Exclusive Enforcement for VFX Wavetable & VFX Warp Distortion + Direct Patcher Coupling
     {
         MockFruityHost hostNonPatcher(8);
         fwt::plugins::FruityWavetablePlugin standaloneWt(90, &hostNonPatcher);
         fwt::plugins::FruityWrapPlugin      mixerWarp(91, &hostNonPatcher);
-        fwt::plugins::FruityUnisonPlugin    mixerUni(92, &hostNonPatcher);
-        CHECK(!standaloneWt.isHostedInPatcher(), "Fruity Wavetable outside Patcher detects !isHostedInPatcher()");
-        CHECK(!mixerWarp.isHostedInPatcher(), "Fruity Warp Distortion outside Patcher runs in Default FL Mixer mode!");
-        CHECK(standaloneWt.canAcceptDrop(), "Standalone Channel Rack Fruity Wavetable must accept .wav drag & drop!");
+        fwt::plugins::FruityUnisonLegacyPlugin mixerUni(92, &hostNonPatcher);
+        CHECK(!standaloneWt.isHostedInPatcher(), "VFX Wavetable outside Patcher detects !isHostedInPatcher()");
+        CHECK(!mixerWarp.isHostedInPatcher(), "VFX Warp Distortion outside Patcher detects !isHostedInPatcher()");
+        CHECK(standaloneWt.canAcceptDrop(), "VFX Wavetable must accept .wav drag & drop!");
 
         standaloneWt.Dispatcher(FPD_SetSampleRate, 0, 48000);
         mixerWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
         mixerUni.Dispatcher(FPD_SetSampleRate, 0, 48000);
 
-        // Verify full vector UI renders (NOT Patcher-only notice) when !isHostedInPatcher()
+        // Verify silent output & dry passthrough when opened outside Patcher
+        {
+            std::vector<StereoFrame> wtSil(256), drySrc(256), passDst(256);
+            int wtLen = 256;
+            standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtSil.data()), wtLen);
+            CHECK(wtLen == 0, "VFX Wavetable outside Patcher must output silent Length = 0!");
+            for (int n = 0; n < 256; ++n) drySrc[n] = {0.33f * std::sin(0.08f * n), -0.21f * std::cos(0.05f * n)};
+            mixerWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 8500, REC_UpdateValue);
+            mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(drySrc.data()), reinterpret_cast<PWAV32FS>(passDst.data()), 256);
+            float maxErr = 0.0f;
+            for (int n = 0; n < 256; ++n) maxErr = std::max({maxErr, std::fabs(passDst[n].ch[0] - drySrc[n].ch[0]), std::fabs(passDst[n].ch[1] - drySrc[n].ch[1])});
+            CHECK(maxErr < 1e-6f, "VFX Warp Distortion outside Patcher must pass dry audio untouched!");
+            mixerWarp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 0, REC_UpdateValue);
+        }
+
+        // Now promote both into Patcher mode via FPD_PreferredNumIO
+        standaloneWt.Dispatcher(FPD_PreferredNumIO, 1, 0);
+        mixerWarp.Dispatcher(FPD_PreferredNumIO, 0, 0);
+        CHECK(standaloneWt.isHostedInPatcher() && mixerWarp.isHostedInPatcher(),
+              "FPD_PreferredNumIO must promote VFX Wavetable and VFX Warp Distortion into Patcher mode!");
+
+        // Verify full vector UI renders when hosted in Patcher
         {
             fwt::ui::VectorCanvas wtUi(standaloneWt.preferredWidth(), standaloneWt.preferredHeight());
             standaloneWt.onRender(wtUi);
@@ -582,27 +602,27 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
             for (size_t i = 0; i < npx; ++i) {
                 if (wtUi.pixels()[i] != lastCol) { lastCol = wtUi.pixels()[i]; ++distinctColors; }
             }
-            CHECK(distinctColors > 500, "Standalone Channel Rack Fruity Wavetable must render full vector UI!");
+            CHECK(distinctColors > 500, "VFX Wavetable inside Patcher must render full vector UI!");
         }
 
-        // Trigger a note directly in Channel Rack (non-Patcher host) and verify clean audio + gain-aware Mixer coupling
+        // Trigger a note inside Patcher and verify clean audio + gain-aware coupling
         TVoiceParams vp{};
         vp.InitLevels  = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
         vp.FinalLevels = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
-        CHECK(standaloneWt.TriggerVoice(&vp, 1) != FVH_Null, "Standalone Channel Rack Fruity Wavetable must accept voice triggers!");
+        CHECK(standaloneWt.TriggerVoice(&vp, 1) != FVH_Null, "VFX Wavetable inside Patcher must accept voice triggers!");
 
-        constexpr float kChanGainL = 0.78125f; // Default FL Channel Rack 78% volume
-        constexpr float kChanGainR = 0.62f;    // Slight Channel Rack pan
+        constexpr float kChanGainL = 0.78125f;
+        constexpr float kChanGainR = 0.62f;
         constexpr int kBlk = 256;
         std::vector<StereoFrame> wtBuf(kBlk), scaledBuf(kBlk), warpOut(kBlk), uniOut(kBlk);
 
-        // Neutral Mixer Warp must auto-link to Channel Rack Wavetable across 10 blocks and preserve (gL, gR) scaling!
+        // Neutral VFX Warp must auto-link to VFX Wavetable across 10 blocks and preserve (gL, gR) scaling!
         float maxCoupledErr = 0.0f;
         for (int b = 0; b < 10; ++b) {
             int wtLen = kBlk;
             std::fill(wtBuf.begin(), wtBuf.end(), StereoFrame{0.0f, 0.0f});
             standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
-            CHECK(wtLen == kBlk, "Standalone Channel Rack Fruity Wavetable must render full audio block!");
+            CHECK(wtLen == kBlk, "VFX Wavetable must render full audio block!");
             for (int n = 0; n < kBlk; ++n) {
                 scaledBuf[n] = {wtBuf[n].ch[0] * kChanGainL, wtBuf[n].ch[1] * kChanGainR};
             }
@@ -614,13 +634,13 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
                     std::fabs(warpOut[n].ch[1] - scaledBuf[n].ch[1])});
             }
         }
-        CHECK(computeRMS(wtBuf) > 0.05f, "Standalone Channel Rack Fruity Wavetable must output audible RMS > 0.05!");
+        CHECK(computeRMS(wtBuf) > 0.05f, "VFX Wavetable must output audible RMS > 0.05!");
         CHECK(mixerWarp.linkedTargetUid() == standaloneWt.instanceUid(),
-              "Mixer Warp on same track must auto-link to gain-scaled Channel Rack Fruity Wavetable!");
+              "VFX Warp Distortion must auto-link to gain-scaled VFX Wavetable!");
         CHECK(maxCoupledErr < 1e-4f,
-              "Gain-aware coupled neutral Mixer Warp must preserve Channel Rack Volume/Pan scaling (err=" + std::to_string(maxCoupledErr) + ")");
+              "Gain-aware coupled neutral VFX Warp Distortion must preserve Volume/Pan scaling (err=" + std::to_string(maxCoupledErr) + ")");
 
-        // Non-zero Bend on Mixer Warp must warp cleanly without NaN/clipping
+        // Non-zero Bend on VFX Warp must warp cleanly without NaN/clipping
         mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 5000, REC_UpdateValue);
         {
             int wtLen = kBlk;
@@ -629,14 +649,14 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
             mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(scaledBuf.data()),
                                  reinterpret_cast<PWAV32FS>(warpOut.data()), kBlk);
             CHECK(computeRMS(warpOut) > 0.04f && computeRMS(warpOut) < 2.5f,
-                  "Gain-aware coupled Mixer Warp with Bend=50% must output clean finite warped audio!");
+                  "Gain-aware coupled VFX Warp Distortion with Bend=50% must output clean finite warped audio!");
         }
 
-        // Mixer Unison on same track with Voices=7, Detune=30%, WT Pos Spread=50% must auto-link and render wide stereo!
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Voices, 7, REC_UpdateValue);
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Detune, 3000, REC_UpdateValue);
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_WtPosSpread, 5000, REC_UpdateValue);
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
+        // Unison (Legacy) on same track with Voices=7, Detune=30%, WT Pos Spread=50% must auto-link and render wide stereo!
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 7, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Detune, 3000, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_WtPosSpread, 5000, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Width, 10000, REC_UpdateValue);
         double uniSideSq = 0.0;
         for (int b = 0; b < 6; ++b) {
             int wtLen = kBlk;
@@ -653,9 +673,9 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         }
         const float uniSideRms = static_cast<float>(std::sqrt(uniSideSq / kBlk));
         CHECK(mixerUni.linkedTargetUid() == standaloneWt.instanceUid(),
-              "Mixer Unison on same track must auto-link to gain-scaled Channel Rack Fruity Wavetable!");
+              "Unison (Legacy) on same track must auto-link to gain-scaled VFX Wavetable!");
         CHECK(computeRMS(uniOut) > 0.04f && uniSideRms > 0.01f,
-              "Gain-aware coupled Mixer Unison must render wide stereo direct-coupled unison audio!");
+              "Gain-aware coupled Unison (Legacy) must render wide stereo direct-coupled unison audio!");
 
         // F. Neutral 0-Latency Bit-Exact Passthrough in Default FL Mixer mode (non-Wavetable audio)
         mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 0, REC_UpdateValue);
@@ -730,6 +750,7 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         {
             MockFruityHost hChord(10);
             fwt::plugins::FruityWrapPlugin chordWarp(92, &hChord);
+            chordWarp.Dispatcher(FPD_PreferredNumIO, 0, 0);
             chordWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
             const int chordSamples = 16384;
             std::vector<StereoFrame> chIn(chordSamples), chOut(chordSamples);
@@ -778,6 +799,7 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         {
             MockFruityHost hSc(11);
             fwt::plugins::FruityWrapPlugin scWarp(93, &hSc);
+            scWarp.Dispatcher(FPD_PreferredNumIO, 0, 0);
             scWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
             scWarp.setSidechainInputIndex(1);
             scWarp.setModFromUid(fwt::plugins::kModFromSidechainAudioUid);
@@ -823,6 +845,7 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         {
             MockFruityHost hHil(12);
             fwt::plugins::FruityWrapPlugin hilWarp(94, &hHil);
+            hilWarp.Dispatcher(FPD_PreferredNumIO, 0, 0);
             hilWarp.Dispatcher(FPD_SetSampleRate, 0, 48000);
             hilWarp.ProcessParam(fwt::plugins::kWrapParam_RmSelf, 10000, REC_UpdateValue);
 
@@ -857,15 +880,15 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         }
     }
 
-    // 3. Default FL Studio Mixer 16-Voice Stereo Audio Unison on arbitrary mono-centered synth/audio (NO Wavetable!)
+    // 3. Default FL Studio Mixer 16-Voice Stereo Audio Unison (Legacy)
     {
         MockFruityHost hostMixUni(9);
-        fwt::plugins::FruityUnisonPlugin mixerUni(24, &hostMixUni);
+        fwt::plugins::FruityUnisonLegacyPlugin mixerUni(24, &hostMixUni);
         mixerUni.Dispatcher(FPD_SetSampleRate, 0, 48000);
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Detune, 3000, REC_UpdateValue);
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
-        mixerUni.ProcessParam(fwt::plugins::kUnisonParam_Stack, static_cast<int>(fwt::dsp::UnisonStack::Octave1x), REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 16, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Detune, 3000, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Width, 10000, REC_UpdateValue);
+        mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Stack, static_cast<int>(fwt::dsp::UnisonStack::Octave1x), REC_UpdateValue);
 
         const int N = 4096;
         std::vector<StereoFrame> monoIn(N), stereoOut(N);
@@ -913,34 +936,36 @@ void testAllSharedLibrariesAndCrossModule() {
 
     const std::filesystem::path buildDir = getExecutableDir();
 
-    ScopedPlugModule modWt, modWarp, modUni, modUniLeg, modVfxUni, modPhat;
-    CHECK(modWt.open(buildDir, "Fruity Wavetable"),           "Fruity Wavetable_x64 binary must load");
-    CHECK(modWarp.open(buildDir, "Fruity Warp Distortion"),   "Fruity Warp Distortion_x64 binary must load");
-    CHECK(modUni.open(buildDir, "Fruity Unison"),             "Fruity Unison_x64 binary must load");
+    ScopedPlugModule modWt, modWarp, modUniLeg, modVfxUni, modPhat, modPr;
+    CHECK(modWt.open(buildDir, "VFX Wavetable"),              "VFX Wavetable_x64 binary must load");
+    CHECK(modWarp.open(buildDir, "VFX Warp Distortion"),      "VFX Warp Distortion_x64 binary must load");
     CHECK(modUniLeg.open(buildDir, "Fruity Unison (Legacy)"), "Fruity Unison (Legacy)_x64 binary must load");
     CHECK(modVfxUni.open(buildDir, "VFX Unison"),             "VFX Unison_x64 binary must load");
     CHECK(modPhat.open(buildDir, "Multiband Dynamics"),       "Multiband Dynamics_x64 binary must load");
-    if (!modWt.handle || !modWarp.handle || !modUni.handle || !modUniLeg.handle || !modVfxUni.handle || !modPhat.handle) return;
+    CHECK(modPr.open(buildDir, "Fruity Phase Rotator"),       "Fruity Phase Rotator_x64 binary must load");
+    if (!modWt.handle || !modWarp.handle || !modUniLeg.handle || !modVfxUni.handle || !modPhat.handle || !modPr.handle) return;
 
     using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
     auto cWt     = reinterpret_cast<CreateFn>(modWt.sym("CreatePlugInstance"));
     auto cWarp   = reinterpret_cast<CreateFn>(modWarp.sym("CreatePlugInstance"));
-    auto cUni    = reinterpret_cast<CreateFn>(modUni.sym("CreatePlugInstance"));
     auto cUniLeg = reinterpret_cast<CreateFn>(modUniLeg.sym("CreatePlugInstance"));
     auto cVfxUni = reinterpret_cast<CreateFn>(modVfxUni.sym("CreatePlugInstance"));
     auto cPhat   = reinterpret_cast<CreateFn>(modPhat.sym("CreatePlugInstance"));
-    CHECK(cWt && cWarp && cUni && cUniLeg && cVfxUni && cPhat, "All 6 native FL Studio binaries must export CreatePlugInstance");
+    auto cPr     = reinterpret_cast<CreateFn>(modPr.sym("CreatePlugInstance"));
+    CHECK(cWt && cWarp && cUniLeg && cVfxUni && cPhat && cPr, "All 6 native FL Studio binaries must export CreatePlugInstance");
 
-    MockFruityHost hostWt, hostWarp, hostUni, hostUniLeg, hostVfxUni, hostPhat;
+    MockFruityHost hostWt, hostWarp, hostUniLeg, hostVfxUni, hostPhat, hostPr;
     TFruityPlug* wt     = cWt(&hostWt, 10);
     TFruityPlug* warp   = cWarp(&hostWarp, 11);
-    TFruityPlug* uni    = cUni(&hostUni, 12);
     TFruityPlug* uniLeg = cUniLeg(&hostUniLeg, 14);
     TFruityPlug* vfxUni = cVfxUni(&hostVfxUni, 15);
     TFruityPlug* phat   = cPhat(&hostPhat, 13);
+    TFruityPlug* pr     = cPr(&hostPr, 16);
 
-    CHECK(std::string(warp->Info->LongName) == "Fruity Warp Distortion",
-          "Renamed plugin LongName must be exact 'Fruity Warp Distortion'");
+    CHECK(std::string(wt->Info->LongName) == "VFX Wavetable",
+          "Renamed plugin LongName must be exact 'VFX Wavetable'");
+    CHECK(std::string(warp->Info->LongName) == "VFX Warp Distortion",
+          "Renamed plugin LongName must be exact 'VFX Warp Distortion'");
     CHECK(std::string(uniLeg->Info->LongName) == "Fruity Unison (Legacy)",
           "Frozen plugin LongName must be exact 'Fruity Unison (Legacy)'");
     CHECK(std::string(uniLeg->Info->ShortName) == "Unison (Legacy)",
@@ -951,13 +976,13 @@ void testAllSharedLibrariesAndCrossModule() {
           "VFX Unison must declare FPF_VFX and NumOutVoices == 1");
     CHECK(std::string(phat->Info->LongName) == "Multiband Dynamics",
           "Multiband plugin LongName must be exact 'Multiband Dynamics'");
+    CHECK(std::string(pr->Info->LongName) == "Fruity Phase Rotator",
+          "Phase Rotator plugin LongName must be exact 'Fruity Phase Rotator'");
 
     CHECK(wt->Dispatcher(FPD_PreferredNumIO, 1, 0) == 0,
-          "Fruity Wavetable must activate Patcher generator audio pin on FPD_PreferredNumIO");
+          "VFX Wavetable must activate Patcher generator audio pin on FPD_PreferredNumIO");
     CHECK(warp->Dispatcher(FPD_PreferredNumIO, 0, 0) == 2 && warp->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
-          "Fruity Warp Distortion must expose 2 audio inputs (Main + Mod From) and 1 audio output in Patcher");
-    CHECK(uni->Dispatcher(FPD_PreferredNumIO, 0, 0) == 1 && uni->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
-          "Fruity Unison must expose 1 stereo audio input and 1 stereo audio output in Patcher");
+          "VFX Warp Distortion must expose 2 audio inputs (Main + Mod From) and 1 audio output in Patcher");
     CHECK(uniLeg->Dispatcher(FPD_PreferredNumIO, 0, 0) == 1 && uniLeg->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
           "Fruity Unison (Legacy) must expose 1 stereo audio input and 1 stereo audio output in Patcher");
     CHECK(vfxUni->Dispatcher(FPD_PreferredNumIO, 0, 0) == -1 &&
@@ -968,7 +993,7 @@ void testAllSharedLibrariesAndCrossModule() {
     // Verify FPD_WindowMinMax resizability across all plugins!
     struct TestRectI { int32_t l, t, r, b; };
     struct TestPtI   { int32_t x, y; };
-    for (TFruityPlug* p : {wt, warp, uni, uniLeg, vfxUni, phat}) {
+    for (TFruityPlug* p : {wt, warp, uniLeg, vfxUni, phat, pr}) {
         TestRectI mm{};
         TestPtI   sp{};
         intptr_t ok = p->Dispatcher(FPD_WindowMinMax, reinterpret_cast<intptr_t>(&mm), reinterpret_cast<intptr_t>(&sp));
@@ -976,12 +1001,12 @@ void testAllSharedLibrariesAndCrossModule() {
               "All plugins must report valid High-DPI resizable FPD_WindowMinMax bounds [75%..250%]");
     }
 
-    // Cross-DLL / Cross-Dylib yellow cable chain test: WT ==> Warp Distortion ==> Unison!
+    // Cross-DLL / Cross-Dylib yellow cable chain test: VFX Wavetable ==> VFX Warp Distortion ==> Unison (Legacy)!
     wt->Dispatcher(FPD_SetSampleRate, 0, 48000);
     warp->Dispatcher(FPD_SetSampleRate, 0, 48000);
-    uni->Dispatcher(FPD_SetSampleRate, 0, 48000);
+    uniLeg->Dispatcher(FPD_SetSampleRate, 0, 48000);
 
-    uni->ProcessParam(fwt::plugins::kUnisonParam_Voices, 8, REC_UpdateValue);
+    uniLeg->ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 8, REC_UpdateValue);
     warp->ProcessParam(fwt::plugins::kWrapParam_Bend, 4000, REC_UpdateValue);
     warp->ProcessParam(fwt::plugins::kWrapParam_DistMode, static_cast<int>(fwt::dsp::WarpDistortionMode::TubeSat), REC_UpdateValue);
     warp->ProcessParam(fwt::plugins::kWrapParam_DistDrive, 5000, REC_UpdateValue);
@@ -995,19 +1020,19 @@ void testAllSharedLibrariesAndCrossModule() {
     int len = 512;
     wt->Gen_Render(reinterpret_cast<PWAV32FS>(bufWt.data()), len);
     warp->Eff_Render(reinterpret_cast<PWAV32FS>(bufWt.data()), reinterpret_cast<PWAV32FS>(bufWarp.data()), 512);
-    uni->Eff_Render(reinterpret_cast<PWAV32FS>(bufWarp.data()), reinterpret_cast<PWAV32FS>(bufUni.data()), 512);
+    uniLeg->Eff_Render(reinterpret_cast<PWAV32FS>(bufWarp.data()), reinterpret_cast<PWAV32FS>(bufUni.data()), 512);
 
-    CHECK(len == 512 && computeRMS(bufUni) > 0.05f, "Cross-binary cable synthesis + Warp Distortion + Unison must produce clean signal");
+    CHECK(len == 512 && computeRMS(bufUni) > 0.05f, "Cross-binary cable synthesis + VFX Warp Distortion + Unison (Legacy) must produce clean signal");
     CHECK(std::fabs(bufWt[0].ch[0]) < 1e-5f, "Cross-binary sample 0 must be click-free (0.0000)");
 
     wt->Voice_Release(vh);
+    pr->DestroyObject();
     phat->DestroyObject();
     vfxUni->DestroyObject();
     uniLeg->DestroyObject();
-    uni->DestroyObject();
     warp->DestroyObject();
     wt->DestroyObject();
-    std::cout << "  -> All 6 native binaries (incl. VFX Unison & Fruity Unison (Legacy)) loaded, resized, and processed cleanly!" << std::endl;
+    std::cout << "  -> All 6 native binaries (VFX suite + Legacy + Dynamics + Phase Rotator) loaded, resized, and processed cleanly!" << std::endl;
 }
 
 void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
@@ -1385,7 +1410,6 @@ void renderAndVerifyHighDpiVectorScreenshots() {
         }
     }
     wt1.ProcessParam(fwt::plugins::kWTParam_WtPos, 3800, REC_UpdateValue);
-    wt1.ProcessParam(fwt::plugins::kWTParam_Phase, 450, REC_UpdateValue);
 
     fwt::plugins::FruityWrapPlugin warp(2, &hostWarp);
     warp.Dispatcher(FPD_PreferredNumIO, 0, 0);
@@ -1405,13 +1429,13 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     warp.setModFromUid(wt2.instanceUid());
     warp.ProcessParam(fwt::plugins::kWrapParam_FmFrom, 1600, REC_UpdateValue);
 
-    fwt::plugins::FruityUnisonPlugin unison(3, &hostUnison);
+    fwt::plugins::FruityUnisonLegacyPlugin unison(3, &hostUnison);
     unison.setLinkedTargetUid(wt1.instanceUid(), true);
-    unison.ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
-    unison.ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
-    unison.ProcessParam(fwt::plugins::kUnisonParam_UniBlend, 7500, REC_UpdateValue);
-    unison.ProcessParam(fwt::plugins::kUnisonParam_Range, 2, REC_UpdateValue);
-    unison.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 16, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonLegacyParam_Detune, 2500, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonLegacyParam_UniBlend, 7500, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonLegacyParam_Range, 2, REC_UpdateValue);
+    unison.ProcessParam(fwt::plugins::kUnisonLegacyParam_Width, 10000, REC_UpdateValue);
 
     fwt::plugins::FruityPhatPlugin mbd(5, &hostPhat);
     mbd.Dispatcher(FPD_SetSampleRate, 0, 48000);
@@ -1440,30 +1464,30 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     cWt2d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt2d);
     cWt2d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
-    CHECK(cWt2d.physWidth() == 780 && cWt2d.physHeight() == 540, "1.5x High-DPI WT 2D must rasterize at exact 780x540 (footer removed!)");
-    CHECK(cWt2d.saveToBmp((outDir / "v0110_fruity_wavetable_2d_hidpi.bmp").string()), "Save v0.1.15 WT 2D High-DPI");
+    CHECK(cWt2d.physWidth() == 780 && cWt2d.physHeight() == 624, "1.5x High-DPI VFX WT 2D must rasterize at exact 780x624 (520x416 w/ VFX footer!)");
+    CHECK(cWt2d.saveToBmp((outDir / "v0139_vfx_wavetable_2d_hidpi.bmp").string()), "Save v0.1.39 VFX WT 2D High-DPI");
 
     wt1.setView3D(true);
     fwt::ui::VectorCanvas cWt3d;
     cWt3d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt3d);
     cWt3d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
-    CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 540, "1.5x High-DPI WT 3D must rasterize at exact 780x540");
-    CHECK(cWt3d.saveToBmp((outDir / "v0110_fruity_wavetable_3d_hidpi.bmp").string()), "Save v0.1.15 WT 3D High-DPI");
+    CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 624, "1.5x High-DPI VFX WT 3D must rasterize at exact 780x624");
+    CHECK(cWt3d.saveToBmp((outDir / "v0139_vfx_wavetable_3d_hidpi.bmp").string()), "Save v0.1.39 VFX WT 3D High-DPI");
 
     fwt::ui::VectorCanvas cWarp;
     cWarp.resizeLogical(warp.preferredWidth(), warp.preferredHeight(), 1.5f);
     warp.onRender(cWarp);
     cWarp.drawResizeCornerGrip(false, warp.resizeGripAccentColor());
-    CHECK(cWarp.physWidth() == 1020 && cWarp.physHeight() == 522, "1.5x High-DPI Warp Distortion must rasterize at exact 1020x522");
-    CHECK(cWarp.saveToBmp((outDir / "v0110_fruity_warp_distortion_hidpi.bmp").string()), "Save v0.1.15 Warp Distortion High-DPI");
+    CHECK(cWarp.physWidth() == 1020 && cWarp.physHeight() == 606, "1.5x High-DPI VFX Warp Distortion must rasterize at exact 1020x606 (680x404 w/ VFX footer!)");
+    CHECK(cWarp.saveToBmp((outDir / "v0139_vfx_warp_distortion_hidpi.bmp").string()), "Save v0.1.39 VFX Warp Distortion High-DPI");
 
     fwt::ui::VectorCanvas cUni;
     cUni.resizeLogical(unison.preferredWidth(), unison.preferredHeight(), 1.5f);
     unison.onRender(cUni);
     cUni.drawResizeCornerGrip(false, unison.resizeGripAccentColor());
-    CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison must rasterize at exact 780x483");
-    CHECK(cUni.saveToBmp((outDir / "v0110_fruity_unison_hidpi.bmp").string()), "Save v0.1.15 Unison High-DPI");
+    CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison (Legacy) must rasterize at exact 780x483");
+    CHECK(cUni.saveToBmp((outDir / "v0139_unison_legacy_hidpi.bmp").string()), "Save v0.1.39 Unison (Legacy) High-DPI");
 
     MockFruityHost hostVfxUni;
     fwt::plugins::VfxUnisonPlugin vfxUnison(6, &hostVfxUni);
@@ -1472,8 +1496,8 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     cVfxUni.resizeLogical(vfxUnison.preferredWidth(), vfxUnison.preferredHeight(), 1.5f);
     vfxUnison.onRender(cVfxUni);
     cVfxUni.drawResizeCornerGrip(false, vfxUnison.resizeGripAccentColor());
-    CHECK(cVfxUni.physWidth() == 780 && cVfxUni.physHeight() == 483, "1.5x High-DPI VFX Unison must rasterize at exact 780x483");
-    CHECK(cVfxUni.saveToBmp((outDir / "v0133_vfx_unison_hidpi.bmp").string()), "Save v0.1.33 VFX Unison High-DPI");
+    CHECK(cVfxUni.physWidth() == 780 && cVfxUni.physHeight() == 567, "1.5x High-DPI VFX Unison must rasterize at exact 780x567 (520x378 w/ VFX footer!)");
+    CHECK(cVfxUni.saveToBmp((outDir / "v0139_vfx_unison_hidpi.bmp").string()), "Save v0.1.39 VFX Unison High-DPI");
 
     fwt::ui::VectorCanvas cMbd;
     cMbd.resizeLogical(mbd.preferredWidth(), mbd.preferredHeight(), 1.5f);
@@ -1510,9 +1534,9 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     CHECK(wt1.onQueryCursor(350, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Sem DigiWheel box hover must show SizeNS cursor");
     CHECK(wt1.onQueryCursor(415, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Fin DigiWheel box hover must show SizeNS cursor");
     CHECK(wt1.onQueryCursor(485, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Crs DigiWheel box hover must show SizeNS cursor");
-    CHECK(wt1.onQueryCursor(44, 309) == fwt::ui::CursorKind::SizeNS, "Wavetable WT POS knob must show SizeNS vertical resize cursor");
-    CHECK(wt1.onQueryCursor(235, 14) == fwt::ui::CursorKind::Hand,   "Wavetable relocated UI % pill must show Hand cursor");
-    CHECK(wt1.onQueryCursor(305, 14) == fwt::ui::CursorKind::Hand,   "Wavetable relocated Enable LED must show Hand cursor");
+    CHECK(wt1.onQueryCursor(91, 311) == fwt::ui::CursorKind::SizeNS, "VFX Wavetable WT POS knob must show SizeNS vertical resize cursor");
+    CHECK(wt1.onQueryCursor(266, 14) == fwt::ui::CursorKind::Hand,   "VFX Wavetable UI % pill must show Hand cursor");
+    CHECK(wt1.onQueryCursor(485, 398) == fwt::ui::CursorKind::Hand,  "VFX Wavetable footer Enable LED must show Hand cursor");
 
     // Verify continuous drag lifecycle (triggers invisible & locked cursor on press, releases on MouseUp!)
     CHECK(!wt1.isContinuousDragActive(), "Wavetable continuous drag inactive initially");
@@ -1539,9 +1563,9 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     mbd.onMouseUp(648, 191, fwt::ui::MouseButton::Left, {});
     CHECK(!mbd.isContinuousDragActive(), "Releasing Multiband Dynamics knob must end continuous hidden-cursor drag");
 
-    CHECK(warp.onQueryCursor(56, 96)  == fwt::ui::CursorKind::SizeNS, "Warp Distortion SYNC knob must show SizeNS cursor");
-    CHECK(warp.onQueryCursor(550, 18) == fwt::ui::CursorKind::Hand,   "Warp Distortion relocated UI % pill must show Hand cursor");
-    CHECK(warp.onQueryCursor(630, 18) == fwt::ui::CursorKind::Hand,   "Warp Distortion relocated Enable LED must show Hand cursor");
+    CHECK(warp.onQueryCursor(56, 96)  == fwt::ui::CursorKind::SizeNS, "VFX Warp Distortion SYNC knob must show SizeNS cursor");
+    CHECK(warp.onQueryCursor(648, 18) == fwt::ui::CursorKind::Hand,   "VFX Warp Distortion top-right UI % pill must show Hand cursor");
+    CHECK(warp.onQueryCursor(645, 386) == fwt::ui::CursorKind::Hand,  "VFX Warp Distortion footer Enable LED must show Hand cursor");
 
     CHECK(unison.onQueryCursor(40, 84)  == fwt::ui::CursorKind::SizeNS, "Unison VOICES DigiWheel must show SizeNS cursor");
     CHECK(unison.onQueryCursor(175, 84) == fwt::ui::CursorKind::SizeNS, "Unison relocated MIX DigiWheel must show SizeNS cursor");
@@ -1615,7 +1639,7 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
         MockFruityHost hA(1), hB(2);
         fwt::plugins::FruityWavetablePlugin wtA(101, &hA), wtB(201, &hB);
         fwt::plugins::FruityWrapPlugin warpFull(102, &hA), warpSub(202, &hB);
-        fwt::plugins::FruityUnisonPlugin uniFull(103, &hA), uniSub(203, &hB);
+        fwt::plugins::FruityUnisonLegacyPlugin uniFull(103, &hA), uniSub(203, &hB);
 
         for (auto* p : {static_cast<TFruityPlug*>(&wtA), static_cast<TFruityPlug*>(&wtB),
                         static_cast<TFruityPlug*>(&warpFull), static_cast<TFruityPlug*>(&warpSub),
@@ -1624,10 +1648,7 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
             p->Dispatcher(FPD_PreferredNumIO, 0, 0);
         }
 
-        // Sine frame (wtPos = 0 on Basic Shapes, RandPhase = 0 so A and B have identical deterministic phase!)
-        wtA.ProcessParam(fwt::plugins::kWTParam_RandPhase, 0, REC_UpdateValue);
-        wtB.ProcessParam(fwt::plugins::kWTParam_RandPhase, 0, REC_UpdateValue);
-
+        // Sine frame (wtPos = 0 on Basic Shapes; default VFX Unison rand=0% so deterministic phase!)
         for (auto* w : {&warpFull, &warpSub}) {
             w->ProcessParam(fwt::plugins::kWrapParam_Bend, 4200, REC_UpdateValue);
             w->ProcessParam(fwt::plugins::kWrapParam_Sync, 1800, REC_UpdateValue);
@@ -1635,12 +1656,13 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
             w->ProcessParam(fwt::plugins::kWrapParam_DistDrive, 3500, REC_UpdateValue);
         }
         for (auto* u : {&uniFull, &uniSub}) {
-            u->ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
-            u->ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
-            u->ProcessParam(fwt::plugins::kUnisonParam_PhaseRand, 0, REC_UpdateValue);
+            u->ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 16, REC_UpdateValue);
+            u->ProcessParam(fwt::plugins::kUnisonLegacyParam_Detune, 2500, REC_UpdateValue);
+            u->ProcessParam(fwt::plugins::kUnisonLegacyParam_PhaseRand, 0, REC_UpdateValue);
         }
 
         // Establish idle -220 dBFS cable beacon links before triggering identical notes (exact Patcher wiring order!)
+        fwt::link::FruityLinkHub::Instance().publishVfxUnisonPhase(true, 0.0f, 0.0f);
         {
             std::vector<StereoFrame> bcnA(256), bcnB(256), sink(256);
             int lA = 256, lB = 256;
@@ -1708,7 +1730,6 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
         wtSweep.Dispatcher(FPD_PreferredNumIO, 0, 0);
         warpSweep.Dispatcher(FPD_SetSampleRate, 0, 48000);
         warpSweep.Dispatcher(FPD_PreferredNumIO, 0, 0);
-        wtSweep.ProcessParam(fwt::plugins::kWTParam_RandPhase, 0, REC_UpdateValue);
 
         {
             std::vector<StereoFrame> bcn(256), sink(256);
@@ -1771,6 +1792,7 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
         CHECK(maxSweepStep  < 0.09f, "Rapid multi-knob phase-warp sweeps in Fruity Warp Distortion must have zero step clicks!");
         CHECK(maxSweepAccel < 0.07f, "Rapid multi-knob phase-warp sweeps must have smooth C^1 2nd-derivative!");
         CHECK(maxSweepJerk  < 0.12f, "Rapid multi-knob phase-warp sweeps must have zero high-frequency click impulses (3rd diff)!");
+        fwt::link::FruityLinkHub::Instance().publishVfxUnisonPhase(false, 0.0f, 0.0f);
     }
 }
 
@@ -2239,6 +2261,8 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
         if (validatePluginLayout("fruity_wrap", fwt::ui::layout::embedded::kLayout_fruity_wrap, themeRes.value, pnames, doc)) {
             MockFruityHost h(19);
             fwt::plugins::FruityWrapPlugin a(1901, &h), b(1902, &h);
+            a.setHostedInPatcherForTest(true);
+            b.setHostedInPatcherForTest(true);
             a.resetToHardcodedReferenceLayout();
             b.applyLayoutDoc(doc, themeRes.value);
             fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
@@ -2272,14 +2296,14 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
         }
     }
 
-    // 8c. Fruity Unison (fruity_unison)
+    // 8c. Fruity Unison (Legacy) editable JSON parity (fruity_unison_legacy)
     {
         std::vector<std::string> pnames;
-        for (const auto& sp : fwt::plugins::FruityUnisonPlugin::paramSpecs()) pnames.emplace_back(sp.name);
+        for (const auto& sp : fwt::plugins::FruityUnisonLegacyPlugin::paramSpecs()) pnames.emplace_back(sp.name);
         fwt::ui::layout::LayoutDoc doc;
-        if (validatePluginLayout("fruity_unison", fwt::ui::layout::embedded::kLayout_fruity_unison, themeRes.value, pnames, doc)) {
+        if (validatePluginLayout("fruity_unison_legacy", fwt::ui::layout::embedded::kLayout_fruity_unison_legacy, themeRes.value, pnames, doc)) {
             MockFruityHost h(20);
-            fwt::plugins::FruityUnisonPlugin a(2001, &h), b(2002, &h);
+            fwt::plugins::FruityUnisonLegacyPlugin a(2001, &h), b(2002, &h);
             a.resetToHardcodedReferenceLayout();
             b.applyLayoutDoc(doc, themeRes.value);
             fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
@@ -2288,18 +2312,18 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
                 ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), sc);
                 cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), sc);
                 for (int st = 0; st < 3; ++st) {
-                    a.ProcessParam(fwt::plugins::kUnisonParam_Voices, 1 + st * 7, REC_UpdateValue);
-                    b.ProcessParam(fwt::plugins::kUnisonParam_Voices, 1 + st * 7, REC_UpdateValue);
-                    a.ProcessParam(fwt::plugins::kUnisonParam_Stack, st * 2, REC_UpdateValue);
-                    b.ProcessParam(fwt::plugins::kUnisonParam_Stack, st * 2, REC_UpdateValue);
-                    a.ProcessParam(fwt::plugins::kUnisonParam_Mode, st, REC_UpdateValue);
-                    b.ProcessParam(fwt::plugins::kUnisonParam_Mode, st, REC_UpdateValue);
+                    a.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 1 + st * 7, REC_UpdateValue);
+                    b.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 1 + st * 7, REC_UpdateValue);
+                    a.ProcessParam(fwt::plugins::kUnisonLegacyParam_Stack, st * 2, REC_UpdateValue);
+                    b.ProcessParam(fwt::plugins::kUnisonLegacyParam_Stack, st * 2, REC_UpdateValue);
+                    a.ProcessParam(fwt::plugins::kUnisonLegacyParam_Mode, st, REC_UpdateValue);
+                    b.ProcessParam(fwt::plugins::kUnisonLegacyParam_Mode, st, REC_UpdateValue);
                     a.onRender(ca);
                     b.onRender(cb);
                     diff += countDiff(ca, cb);
                 }
             }
-            CHECK(diff == 0, "Fruity Unison 9-frame JSON parity must have 0 differing pixels!");
+            CHECK(diff == 0, "Fruity Unison (Legacy) 9-frame JSON parity must have 0 differing pixels!");
             auto md = doc;
             md.findWidgetMut("detune_knob")->cx += 10.0f;
             b.applyLayoutDoc(md, themeRes.value);
@@ -2308,8 +2332,8 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
             a.onRender(ca);
             b.onRender(cb);
             size_t mdDiff = countDiff(ca, cb);
-            CHECK(mdDiff > 100, "Moving detune_knob in Fruity Unison LayoutDoc must visually move it!");
-            std::cout << "  -> Fruity Unison: 9-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
+            CHECK(mdDiff > 100, "Moving detune_knob in Fruity Unison (Legacy) LayoutDoc must visually move it!");
+            std::cout << "  -> Fruity Unison (Legacy): 9-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
         }
     }
 
@@ -2451,10 +2475,10 @@ void testDevHotReloaderAndDevBinaries() {
     // Verify all 6 compiled * Dev binaries exist and expose ' Dev' in LongName
     const fs::path exeDir = getExecutableDir();
     static const char* const kDevNames[6] = {
-        "Fruity Wavetable Dev",
-        "Fruity Warp Distortion Dev",
-        "Fruity Unison Dev",
+        "VFX Wavetable Dev",
+        "VFX Warp Distortion Dev",
         "VFX Unison Dev",
+        "Fruity Unison (Legacy) Dev",
         "Multiband Dynamics Dev",
         "Fruity Phase Rotator Dev"
     };
@@ -2658,6 +2682,7 @@ void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
     MockVfxPatcherHost pHost;
     fwt::plugins::VfxUnisonPlugin vfx(1601, &pHost);
     fwt::plugins::FruityWavetablePlugin wtGen(1602, &pHost);
+    wtGen.setHostedInPatcherForTest(true);
     pHost.vfx = &vfx;
     pHost.gen = &wtGen;
 
@@ -2982,8 +3007,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.38", "VersionNumber must be 0.1.38");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.38 beta", "VersionDisplay must be v0.1.38 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.39", "VersionNumber must be 0.1.39");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.39 beta", "VersionDisplay must be v0.1.39 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3178,16 +3203,16 @@ void testPhase1EngineAndLivePreview() {
     {
         plugins::FruityWavetablePlugin wt(201, nullptr);
         wt.setHostedInPatcherForTest(true);
-        plugins::FruityUnisonPlugin un(202, nullptr);
+        plugins::FruityUnisonLegacyPlugin un(202, nullptr);
         plugins::FruityWrapPlugin wr(203, nullptr);
         plugins::FruityPhaseRotatorPlugin pr(204, nullptr);
         plugins::FruityPhatPlugin ph(205, nullptr);
 
-        testZAndCursor("WT",    wt, embedded::kLayout_fruity_wavetable,     embedded::kTheme_fl_default, "wt_pos_knob", 44, 309);
-        testZAndCursor("Unison", un, embedded::kLayout_fruity_unison,       embedded::kTheme_fl_default, "detune_knob", 64, 150);
-        testZAndCursor("Wrap",  wr, embedded::kLayout_fruity_wrap,          embedded::kTheme_fl_default, "sync_knob",   56, 96);
-        testZAndCursor("PR",    pr, embedded::kLayout_fruity_phase_rotator, embedded::kTheme_fl_default, "band_freq_knob", 35, 372);
-        testZAndCursor("Phat",  ph, embedded::kLayout_fruity_phat,          embedded::kTheme_fl_maximus, "amount_knob", 648, 191);
+        testZAndCursor("WT",     wt, embedded::kLayout_fruity_wavetable,     embedded::kTheme_fl_default, "wt_pos_knob", 91, 311);
+        testZAndCursor("UnLeg",  un, embedded::kLayout_fruity_unison_legacy, embedded::kTheme_fl_default, "detune_knob", 64, 150);
+        testZAndCursor("Wrap",   wr, embedded::kLayout_fruity_wrap,          embedded::kTheme_fl_default, "sync_knob",   56, 96);
+        testZAndCursor("PR",     pr, embedded::kLayout_fruity_phase_rotator, embedded::kTheme_fl_default, "band_freq_knob", 35, 372);
+        testZAndCursor("Phat",   ph, embedded::kLayout_fruity_phat,          embedded::kTheme_fl_maximus, "amount_knob", 648, 191);
 
         // 6. SDK hooks: FPD_GetGUIColor (Delphi 0x00BBGGRR + dynamic update) & FPD_ConvertStringToValue
         CHECK(core::ColorToDelphiTColor(0xFF31373Bu) == 0x003B3731, "ColorToDelphiTColor byte order exact");
@@ -3203,7 +3228,7 @@ void testPhase1EngineAndLivePreview() {
             CHECK(ok == 1, std::string(nm) + ": FPD_ConvertStringToValue returns 1 for '" + cvText + "'");
         };
         checkSdk("WT",     wt, plugins::kWTParam_WtPos, "50%");
-        checkSdk("Unison", un, plugins::kUnisonParam_Detune, "40%");
+        checkSdk("UnLeg",  un, plugins::kUnisonLegacyParam_Detune, "40%");
         checkSdk("Wrap",   wr, plugins::kWrapParam_OutGain, "-6 dB");
         checkSdk("PR",     pr, plugins::kPRParam_OutGain, "-6 dB");
         checkSdk("Phat",   ph, plugins::kPhatParam_MasterOut, "-6 dB");
@@ -3638,10 +3663,125 @@ void testMicroFontSizesAndPerWidgetCustomization() {
               << " px, panel+dropdown override diff=" << surfDiff << " px" << std::endl;
 }
 
+void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
+    std::cout << "\n[TEST 17] Verifying v0.1.39 VFX Suite (8-param WT + SVF Mod X/Y, VFX Unison PHASE/RAND Coupling, VFX Footer & Legacy Dev)..." << std::endl;
+
+    // 1. VFX Wavetable 8-param contract + v3->v4 SaveRestoreState migration
+    {
+        MockFruityHost hostWt;
+        fwt::plugins::FruityWavetablePlugin wt(1701, &hostWt);
+        CHECK(wt.Info->NumParams == 8 && std::string(wt.Info->LongName) == "VFX Wavetable",
+              "VFX Wavetable must expose exactly 8 params and LongName 'VFX Wavetable'");
+        CHECK(wt.preferredWidth() == 520 && wt.preferredHeight() == 416,
+              "VFX Wavetable editor size must be 520x416 (with 56 px VFX footer)");
+
+        // Native Cytomic TPT SVF Lowpass + Resonance driven by per-voice Mod X (FCut) & Mod Y (FRes)
+        fwt::dsp::OscCoreParams core{}; core.level = 1.0f; core.randPhase = 0.0f;
+        auto sawWt = fwt::dsp::WavetableData::CreateDefaultSaw();
+        intptr_t killed[16]{}; int killedCount = 0;
+
+        auto renderCase = [&](float modX, float modY, std::vector<StereoFrame>& outBuf) {
+            fwt::dsp::PolyWavetableEngine eng;
+            eng.setSampleRate(48000.0f);
+            eng.setWavetable(sawWt);
+            eng.triggerVoice(1, nullptr, 0.0f, 1.0f, 0.0f, modX, modY, core);
+            eng.renderBlock(reinterpret_cast<PWAV32FS>(outBuf.data()), static_cast<int>(outBuf.size()), core, {}, {}, nullptr, killed, killedCount);
+        };
+
+        std::vector<StereoFrame> openBuf(2048), cutBuf(2048), resBuf(2048);
+        renderCase(0.0f,   0.0f,  openBuf);
+        renderCase(-0.75f, 0.0f,  cutBuf);
+        renderCase(-0.45f, 0.85f, resBuf);
+
+        const float openRms = computeRMS(openBuf);
+        const float cutRms  = computeRMS(cutBuf);
+        const float resRms  = computeRMS(resBuf);
+        CHECK(cutRms < openRms * 0.80f && cutRms > 0.01f,
+              "Per-voice Mod X (FCut=-0.75) must audibly lowpass-filter saw wave!");
+        CHECK(resRms > 0.01f && std::isfinite(resRms),
+              "Per-voice Mod Y (FRes=+0.85) must produce clean finite resonant SVF output!");
+        std::cout << "  -> SVF Filter RMS: open=" << openRms << " cut=" << cutRms << " res=" << resRms << std::endl;
+    }
+
+    // 2. VFX Unison 16-param PHASE & RAND coupling via FruityLinkHub
+    {
+        MockFruityHost hostU;
+        fwt::plugins::VfxUnisonPlugin vfxU(1702, &hostU);
+        CHECK(vfxU.Info->NumParams == 16, "VFX Unison must expose 16 params (incl. Start Phase & Phase Scatter)");
+        CHECK(vfxU.preferredWidth() == 520 && vfxU.preferredHeight() == 378,
+              "VFX Unison editor size must be 520x378 (with 56 px VFX footer)");
+
+        // Default Phase Scatter must be 100% (10000) for instant wide stereo like Serum
+        CHECK(vfxU.ProcessParam(fwt::plugins::kVfxUniParam_PhaseScatter, 0, REC_GetValue) == 10000,
+              "VFX Unison default Phase Scatter (RAND) must be 100% (Serum 1:1 wide stereo default)");
+
+        vfxU.ProcessParam(fwt::plugins::kVfxUniParam_StartPhase, 900, REC_UpdateValue); // 90 deg = 0.25
+        vfxU.ProcessParam(fwt::plugins::kVfxUniParam_PhaseScatter, 0, REC_UpdateValue);
+        float sp = 0.0f, pr = 0.0f; uint32_t subCtr = 0;
+        bool active = fwt::link::FruityLinkHub::Instance().queryVfxUnisonPhase(sp, pr, subCtr);
+        CHECK(active && std::fabs(sp - 0.25f) < 1e-4f && pr < 1e-4f,
+              "VFX Unison must publish active Start Phase=0.25 & Phase Scatter=0.0 to FruityLinkHub!");
+
+        vfxU.ProcessParam(fwt::plugins::kVfxUniParam_PhaseScatter, 6500, REC_UpdateValue);
+        active = fwt::link::FruityLinkHub::Instance().queryVfxUnisonPhase(sp, pr, subCtr);
+        CHECK(active && std::fabs(pr - 0.65f) < 1e-4f, "VFX Unison Phase Scatter update must propagate to FruityLinkHub!");
+    }
+
+    // 3. VFX Footer geometry, ink baseline alignment & 0 green/cyan px check across all 3 VFX plugins
+    {
+        fwt::ui::QuickFontStyle vfxSt{fwt::ui::QuickFontFace::Arial, 40.0f, 1.0f, 0.5f, 0.185f, 0.5f};
+        fwt::ui::QuickFontStyle ttlSt{fwt::ui::QuickFontFace::Arial, 16.0f, 1.0f, 0.0f, 0.0f, 0.5f};
+        const auto vfxInk = fwt::ui::VectorCanvas::measureQuickTextInkRect(9.0f, 360.0f, "VFX", vfxSt, fwt::ui::TextAlign::Left);
+        const auto ttlInk = fwt::ui::VectorCanvas::measureQuickTextInkRect(94.0f, 386.0f, "Wavetable", ttlSt, fwt::ui::TextAlign::Left);
+        const int baselineDelta = std::abs(vfxInk.bottom() - ttlInk.bottom());
+        std::cout << "  -> VFX Footer Ink Rects: VFX=[" << vfxInk.x << "," << vfxInk.y << ".." << vfxInk.right() << "," << vfxInk.bottom()
+                  << "] Title=[" << ttlInk.x << "," << ttlInk.y << ".." << ttlInk.right() << "," << ttlInk.bottom()
+                  << "] deltaBottom=" << baselineDelta << " px" << std::endl;
+        CHECK(baselineDelta <= 1, "VFX & Title cap baselines must align within <= 1 px in 56px footer!");
+
+        MockFruityHost hw, hr, hu;
+        fwt::plugins::FruityWavetablePlugin wt(1703, &hw);
+        wt.setHostedInPatcherForTest(true);
+        fwt::plugins::FruityWrapPlugin wr(1704, &hr);
+        wr.setHostedInPatcherForTest(true);
+        fwt::plugins::VfxUnisonPlugin un(1705, &hu);
+
+        auto checkFooter = [](const char* name, fwt::ui::IEditorView& v, int expW, int expH) {
+            CHECK(v.preferredWidth() == expW && v.preferredHeight() == expH,
+                  std::string(name) + " exact logical dimensions");
+            fwt::ui::VectorCanvas cv(expW, expH);
+            v.onRender(cv);
+            int bad = 0;
+            for (int y = expH - 56; y < expH; ++y) {
+                for (int x = 0; x < expW; ++x) {
+                    const uint32_t c = cv.pixels()[static_cast<size_t>(y) * expW + x];
+                    const int r = static_cast<int>((c >> 16) & 0xFF);
+                    const int g = static_cast<int>((c >> 8) & 0xFF);
+                    const int b = static_cast<int>(c & 0xFF);
+                    if ((g - r) > 20 || (b - r) > 28) ++bad;
+                }
+            }
+            CHECK(bad == 0, std::string(name) + " VFX footer must have 0 green/cyan pixels (coral-orange dome LED)");
+        };
+        checkFooter("VFX Wavetable", wt, 520, 416);
+        checkFooter("VFX Warp Distortion", wr, 680, 404);
+        checkFooter("VFX Unison", un, 520, 378);
+    }
+
+    // 4. Verify Fruity Unison (Legacy) & Fruity Unison (Legacy) Dev remain untouched in DSP & 14 params
+    {
+        MockFruityHost hL;
+        fwt::plugins::FruityUnisonLegacyPlugin leg(1706, &hL);
+        CHECK(leg.Info->NumParams == 14 && std::string(leg.Info->LongName) == "Fruity Unison (Legacy)",
+              "Fruity Unison (Legacy) must remain 14 params with frozen DSP");
+        CHECK(leg.preferredWidth() == 520 && leg.preferredHeight() == 322,
+              "Fruity Unison (Legacy) dimensions remain 520x322");
+    }
+}
+
 void testFrozenUnisonLegacyImmutability() {
-    std::cout << "[TEST 13] Verifying Frozen Fruity Unison (Legacy) immutability, state compat, UI & DSP..." << std::endl;
-    MockFruityHost hUni(1301), hLeg(1302), hWt(1303);
-    fwt::plugins::FruityUnisonPlugin curUni(1301, &hUni);
+    std::cout << "[TEST 13] Verifying Frozen Fruity Unison (Legacy) DSP & UI parity (520x322, v0.1.29 legacy)..." << std::endl;
+    MockFruityHost hLeg(1302), hWt(1303);
     fwt::plugins::FruityUnisonLegacyPlugin legUni(1302, &hLeg);
 
     CHECK(std::string(legUni.Info->LongName) == "Fruity Unison (Legacy)",
@@ -3651,55 +3791,29 @@ void testFrozenUnisonLegacyImmutability() {
     CHECK(legUni.Info->NumParams == 14,
           "Legacy NumParams must remain frozen at 14");
 
-    // 1. 1:1 SaveRestoreState (.fst / FLP) compatibility from Fruity Unison -> Fruity Unison (Legacy)
-    const int vals[14] = {16, 4200, 8100, 1, 8500, -3500, 4500, 2, 1, 1, 6000, 5000, 2500, 7000};
-    for (int i = 0; i < 14; ++i) curUni.ProcessParam(i, vals[i], REC_UpdateValue);
-    MemoryIStream strm;
-    curUni.SaveRestoreState(&strm, TRUE);
-    strm.rewind();
-    legUni.SaveRestoreState(&strm, FALSE);
-    for (int i = 0; i < 14; ++i) {
-        CHECK(legUni.ProcessParam(i, 0, REC_GetValue) == vals[i],
-              "Fruity Unison (Legacy) must restore Fruity Unison param identically at idx=" + std::to_string(i));
-    }
-
-    // 2. UI render check at 1.0x and 1.5x: frozen "v0.1.29 legacy" corner label differs ONLY in bottom-right corner
+    // 1. UI render check at 1.0x and 1.5x: frozen "v0.1.29 legacy" corner label & 0 green/cyan px
     CHECK(legUni.preferredWidth() == 520 && legUni.preferredHeight() == 322,
           "Legacy editor dimensions must be frozen at 520x322");
-    fwt::ui::VectorCanvas cCur(520, 322), cLeg(520, 322);
-    curUni.onRender(cCur);
+    fwt::ui::VectorCanvas cLeg(520, 322);
     legUni.onRender(cLeg);
-
-    int outsideCornerDiff = 0;
-    int insideCornerDiff = 0;
     int greenOrCyanPx = 0;
     for (int y = 0; y < 322; ++y) {
         for (int x = 0; x < 520; ++x) {
-            const uint32_t pa = cCur.pixels()[static_cast<size_t>(y) * 520 + x];
             const uint32_t pb = cLeg.pixels()[static_cast<size_t>(y) * 520 + x];
-            if (pa != pb) {
-                if (x >= 420 && y >= 285) ++insideCornerDiff;
-                else ++outsideCornerDiff;
-            }
             const int r = static_cast<int>((pb >> 16) & 0xFF);
             const int g = static_cast<int>((pb >> 8) & 0xFF);
             const int b = static_cast<int>(pb & 0xFF);
             if (g > r + 28 && g > 90 && b < g + 40) ++greenOrCyanPx;
         }
     }
-    CHECK(outsideCornerDiff == 0,
-          "Frozen Fruity Unison (Legacy) UI outside version corner must have 0 differing pixels vs v0.1.29 snapshot!");
-    CHECK(insideCornerDiff > 10,
-          "Frozen Fruity Unison (Legacy) corner badge must render 'v0.1.29 legacy' (distinct from 'v0.1.30 beta')!");
-    CHECK(greenOrCyanPx == 0,
-          "Frozen Fruity Unison (Legacy) UI must keep 100% FL Orange palette (0 green/cyan pixels)");
+    CHECK(greenOrCyanPx == 0, "Frozen Fruity Unison (Legacy) UI must keep 100% FL Orange palette (0 green/cyan pixels)");
 
     // 1.5x High-DPI smoke render
     cLeg.resizeLogical(520, 322, 1.5f);
     legUni.onRender(cLeg);
     CHECK(cLeg.physWidth() == 780 && cLeg.physHeight() == 483, "Legacy 1.5x High-DPI buffer size must be 780x483");
 
-    // 3. Standalone Default FL Mixer 16-voice stereo audio unison test
+    // 2. Standalone Default FL Mixer 16-voice stereo audio unison test
     legUni.Dispatcher(FPD_SetSampleRate, 0, 48000);
     legUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 16, REC_UpdateValue);
     legUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Detune, 3500, REC_UpdateValue);
@@ -3725,7 +3839,7 @@ void testFrozenUnisonLegacyImmutability() {
     CHECK(totalRms > 0.10f && sideRms > 0.05f,
           "Legacy standalone Mixer unison must spread mono audio into wide 16-voice stereo ensemble!");
 
-    // 4. Direct Patcher cable coupling with Fruity Wavetable
+    // 3. Direct Patcher cable coupling with VFX Wavetable
     fwt::plugins::FruityWavetablePlugin wt(1303, &hWt);
     wt.Dispatcher(FPD_SetSampleRate, 0, 48000);
     wt.Dispatcher(FPD_PreferredNumIO, 0, 0);
@@ -3737,374 +3851,10 @@ void testFrozenUnisonLegacyImmutability() {
     wt.Gen_Render(reinterpret_cast<PWAV32FS>(bcn.data()), len);
     legPatch.Eff_Render(reinterpret_cast<PWAV32FS>(bcn.data()), reinterpret_cast<PWAV32FS>(sink.data()), 256);
     CHECK(legPatch.isCableAutoLinked() && legPatch.linkedTargetUid() == wt.instanceUid(),
-          "Legacy Fruity Unison must auto-link to upstream Fruity Wavetable via Patcher cable tracer!");
+          "Legacy Fruity Unison must auto-link to upstream VFX Wavetable via Patcher cable tracer!");
 
-    std::cout << "  -> Frozen Legacy: state 14/14 OK, outsideCornerDiff=" << outsideCornerDiff
-              << " px, insideCornerDiff=" << insideCornerDiff << " px, mixerRms=" << totalRms
+    std::cout << "  -> Frozen Legacy: mixerRms=" << totalRms
               << ", sideRms=" << sideRms << ", cableAutoLinked=true!" << std::endl;
-}
-
-void testSerum1to1AudioUnisonBassStaccatoAndChords() {
-    std::cout << "[TEST 14] Verifying 1:1 Serum Signalsmith Peak-Locked Spectral Audio Unison (55Hz Bass, 42.5Hz Staccato, Chords, Width=0%, Rand=0%)..." << std::endl;
-    constexpr float kSr = 48000.0f;
-    constexpr float kTwoPi = 6.28318530717958647692f;
-    constexpr float kPi = 3.14159265358979323846f;
-
-    auto makeSaw = [&](std::vector<StereoFrame>& dst, int offset, int dur, float freqHz, float amp = 0.5f) {
-        const int maxH = static_cast<int>(0.44f * kSr / freqHz);
-        const int atk = std::min(static_cast<int>(0.002f * kSr), dur / 4);
-        for (int i = 0; i < dur; ++i) {
-            float env = 1.0f;
-            if (i < atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(i) / static_cast<float>(atk)));
-            else if (i >= dur - atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(dur - 1 - i) / static_cast<float>(atk)));
-            const float ph = static_cast<float>(i) / kSr;
-            float s = 0.0f;
-            for (int k = 1; k <= maxH; ++k) {
-                const float sign = (k & 1) ? 1.0f : -1.0f;
-                s += (sign / static_cast<float>(k)) * std::sin(kTwoPi * freqHz * static_cast<float>(k) * ph);
-            }
-            const float v = s * (2.0f / kPi) * amp * env;
-            dst[offset + i].ch[0] += v;
-            dst[offset + i].ch[1] += v;
-        }
-    };
-
-    auto measure = [](const std::vector<StereoFrame>& buf, int i0, int i1,
-                      float& outRmsDb, float& outSmDb, float& outCorr, float& outRipDb) {
-        double pL = 0.0, pR = 0.0, pLR = 0.0, pM = 0.0, pS = 0.0;
-        const int N = std::max(1, i1 - i0);
-        for (int i = i0; i < i1; ++i) {
-            const double l = buf[i].ch[0];
-            const double r = buf[i].ch[1];
-            const double m = 0.5 * (l + r);
-            const double s = 0.5 * (l - r);
-            pL += l * l; pR += r * r; pLR += l * r; pM += m * m; pS += s * s;
-        }
-        const double rms = std::sqrt(0.5 * (pL + pR) / N);
-        const double mRms = std::sqrt(pM / N);
-        const double sRms = std::sqrt(pS / N);
-        outRmsDb = static_cast<float>(20.0 * std::log10(rms + 1e-12));
-        outSmDb  = static_cast<float>(20.0 * std::log10((sRms + 1e-12) / (mRms + 1e-12)));
-        outCorr  = static_cast<float>(pLR / (std::sqrt(pL * pR) + 1e-18));
-
-        const int hop = 240; // 5 ms @ 48 kHz
-        std::vector<float> eDb;
-        for (int i = i0; i + hop <= i1; i += hop) {
-            double e = 0.0;
-            for (int k = 0; k < hop; ++k) {
-                const double l = buf[i + k].ch[0], r = buf[i + k].ch[1];
-                e += 0.5 * (l * l + r * r);
-            }
-            eDb.push_back(static_cast<float>(10.0 * std::log10(e / hop + 1e-18)));
-        }
-        std::sort(eDb.begin(), eDb.end());
-        if (eDb.size() >= 10) {
-            const size_t i10 = (eDb.size() * 10) / 100;
-            const size_t i90 = (eDb.size() * 90) / 100;
-            outRipDb = eDb[std::min(i90, eDb.size() - 1)] - eDb[i10];
-        } else {
-            outRipDb = 0.0f;
-        }
-    };
-
-    auto runPlugin = [](TFruityPlug& p, MockFruityHost& host, const std::vector<StereoFrame>& in, std::vector<StereoFrame>& out, bool compensatePdc = true) {
-        const int lat = compensatePdc ? std::max(0, host.lastReportedLatency) : 0;
-        std::vector<StereoFrame> padded(in.size() + static_cast<size_t>(lat));
-        for (size_t i = 0; i < in.size(); ++i) padded[i] = in[i];
-        std::vector<StereoFrame> fullOut(padded.size());
-        for (size_t off = 0; off < padded.size(); off += 256) {
-            const int blk = static_cast<int>(std::min<size_t>(256, padded.size() - off));
-            p.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(padded.data() + off)),
-                         reinterpret_cast<PWAV32FS>(fullOut.data() + off), blk);
-        }
-        out.assign(in.size(), {});
-        for (size_t i = 0; i < in.size(); ++i) {
-            out[i] = fullOut[i + static_cast<size_t>(lat)];
-        }
-    };
-
-    auto configUni = [](TFruityPlug& p, int voices, int detune, int width, int rand, int mix = 10000) {
-        p.Dispatcher(FPD_SetSampleRate, 0, 48000);
-        p.ProcessParam(fwt::plugins::kUnisonParam_Voices, voices, REC_UpdateValue);
-        p.ProcessParam(fwt::plugins::kUnisonParam_Detune, detune, REC_UpdateValue);
-        p.ProcessParam(fwt::plugins::kUnisonParam_Width, width, REC_UpdateValue);
-        p.ProcessParam(fwt::plugins::kUnisonParam_PhaseRand, rand, REC_UpdateValue);
-        p.ProcessParam(fwt::plugins::kUnisonParam_Mix, mix, REC_UpdateValue);
-        p.ProcessParam(fwt::plugins::kUnisonParam_Enabled, 1, REC_UpdateValue);
-    };
-
-    // A. 55 Hz A1 Sustained Reese Saw Bass (vs Frozen Legacy!)
-    {
-        std::vector<StereoFrame> dry(48000), wetNew, wetLeg;
-        makeSaw(dry, 0, 48000, 55.0f, 0.5f);
-        MockFruityHost h1(1401), h2(1402);
-        fwt::plugins::FruityUnisonPlugin uNew(1401, &h1);
-        fwt::plugins::FruityUnisonLegacyPlugin uLeg(1402, &h2);
-        configUni(uNew, 16, 7500, 10000, 10000);
-        configUni(uLeg, 16, 7500, 10000, 10000);
-        runPlugin(uNew, h1, dry, wetNew, true);
-        runPlugin(uLeg, h2, dry, wetLeg, false);
-
-        float dRms, dSm, dCorr, dRip, nRms, nSm, nCorr, nRip, lRms, lSm, lCorr, lRip;
-        measure(dry,    9600, 45600, dRms, dSm, dCorr, dRip);
-        measure(wetNew, 9600, 45600, nRms, nSm, nCorr, nRip);
-        measure(wetLeg, 9600, 45600, lRms, lSm, lCorr, lRip);
-        std::cout << "  -> 55Hz Bass: DRY=" << dRms << "dB | NEW=" << nRms << "dB (d=" << (nRms - dRms)
-                  << "dB), S/M=" << nSm << "dB, corr=" << nCorr << ", 5msRip=" << nRip
-                  << "dB | LEGACY=" << lRms << "dB, S/M=" << lSm << "dB, corr=" << lCorr << std::endl;
-        CHECK(std::fabs((nRms - dRms) - 1.54f) < 1.15f, "55Hz bass wet RMS must match Serum's +1.54 dB 16-voice boost within +-1.15 dB!");
-        CHECK(std::fabs(nCorr) < 0.30f, "55Hz bass stereo correlation must match Serum (|corr| < 0.30)");
-        CHECK(std::fabs(nSm) < 2.5f, "55Hz bass S/M balance must match Serum (|S/M| < 2.5 dB)");
-        CHECK(nRip < 9.5f, "55Hz bass 5ms RMS ripple must match 16-osc Serum (~8.25 dB) and stay far below dry/Legacy!");
-        CHECK(lCorr > 0.80f, "Frozen Legacy must still exhibit untouched v0.1.29 DSP behavior!");
-    }
-
-    // B. 42.5 Hz F1 Fast Staccato 16th-Note Plucks (90 ms ON / 35 ms OFF)
-    {
-        std::vector<StereoFrame> dry(24000), wet;
-        for (int k = 0; k < 4; ++k) makeSaw(dry, k * 6000, 4320, 42.5f, 0.5f); // 125ms step, 90ms ON, 35ms OFF
-        MockFruityHost h(1403);
-        fwt::plugins::FruityUnisonPlugin u(1403, &h);
-        configUni(u, 16, 7500, 10000, 10000);
-        runPlugin(u, h, dry, wet, true);
-
-        float rms, sm, corr, rip, ssRms, ssSm, ssCorr, ssRip, gapRms, gapSm, gapCorr, gapRip;
-        measure(wet, 240, 4200, rms, sm, corr, rip);
-        measure(wet, 1130, 4200, ssRms, ssSm, ssCorr, ssRip); // post first 23.5ms cycle
-        measure(wet, 4704, 5760, gapRms, gapSm, gapCorr, gapRip); // [98ms .. 120ms] silent gap
-        std::cout << "  -> 42.5Hz Staccato: Note1 RMS=" << rms << "dB, S/M=" << sm << "dB, corr=" << corr
-                  << " (post-1T0 corr=" << ssCorr << ") | SilentGap[98..120ms]=" << gapRms << "dB" << std::endl;
-        CHECK(std::fabs(corr) < 0.45f, "42.5Hz staccato note 1 (incl. first 23.5ms cycle fill) must spread stereo cleanly");
-        CHECK(std::fabs(ssCorr) < 0.25f, "42.5Hz staccato post-1st-cycle must match Serum (|corr| < 0.25)");
-        CHECK(gapRms < -40.0f, "Silent gap after staccato note must stay tight (< -40 dBFS, zero slapback echo!)");
-    }
-
-    // C. 4-Note Polyphonic Supersaw Chord (108 / 136 / 162 / 216 Hz)
-    {
-        std::vector<StereoFrame> dry(38400), wet;
-        makeSaw(dry, 0, 38400, 108.00f, 0.25f);
-        makeSaw(dry, 0, 38400, 136.07f, 0.25f);
-        makeSaw(dry, 0, 38400, 161.82f, 0.25f);
-        makeSaw(dry, 0, 38400, 216.00f, 0.25f);
-        MockFruityHost h(1404);
-        fwt::plugins::FruityUnisonPlugin u(1404, &h);
-        configUni(u, 16, 6500, 10000, 10000);
-        runPlugin(u, h, dry, wet, true);
-
-        float dRms, dSm, dCorr, dRip, wRms, wSm, wCorr, wRip;
-        measure(dry, 4800, 36000, dRms, dSm, dCorr, dRip);
-        measure(wet, 4800, 36000, wRms, wSm, wCorr, wRip);
-        std::cout << "  -> 4-Note Chord: DRY=" << dRms << "dB | WET=" << wRms << "dB (d=" << (wRms - dRms)
-                  << "dB), S/M=" << wSm << "dB, corr=" << wCorr << std::endl;
-        CHECK(std::fabs((wRms - dRms) - 1.54f) < 1.15f, "Polyphonic chord wet RMS must match Serum's +1.54 dB 16-voice boost within +-1.15 dB!");
-        CHECK(std::fabs(wCorr) < 0.20f, "Polyphonic chord must be wide uncorrelated stereo (|corr| < 0.20)");
-    }
-
-    // D. Width = 0% Mono Collapse & RAND = 0% Laser Note-On Punch + Balanced L/R Onset
-    {
-        std::vector<StereoFrame> dry(12000), wetMono, wetR0, wetR100;
-        makeSaw(dry, 0, 12000, 110.0f, 0.5f);
-        MockFruityHost hM(1405), h0(1406), h1(1407);
-        fwt::plugins::FruityUnisonPlugin uM(1405, &hM), u0(1406, &h0), u1(1407, &h1);
-        configUni(uM, 16, 5000, 0, 10000);
-        configUni(u0, 16, 5000, 10000, 0);
-        configUni(u1, 16, 5000, 10000, 10000);
-        runPlugin(uM, hM, dry, wetMono, true);
-        runPlugin(u0, h0, dry, wetR0, true);
-        runPlugin(u1, h1, dry, wetR100, true);
-
-        float mRms, mSm, mCorr, mRip;
-        measure(wetMono, 2400, 10000, mRms, mSm, mCorr, mRip);
-        CHECK(mCorr > 0.999f, "Width = 0% must collapse cleanly to pure mono (corr > 0.999)");
-
-        double p0L = 0.0, p0R = 0.0, p1 = 0.0;
-        for (int i = 0; i < 240; ++i) {
-            p0L += wetR0[i].ch[0] * wetR0[i].ch[0];
-            p0R += wetR0[i].ch[1] * wetR0[i].ch[1];
-            p1  += 0.5 * (wetR100[i].ch[0] * wetR100[i].ch[0] + wetR100[i].ch[1] * wetR100[i].ch[1]);
-        }
-        const float r0L = static_cast<float>(std::sqrt(p0L / 240.0));
-        const float r0R = static_cast<float>(std::sqrt(p0R / 240.0));
-        const float r0  = 0.5f * (r0L + r0R);
-        const float r1  = static_cast<float>(std::sqrt(p1 / 240.0));
-        const float lrImb = std::fabs(r0L - r0R) / std::max({r0L, r0R, 1e-6f});
-        std::cout << "  -> Width=0% corr=" << mCorr << " | RAND=0% first5ms L=" << r0L << " R=" << r0R
-                  << " (vs RAND=100% " << r1 << ", ratio=" << (r0 / std::max(r1, 1e-6f)) << "x, imb=" << lrImb << ")" << std::endl;
-        CHECK(r0 >= 1.6f * r1, "RAND = 0% Note-On onset must deliver >= 1.6x phase-locked punch vs RAND = 100%!");
-        CHECK(lrImb < 0.20f, "RAND = 0% Note-On onset must be balanced L/R (imbalance < 20%)!");
-    }
-}
-
-void testSignalsmith16PeakResolutionPdcAndPolyBassArp() {
-    std::cout << "[TEST 15] Verifying Signalsmith 16-Peak Resolution (D2 H20), R/L/R/L Polarity, Center Prominence, PDC=1536 & 2-Note Bass+Lead Stereo..." << std::endl;
-    constexpr float kSr = 48000.0f;
-    constexpr float kTwoPi = 6.28318530717958647692f;
-    constexpr float kPi = 3.14159265358979323846f;
-
-    auto makeSaw = [&](std::vector<StereoFrame>& dst, int offset, int dur, float freqHz, float amp = 0.25f) {
-        const int maxH = static_cast<int>(0.44f * kSr / freqHz);
-        const int atk = std::min(static_cast<int>(0.001f * kSr), dur / 4);
-        for (int i = 0; i < dur; ++i) {
-            float env = 1.0f;
-            if (i < atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(i) / static_cast<float>(atk)));
-            else if (i >= dur - atk) env = 0.5f * (1.0f - std::cos(kPi * static_cast<float>(dur - 1 - i) / static_cast<float>(atk)));
-            const float t = static_cast<float>(i) / kSr;
-            float s = 0.0f;
-            for (int k = 1; k <= maxH; ++k) {
-                const float sign = (k & 1) ? 1.0f : -1.0f;
-                s += (sign / static_cast<float>(k)) * std::sin(kTwoPi * freqHz * static_cast<float>(k) * t);
-            }
-            const float v = s * (2.0f / kPi) * amp * env;
-            dst[offset + i].ch[0] += v;
-            dst[offset + i].ch[1] += v;
-        }
-    };
-
-    // 1. Verify exact PDC latency reported to FL Studio host via FHD_SetLatency at 48 kHz
-    MockFruityHost host(1501);
-    fwt::plugins::FruityUnisonPlugin uni(1501, &host);
-    uni.Dispatcher(FPD_SetSampleRate, 0, 48000);
-    std::cout << "  -> Reported FL PDC latency @ 48kHz: " << host.lastReportedLatency << " samples ("
-              << (host.lastReportedLatency / 48.0f) << " ms)" << std::endl;
-    CHECK(host.lastReportedLatency == 1536, "Mixer Audio Unison must report exact 1536-sample PDC latency @ 48 kHz via FHD_SetLatency!");
-    CHECK(uni.reportedLatencySamples() == 1536, "reportedLatencySamples() must match FHD_SetLatency!");
-
-    // 2. Verify all 16 distinct continuous voice peaks on D2 (73.41619 Hz) H20 (1468.32 Hz) at Serum Init defaults (Voices=16, Detune=25%, Blend=75%, Range=2)
-    uni.ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
-    uni.ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
-    uni.ProcessParam(fwt::plugins::kUnisonParam_UniBlend, 7500, REC_UpdateValue);
-    uni.ProcessParam(fwt::plugins::kUnisonParam_Range, 2, REC_UpdateValue);
-    uni.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
-    uni.ProcessParam(fwt::plugins::kUnisonParam_Mix, 10000, REC_UpdateValue);
-    uni.ProcessParam(fwt::plugins::kUnisonParam_Enabled, 1, REC_UpdateValue);
-
-    constexpr int kDur = 48000; // 1.0s
-    const int lat = host.lastReportedLatency;
-    std::vector<StereoFrame> dry(static_cast<size_t>(kDur + lat));
-    std::vector<StereoFrame> wet(dry.size());
-    makeSaw(dry, 0, kDur, 73.41619f, 0.25f);
-    for (size_t off = 0; off < dry.size(); off += 256) {
-        const int blk = static_cast<int>(std::min<size_t>(256, dry.size() - off));
-        uni.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(dry.data() + off)),
-                       reinterpret_cast<PWAV32FS>(wet.data() + off), blk);
-    }
-
-    // High-resolution Hann-windowed DFT across [-42c, +42c] around H20 = 1468.3238 Hz (0.20-cent grid)
-    const int i0 = lat + 9600;   // 0.20s steady-state start
-    const int winLen = 28800;    // 0.60s window
-    const double fc = 20.0 * 73.41619;
-    std::vector<double> win(static_cast<size_t>(winLen));
-    double winSum = 0.0;
-    for (int i = 0; i < winLen; ++i) {
-        const double w = 0.5 * (1.0 - std::cos(2.0 * 3.14159265358979323846 * i / (winLen - 1)));
-        win[static_cast<size_t>(i)] = w;
-        winSum += w;
-    }
-
-    struct BinPt { double cents; double magL; double magR; double mag; };
-    constexpr double cMin = -42.0, cMax = 42.0, cStep = 0.20;
-    const int nPts = static_cast<int>((cMax - cMin) / cStep) + 1;
-    std::vector<BinPt> spec(static_cast<size_t>(nPts));
-    double maxMag = 0.0;
-    for (int p = 0; p < nPts; ++p) {
-        const double cents = cMin + p * cStep;
-        const double fHz = fc * std::pow(2.0, cents / 1200.0);
-        const double omega = 2.0 * 3.14159265358979323846 * fHz / kSr;
-        const double cW = std::cos(omega), sW = std::sin(omega);
-        double cr = 1.0, ci = 0.0;
-        double reL = 0.0, imL = 0.0, reR = 0.0, imR = 0.0;
-        for (int i = 0; i < winLen; ++i) {
-            const double w = win[static_cast<size_t>(i)];
-            const double l = wet[static_cast<size_t>(i0 + i)].ch[0] * w;
-            const double r = wet[static_cast<size_t>(i0 + i)].ch[1] * w;
-            reL += l * cr; imL -= l * ci;
-            reR += r * cr; imR -= r * ci;
-            const double ncr = cr * cW - ci * sW;
-            ci = cr * sW + ci * cW;
-            cr = ncr;
-        }
-        const double mL = std::hypot(reL, imL) / (0.5 * winSum);
-        const double mR = std::hypot(reR, imR) / (0.5 * winSum);
-        const double mT = std::sqrt(0.5 * (mL * mL + mR * mR));
-        spec[static_cast<size_t>(p)] = {cents, mL, mR, mT};
-        if (mT > maxMag) maxMag = mT;
-    }
-
-    struct DetectedPeak { double cents; double db; bool isRight; };
-    std::vector<DetectedPeak> peaks;
-    for (int p = 2; p < nPts - 2; ++p) {
-        const auto& cur = spec[static_cast<size_t>(p)];
-        if (cur.mag > maxMag * 0.25 &&
-            cur.mag >= spec[static_cast<size_t>(p - 1)].mag &&
-            cur.mag >= spec[static_cast<size_t>(p + 1)].mag &&
-            cur.mag > spec[static_cast<size_t>(p - 2)].mag &&
-            cur.mag > spec[static_cast<size_t>(p + 2)].mag)
-        {
-            const double y0 = spec[static_cast<size_t>(p - 1)].mag;
-            const double y1 = cur.mag;
-            const double y2 = spec[static_cast<size_t>(p + 1)].mag;
-            const double denom = 2.0 * (y0 - 2.0 * y1 + y2);
-            const double d = (std::fabs(denom) > 1e-18) ? std::clamp((y0 - y2) / denom, -0.5, 0.5) : 0.0;
-            peaks.push_back({cur.cents + d * cStep, 20.0 * std::log10(cur.mag + 1e-18), cur.magR > cur.magL});
-        }
-    }
-
-    std::cout << "  -> D2 H20 detected peaks: " << peaks.size() << "/16" << std::endl;
-    CHECK(peaks.size() == 16, "Signalsmith Peak-Locked Unison must resolve ALL 16 distinct voice peaks on D2 H20!");
-    if (peaks.size() == 16) {
-        const double maxCents = 200.0 * std::pow(0.25, 1.25); // 35.35534c
-        double maxCentErr = 0.0;
-        int polarityOk = 0;
-        double outerSumDb = 0.0;
-        for (size_t u = 0; u < 16; ++u) {
-            const double expectedCents = (2.0 * static_cast<double>(u) / 15.0 - 1.0) * maxCents;
-            maxCentErr = std::max(maxCentErr, std::fabs(peaks[u].cents - expectedCents));
-            const bool expectRight = ((u & 1) == 0);
-            if (peaks[u].isRight == expectRight) ++polarityOk;
-            if (u != 7 && u != 8) outerSumDb += peaks[u].db;
-        }
-        const double centerDb = 0.5 * (peaks[7].db + peaks[8].db);
-        const double outerAvgDb = outerSumDb / 14.0;
-        const double centerPromDb = centerDb - outerAvgDb;
-        std::cout << "  -> Max cent err=" << maxCentErr << "c | Polarity R/L/R/L=" << polarityOk
-                  << "/16 | Center-over-Outer=" << centerPromDb << " dB (Serum target ~2.16 dB)" << std::endl;
-        CHECK(maxCentErr < 0.25, "All 16 peak frequencies must match Serum within +-0.25 cents!");
-        CHECK(polarityOk == 16, "All 16 voices must match Serum alternating R,L,R,L stereo polarity!");
-        CHECK(std::fabs(centerPromDb - 2.16) < 0.90, "Center pair prominence must match Serum Uni Blend 75% (~2.16 dB)!");
-    }
-
-    // 3. Simultaneous 2-Note Sub-Bass (32.70 Hz C1) + Mid-Lead (164.81 Hz E3) interval (unison v2 5.5..10.0s regression test)
-    {
-        MockFruityHost hPoly(1502);
-        fwt::plugins::FruityUnisonPlugin uPoly(1502, &hPoly);
-        uPoly.Dispatcher(FPD_SetSampleRate, 0, 48000);
-        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Voices, 16, REC_UpdateValue);
-        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Detune, 2500, REC_UpdateValue);
-        uPoly.ProcessParam(fwt::plugins::kUnisonParam_UniBlend, 7500, REC_UpdateValue);
-        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Width, 10000, REC_UpdateValue);
-        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Mix, 10000, REC_UpdateValue);
-        uPoly.ProcessParam(fwt::plugins::kUnisonParam_Enabled, 1, REC_UpdateValue);
-
-        constexpr int kLen = 36000;
-        const int pLat = hPoly.lastReportedLatency;
-        std::vector<StereoFrame> d2(static_cast<size_t>(kLen + pLat)), w2(d2.size());
-        makeSaw(d2, 0, kLen, 32.7032f, 0.25f);
-        makeSaw(d2, 0, kLen, 164.8138f, 0.25f);
-        for (size_t off = 0; off < d2.size(); off += 256) {
-            const int blk = static_cast<int>(std::min<size_t>(256, d2.size() - off));
-            uPoly.Eff_Render(const_cast<PWAV32FS>(reinterpret_cast<const float (*)[2]>(d2.data() + off)),
-                             reinterpret_cast<PWAV32FS>(w2.data() + off), blk);
-        }
-        double pL = 0.0, pR = 0.0, pLR = 0.0;
-        for (int i = pLat + 7200; i < pLat + kLen - 2400; ++i) {
-            const double l = w2[static_cast<size_t>(i)].ch[0];
-            const double r = w2[static_cast<size_t>(i)].ch[1];
-            pL += l * l; pR += r * r; pLR += l * r;
-        }
-        const double corr = pLR / (std::sqrt(pL * pR) + 1e-18);
-        std::cout << "  -> 2-Note Sub-Bass(32.7Hz)+Lead(164.8Hz) stereo corr=" << corr << std::endl;
-        CHECK(std::fabs(corr) < 0.25, "Simultaneous 32.7Hz sub-bass + 164.8Hz lead must stay wide stereo (|corr| < 0.25)!");
-    }
 }
 
 int main() {
@@ -4123,9 +3873,8 @@ int main() {
     testPhase5And6NativeKitAndFLVisualizers();
     testMicroFontSizesAndPerWidgetCustomization();
     testFrozenUnisonLegacyImmutability();
-    testSerum1to1AudioUnisonBassStaccatoAndChords();
-    testSignalsmith16PeakResolutionPdcAndPolyBassArp();
     testVfxUnisonUniversalVoiceMultiplierAndVitalStacks();
+    testVfxSuiteFooterSvfAndPhaseCouplingV0139();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {
