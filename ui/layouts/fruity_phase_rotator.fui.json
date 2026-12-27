@@ -3,7 +3,33 @@
   "plugin": "fruity_phase_rotator",
   "canvas": { "w": 780, "h": 440 },
   "theme": "fl_default",
+  "interiorLayers": true,
   "widgets": [
+    {
+      "id": "top_tab_strip",
+      "type": "fl.panel",
+      "rect": [0, 0, 780, 32],
+      "color": "@tabStripBg",
+      "cursor": "Arrow",
+      "z": 0,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
+      "id": "top_tab_divider",
+      "type": "fl.divider",
+      "rect": [0, 32, 780, 1],
+      "color": "@grooveDark",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
     {
       "id": "graph_panel",
       "type": "fl.panel",

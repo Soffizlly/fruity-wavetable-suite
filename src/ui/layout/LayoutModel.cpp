@@ -306,8 +306,8 @@ RectI WidgetSpec::boundingRect() const noexcept {
 bool WidgetSpec::isInteractive() const noexcept {
     if (type == "fl.panel" || type == "fl.native.panel" || type == "fl.native.bevel" ||
         type == "fl.native.label" || type == "fl.accentBar" || type == "fl.divider" ||
-        type == "fl.text" || type == "fl.sectionTitle" || type == "fl.versionCorner" ||
-        type == "pr.stereoMeter") {
+        type == "fl.gradient" || type == "fl.text" || type == "fl.sectionTitle" ||
+        type == "fl.versionCorner" || type == "pr.stereoMeter") {
         return false;
     }
     return true;
@@ -674,6 +674,107 @@ Color ThemeSpec::darkestSurfaceColor() const noexcept {
         }
     }
     return best;
+}
+
+bool upgradeLegacyInteriorLayers(LayoutDoc& doc) {
+    if (doc.interiorLayers) return false;
+    const std::string& p = doc.plugin;
+    const bool isWt = (p == "fruity_wavetable");
+    const bool isPr = (p == "fruity_phase_rotator");
+    const bool isWr = (p == "fruity_wrap");
+    const bool isUn = (p == "fruity_unison" || p == "vfx_unison");
+    const bool isPh = (p == "fruity_phat");
+    if (!isWt && !isPr && !isWr && !isUn && !isPh) return false;
+
+    const std::string chassisFolder = (doc.findFolder("folder_chassis") != nullptr) ? "folder_chassis" : "";
+    const bool lockNative = (doc.schema == "fui-layout/2");
+    std::vector<WidgetSpec> toPrepend;
+
+    auto makeBase = [&](const char* id, const char* type, RectI r, const char* color, int z) {
+        WidgetSpec w;
+        w.id = id;
+        w.type = type;
+        w.geomKind = WidgetGeometryKind::Rect;
+        w.rect = r;
+        if (color && color[0] != '\0') w.color = color;
+        w.cursor = CursorKind::Arrow;
+        w.z = z;
+        w.group = "chassis";
+        w.folderId = chassisFolder;
+        w.nativeLockedId = lockNative;
+        return w;
+    };
+    auto addStrip = [&](const char* id, RectI r, const char* color, int z) {
+        if (doc.findWidget(id) != nullptr) return;
+        auto w = makeBase(id, "fl.panel", r, color, z);
+        w.props["flatFill"] = true;
+        w.props["innerBevel"] = false;
+        toPrepend.push_back(std::move(w));
+    };
+    auto addDivider = [&](const char* id, RectI r, const char* color, int z) {
+        if (doc.findWidget(id) != nullptr) return;
+        auto w = makeBase(id, "fl.divider", r, color, z);
+        w.props["etched"] = false;
+        toPrepend.push_back(std::move(w));
+    };
+    auto addGradient = [&](const char* id, RectI r, float lx, float ly, float hi, float sh, int z) {
+        if (doc.findWidget(id) != nullptr) return;
+        auto w = makeBase(id, "fl.gradient", r, "", z);
+        w.props["lightX"] = lx;
+        w.props["lightY"] = ly;
+        w.props["highlight"] = hi;
+        w.props["shadow"] = sh;
+        toPrepend.push_back(std::move(w));
+    };
+
+    const int cw = std::max(1, doc.canvasW);
+    const int ch = std::max(1, doc.canvasH);
+    if (isWt) {
+        addStrip("top_tab_strip",     {0, 0, cw, 28},                 "@tabStripBg",   0);
+        addStrip("toolbar_strip",     {0, 28, cw, 36},                "@panelToolbar", 0);
+        addDivider("top_tab_divider", {0, 27, cw, 1},                 "@grooveDark",   2);
+        addDivider("toolbar_divider", {0, 63, cw, 1},                 "@grooveDark",   2);
+        addGradient("deck_lighting",  {0, 268, cw, std::max(1, ch - 268)}, -70.0f, 8.0f, 0.46f, 0.40f, 2);
+    } else if (isPr) {
+        addStrip("top_tab_strip",     {0, 0, cw, 32},                 "@tabStripBg",   0);
+        addDivider("top_tab_divider", {0, 32, cw, 1},                 "@grooveDark",   2);
+    } else if (isWr || isUn) {
+        addStrip("toolbar_strip",     {0, 0, cw, 36},                 "@panelToolbar", 0);
+        addDivider("toolbar_divider", {0, 35, cw, 1},                 "@grooveDark",   2);
+        addGradient("deck_lighting",  {0, 36, cw, std::max(1, ch - 36)}, -70.0f, 10.0f, 0.46f, 0.40f, 2);
+    } else if (isPh) {
+        int headerY = 142, headerH = 18, deckY = 160, deckH = 240;
+        int col1 = 88, col2 = 224, col3 = 552, col4 = 616;
+        if (const auto* vb = doc.findWidget("visual_bevel")) {
+            headerY = vb->propInt("headerY", headerY);
+            headerH = vb->propInt("headerH", headerH);
+            deckY   = vb->propInt("deckY", deckY);
+            deckH   = vb->propInt("deckH", deckH);
+            col1    = vb->propInt("col1Right", col1);
+            col2    = vb->propInt("col2Right", col2);
+            col3    = vb->propInt("col3Right", col3);
+            col4    = vb->propInt("col4Right", col4);
+        }
+        addStrip("side_bay_left",        {0, deckY, std::max(1, col1), deckH},               "@darkRight",     1);
+        addStrip("side_bay_right",       {col4, deckY, std::max(1, cw - col4), deckH},       "@darkRight",     1);
+        addDivider("side_div_left",      {col1, deckY, 1, deckH},                            "@dividerDark",   3);
+        addDivider("side_div_right",     {col4, deckY, 1, deckH},                            "@dividerDark",   3);
+        addGradient("deck_lighting",     {0, deckY, cw, deckH},                              -85.0f, 10.0f, 0.66f, 0.40f, 3);
+        addStrip("section_hdr_strip",    {0, headerY, cw, headerH},                          "@visualBevel",   4);
+        addDivider("section_hdr_top_line", {0, headerY, cw, 1},                              "@headerTopLine", 4);
+        addDivider("section_hdr_bot_line", {0, headerY + headerH - 1, cw, 1},                "@headerBotLine", 4);
+        addDivider("hdr_col_div_1",      {col1, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
+        addDivider("hdr_col_div_2",      {col2, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
+        addDivider("hdr_col_div_3",      {col3, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
+        addDivider("hdr_col_div_4",      {col4, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
+    }
+
+    if (!toPrepend.empty()) {
+        doc.widgets.insert(doc.widgets.begin(), toPrepend.begin(), toPrepend.end());
+    }
+    doc.interiorLayers = true;
+    doc.rebuildIndex();
+    return true;
 }
 
 } // namespace fwt::ui::layout

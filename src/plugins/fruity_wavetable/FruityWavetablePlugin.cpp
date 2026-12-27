@@ -168,6 +168,7 @@ void FruityWavetablePlugin::resetToHardcodedReferenceLayout() noexcept {
     m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wavetable);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
     m_rl = ResolvedWTLayout{};
     m_canvasW = kEditorWidth;
@@ -185,6 +186,9 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     r.textLabelCol    = m_themeSpec.resolveColor("@textLabel", ui::FLTheme::kTextLabel);
 
     const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
+    if (hasDocWidgets) {
+        ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
+    }
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
@@ -305,7 +309,9 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     if (const auto* w = m_layoutDoc.findWidget("mod_y_drop"))  r.modYDropStyle   = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefDropSt, 0, false);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
+        {"top_tab_strip", 0}, {"toolbar_strip", 0},
         {"panel_phase", 1}, {"panel_vfx", 1}, {"panel_out", 1},
+        {"top_tab_divider", 2}, {"toolbar_divider", 2}, {"deck_lighting", 2},
         {"lbl_link", 5}, {"title_phase", 5}, {"title_mod", 5}, {"title_out", 5},
         {"lbl_mod_x", 5}, {"lbl_mod_y", 5}, {"version_corner", 5},
         {"wave_graph", 10},
@@ -1089,24 +1095,32 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         }
     };
 
+    auto drawInteriorById = [&](const char* id) {
+        if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
+            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+        }
+    };
+
     const uint64_t kBackdropKey = 0x57545F42475F3130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 
-        // 1. Static Upper Tab Strip (#262B30) + Toolbar Strip (#2E343A)
-        c.fillRect(0, 0, m_canvasW, 28, m_rl.tabStripBgCol);
-        c.fillRect(0, 27, m_canvasW, 1, m_rl.grooveDarkCol);
-        if (!m_rl.lblHidden[0]) drawWTLabel(0, m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f);
+        // 1. Editable Interior Strips (z = 0)
+        drawInteriorById("top_tab_strip");
+        drawInteriorById("toolbar_strip");
 
-        c.fillRect(0, 28, m_canvasW, 36, m_rl.panelToolbarCol);
-        c.fillRect(0, 63, m_canvasW, 1, m_rl.grooveDarkCol);
-
-        // 2. Static Lower Ogun/Sytrus VB_PlainRounded Islands + TVectorGradient Radial Satin Lighting
+        // 2. Static Lower Ogun/Sytrus VB_PlainRounded Islands (z = 1)
         if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.panelPhase, m_rl.panelMainCol, m_rl.panelStyle[0]);
         if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.panelVfx,   m_rl.panelMainCol, m_rl.panelStyle[1]);
         if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.panelOut,   m_rl.panelMainCol, m_rl.panelStyle[2]);
-        c.applyFLVectorGradient(ui::RectI{0, 268, m_canvasW, m_canvasH - 268}, -70.0f, 8.0f, 0.46f, 0.40f);
 
+        // 3. Editable 1px Groove Dividers & TVectorGradient Radial Satin Lighting (z = 2)
+        drawInteriorById("top_tab_divider");
+        drawInteriorById("toolbar_divider");
+        drawInteriorById("deck_lighting");
+
+        // 4. Static Labels & Section Titles (z = 5)
+        if (!m_rl.lblHidden[0]) drawWTLabel(0, m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f);
         if (!m_rl.titleHidden[0]) drawWTTitle(0, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
         if (!m_rl.titleHidden[1]) drawWTTitle(1, m_rl.titleModX,   m_rl.titleModY,   m_rl.titleMod);
         if (!m_rl.titleHidden[2]) drawWTTitle(2, m_rl.titleOutX,   m_rl.titleOutY,   m_rl.titleOut);
@@ -1210,6 +1224,7 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     };
 
     static const std::unordered_set<std::string> kBuiltinIds = {
+        "top_tab_strip", "toolbar_strip", "top_tab_divider", "toolbar_divider", "deck_lighting",
         "slot_badge", "wrap_pill", "unison_pill", "zoom_pill", "enable_hit", "tab_2d", "tab_3d",
         "open_btn", "wt_dropdown", "prev_btn", "next_btn", "oct_box", "sem_box", "fin_box", "crs_box",
         "wave_graph", "panel_phase", "panel_vfx", "panel_out", "mod_x_drop", "mod_y_drop",
@@ -1266,10 +1281,6 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         const uint64_t kCustomZKey = 0x57545F5A505F3031ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
         if (!c.restoreBackdrop(kCustomZKey)) {
             c.clear(m_rl.panelMainCol);
-            c.fillRect(0, 0, m_canvasW, 28, m_rl.tabStripBgCol);
-            c.fillRect(0, 27, m_canvasW, 1, m_rl.grooveDarkCol);
-            c.fillRect(0, 28, m_canvasW, 36, m_rl.panelToolbarCol);
-            c.fillRect(0, 63, m_canvasW, 1, m_rl.grooveDarkCol);
             for (size_t k = 0; k < prefixCnt; ++k) drawOne(*zSorted[k]);
             c.saveBackdrop(kCustomZKey);
         }

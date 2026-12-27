@@ -3,7 +3,47 @@
   "plugin": "fruity_wrap",
   "canvas": { "w": 680, "h": 348 },
   "theme": "fl_default",
+  "interiorLayers": true,
   "widgets": [
+    {
+      "id": "toolbar_strip",
+      "type": "fl.panel",
+      "rect": [0, 0, 680, 36],
+      "color": "@panelToolbar",
+      "cursor": "Arrow",
+      "z": 0,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
+      "id": "toolbar_divider",
+      "type": "fl.divider",
+      "rect": [0, 35, 680, 1],
+      "color": "@grooveDark",
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "deck_lighting",
+      "type": "fl.gradient",
+      "rect": [0, 36, 680, 312],
+      "cursor": "Arrow",
+      "z": 2,
+      "group": "chassis",
+      "props": {
+        "lightX": -70,
+        "lightY": 10,
+        "highlight": 0.46,
+        "shadow": 0.4
+      }
+    },
     {
       "id": "phase_panel",
       "type": "fl.panel",

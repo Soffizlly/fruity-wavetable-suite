@@ -44,6 +44,7 @@ namespace fwt::ui::FLWidgets {
         Color textColor = 0;
         float cornerRadius = -1.0f;
         int innerBevel = -1; // -1 = default, 0 = off, 1 = on
+        bool flatFill = false;
         bool hasFont = false;
         QuickFontStyle font{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
         float textOffsetX = 0.0f;

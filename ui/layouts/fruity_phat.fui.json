@@ -3,7 +3,157 @@
   "plugin": "fruity_phat",
   "canvas": { "w": 740, "h": 400 },
   "theme": "fl_maximus",
+  "interiorLayers": true,
   "widgets": [
+    {
+      "id": "side_bay_left",
+      "type": "fl.panel",
+      "rect": [0, 160, 88, 240],
+      "color": "@darkRight",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
+      "id": "side_bay_right",
+      "type": "fl.panel",
+      "rect": [616, 160, 124, 240],
+      "color": "@darkRight",
+      "cursor": "Arrow",
+      "z": 1,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
+      "id": "side_div_left",
+      "type": "fl.divider",
+      "rect": [88, 160, 1, 240],
+      "color": "@dividerDark",
+      "cursor": "Arrow",
+      "z": 3,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "side_div_right",
+      "type": "fl.divider",
+      "rect": [616, 160, 1, 240],
+      "color": "@dividerDark",
+      "cursor": "Arrow",
+      "z": 3,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "deck_lighting",
+      "type": "fl.gradient",
+      "rect": [0, 160, 740, 240],
+      "cursor": "Arrow",
+      "z": 3,
+      "group": "chassis",
+      "props": {
+        "lightX": -85,
+        "lightY": 10,
+        "highlight": 0.66,
+        "shadow": 0.4
+      }
+    },
+    {
+      "id": "section_hdr_strip",
+      "type": "fl.panel",
+      "rect": [0, 142, 740, 18],
+      "color": "@visualBevel",
+      "cursor": "Arrow",
+      "z": 4,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false
+      }
+    },
+    {
+      "id": "section_hdr_top_line",
+      "type": "fl.divider",
+      "rect": [0, 142, 740, 1],
+      "color": "@headerTopLine",
+      "cursor": "Arrow",
+      "z": 4,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "section_hdr_bot_line",
+      "type": "fl.divider",
+      "rect": [0, 159, 740, 1],
+      "color": "@headerBotLine",
+      "cursor": "Arrow",
+      "z": 4,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "hdr_col_div_1",
+      "type": "fl.divider",
+      "rect": [88, 143, 1, 16],
+      "color": "@headerColDiv",
+      "cursor": "Arrow",
+      "z": 4,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "hdr_col_div_2",
+      "type": "fl.divider",
+      "rect": [224, 143, 1, 16],
+      "color": "@headerColDiv",
+      "cursor": "Arrow",
+      "z": 4,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "hdr_col_div_3",
+      "type": "fl.divider",
+      "rect": [552, 143, 1, 16],
+      "color": "@headerColDiv",
+      "cursor": "Arrow",
+      "z": 4,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
+    {
+      "id": "hdr_col_div_4",
+      "type": "fl.divider",
+      "rect": [616, 143, 1, 16],
+      "color": "@headerColDiv",
+      "cursor": "Arrow",
+      "z": 4,
+      "group": "chassis",
+      "props": {
+        "etched": false
+      }
+    },
     {
       "id": "visual_bevel",
       "type": "fl.panel",

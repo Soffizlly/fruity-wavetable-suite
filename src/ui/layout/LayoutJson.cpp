@@ -250,6 +250,7 @@ ParseResult<LayoutDoc> parseLayoutJson(std::string_view text) {
     doc.theme  = j.value("theme", "fl_default");
     doc.hostMode = j.value("hostMode", std::string("window"));
     if (doc.hostMode != "window" && doc.hostMode != "sampler") doc.hostMode = "window";
+    doc.interiorLayers = j.value("interiorLayers", false);
 
     if (!j.contains("canvas") || !j["canvas"].is_object()) {
         res.errorLine = findKeyLine(text, "\"canvas\"", 1);
@@ -539,6 +540,9 @@ SerializeOutput serializeLayoutJson(const LayoutDoc& doc) {
     appendLine("  \"theme\": " + escapeJson(doc.theme) + ",");
     if (!doc.hostMode.empty() && doc.hostMode != "window") {
         appendLine("  \"hostMode\": " + escapeJson(doc.hostMode) + ",");
+    }
+    if (doc.interiorLayers) {
+        appendLine("  \"interiorLayers\": true,");
     }
     if (!doc.folders.empty()) {
         appendLine("  \"folders\": [");

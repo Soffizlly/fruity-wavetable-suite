@@ -235,6 +235,7 @@ void FruityWrapPlugin::resetToHardcodedReferenceLayout() noexcept {
     m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wrap);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
     m_rl = ResolvedWrapLayout{};
     m_canvasW = kEditorWidth;
@@ -253,6 +254,9 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     r.textLabelCol    = m_themeSpec.resolveColor("@textLabel", ui::FLTheme::kTextLabel);
 
     const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
+    if (hasDocWidgets) {
+        ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
+    }
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
@@ -388,7 +392,9 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
         r.resetBtnParts = ui::layout::resolveStepButtonParts(*w, m_themeSpec, 0);
     }
     static const std::vector<std::pair<const char*, int>> kDefZ = {
+        {"toolbar_strip", 0},
         {"phase_panel", 1}, {"fm_panel", 1}, {"am_panel", 1}, {"rm_panel", 1}, {"dist_panel", 1},
+        {"toolbar_divider", 2}, {"deck_lighting", 2},
         {"lbl_link", 5}, {"lbl_from", 5}, {"lbl_range", 5},
         {"title_phase", 5}, {"title_fm", 5}, {"title_am", 5}, {"title_rm", 5}, {"title_dist", 5},
         {"version_corner", 5}, {"dist_scope", 10},
@@ -1321,6 +1327,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
     ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
     static const std::unordered_set<std::string> kBuiltinIds = {
+        "toolbar_strip", "toolbar_divider", "deck_lighting",
         "phase_panel", "fm_panel", "am_panel", "rm_panel", "dist_panel",
         "lbl_link", "lbl_from", "lbl_range", "title_phase", "title_fm", "title_am", "title_rm", "title_dist",
         "version_corner", "target_drop", "from_drop", "global_polarity_box", "reset_btn", "zoom_pill", "enable_hit",
@@ -1502,10 +1509,10 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                             py, kPolNames[m], fg, ps, ui::TextAlign::Center);
         }
     };
-    auto drawStaticToolbar = [&]() {
-        c.clear(m_rl.panelMainCol);
-        c.fillRect(0, 0, m_canvasW, 36, m_rl.panelToolbarCol);
-        c.fillRect(0, 35, m_canvasW, 1, m_rl.grooveDarkCol);
+    auto drawInteriorById = [&](const char* id) {
+        if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
+            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+        }
     };
     ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
     auto drawWrapLbl = [&](int i, float x, float y, const std::string& txt) {
@@ -1550,7 +1557,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
 
     const uint64_t kBackdropKey = 0x5752505F42473130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL) ^ (m_rl.customZOrder ? 0xA55A0001ULL : 0ULL);
     if (!c.restoreBackdrop(kBackdropKey)) {
-        drawStaticToolbar();
+        c.clear(m_rl.panelMainCol);
         if (m_rl.customZOrder) {
             for (size_t idx = 0; idx < prefixCount; ++idx) {
                 const auto* w = zOrder[idx];
@@ -1569,19 +1576,20 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 else if (id == "title_rm") drawWrapTitle(3, m_rl.titleRmX, m_rl.titleRmY, m_rl.titleRm);
                 else if (id == "title_dist") drawWrapTitle(4, m_rl.titleDistX, m_rl.titleDistY, m_rl.titleDist);
                 else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
-                else if (!kBuiltinIds.count(id)) ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0);
+                else ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
             }
-            c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, std::max(0, m_canvasH - 36)}, -70.0f, 10.0f, 0.46f, 0.40f);
         } else {
-            if (!m_rl.lblHidden[0]) drawWrapLbl(0, m_rl.lblLinkX,  m_rl.lblLinkY,  m_rl.lblLink);
-            if (!m_rl.lblHidden[1]) drawWrapLbl(1, m_rl.lblFromX,  m_rl.lblFromY,  m_rl.lblFrom);
-            if (!m_rl.lblHidden[2]) drawWrapLbl(2, m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange);
+            drawInteriorById("toolbar_strip");
             if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.phasePanel, m_rl.panelCols[0], m_rl.panelStyle[0], m_rl.panelBevel[0]);
             if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.fmPanel,    m_rl.panelCols[1], m_rl.panelStyle[1], m_rl.panelBevel[1]);
             if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.amPanel,    m_rl.panelCols[2], m_rl.panelStyle[2], m_rl.panelBevel[2]);
             if (!m_rl.panelHidden[3]) ui::layout::drawStyledFlatPanel(c, m_rl.rmPanel,    m_rl.panelCols[3], m_rl.panelStyle[3], m_rl.panelBevel[3]);
             if (!m_rl.panelHidden[4]) ui::layout::drawStyledFlatPanel(c, m_rl.distPanel,  m_rl.panelCols[4], m_rl.panelStyle[4], m_rl.panelBevel[4]);
-            c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, std::max(0, m_canvasH - 36)}, -70.0f, 10.0f, 0.46f, 0.40f);
+            drawInteriorById("toolbar_divider");
+            drawInteriorById("deck_lighting");
+            if (!m_rl.lblHidden[0]) drawWrapLbl(0, m_rl.lblLinkX,  m_rl.lblLinkY,  m_rl.lblLink);
+            if (!m_rl.lblHidden[1]) drawWrapLbl(1, m_rl.lblFromX,  m_rl.lblFromY,  m_rl.lblFrom);
+            if (!m_rl.lblHidden[2]) drawWrapLbl(2, m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange);
             if (!m_rl.titleHidden[0]) drawWrapTitle(0, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
             if (!m_rl.titleHidden[1]) drawWrapTitle(1, m_rl.titleFmX,    m_rl.titleFmY,    m_rl.titleFm);
             if (!m_rl.titleHidden[2]) drawWrapTitle(2, m_rl.titleAmX,    m_rl.titleAmY,    m_rl.titleAm);
@@ -1609,8 +1617,8 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
         for (size_t idx = prefixCount; idx < zOrder.size(); ++idx) {
             const auto* w = zOrder[idx];
             const auto& id = w->id;
-            if (!kBuiltinIds.count(id)) {
-                ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0);
+            if (!kBuiltinIds.count(id) || id == "toolbar_strip" || id == "toolbar_divider" || id == "deck_lighting") {
+                ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
             } else if (id == "phase_panel") ui::layout::drawStyledFlatPanel(c, m_rl.phasePanel, m_rl.panelCols[0], m_rl.panelStyle[0], m_rl.panelBevel[0]);
             else if (id == "fm_panel") ui::layout::drawStyledFlatPanel(c, m_rl.fmPanel, m_rl.panelCols[1], m_rl.panelStyle[1], m_rl.panelBevel[1]);
             else if (id == "am_panel") ui::layout::drawStyledFlatPanel(c, m_rl.amPanel, m_rl.panelCols[2], m_rl.panelStyle[2], m_rl.panelBevel[2]);

@@ -246,6 +246,10 @@ inline FLWidgets::ControlSurfaceStyle resolveControlSurfaceStyle(
         if (auto it = w.props.find("innerBevel"); it != w.props.end() && it->is_boolean()) {
             st.innerBevel = it->get<bool>() ? 1 : 0;
         }
+        if (auto it = w.props.find("flatFill"); it != w.props.end() && it->is_boolean()) {
+            st.flatFill = it->get<bool>();
+            st.overridden = true;
+        }
         if (auto it = w.props.find("textOffsetX"); it != w.props.end() && it->is_number()) {
             st.textOffsetX = it->get<float>(); if (st.textOffsetX != 0.0f) st.overridden = true;
         }
@@ -366,9 +370,11 @@ inline void drawStyledFlatPanel(
     const RectI& r,
     Color defaultFill,
     const FLWidgets::ControlSurfaceStyle& st,
-    bool defaultInnerBevel = true)
+    bool defaultInnerBevel = true,
+    bool defaultFlatFill = false)
 {
-    if (!st.overridden) {
+    const bool useFlat = st.overridden ? st.flatFill : defaultFlatFill;
+    if (!st.overridden && !useFlat) {
         c.drawFLFlatPanel(r.x, r.y, r.w, r.h, defaultFill, defaultInnerBevel);
         return;
     }
@@ -383,9 +389,53 @@ inline void drawStyledFlatPanel(
         if (innerBev && r.w > 6 && r.h > 6) {
             c.fillRect(r.x + 2, r.y + 1, r.w - 4, 1, FLTheme::kBevelLight);
         }
+    } else if (useFlat) {
+        c.fillRect(r.x, r.y, r.w, r.h, fill);
+        if (innerBev && r.w > 4 && r.h > 2) {
+            c.fillRect(r.x, r.y, r.w, 1, FLTheme::kBevelLight);
+        }
     } else {
         c.drawFLFlatPanel(r.x, r.y, r.w, r.h, fill, innerBev);
     }
+}
+
+inline void drawDividerWidget(
+    VectorCanvas& c,
+    const WidgetSpec& w,
+    const ThemeSpec& theme,
+    int selectedBand = 0)
+{
+    if (w.rect.w <= 0 || w.rect.h <= 0) return;
+    const Color primary = theme.resolveColor(w.color.empty() ? "@grooveDark" : w.color, FLTheme::kGrooveDark, selectedBand);
+    const std::string bevTok = !w.arcColor.empty() ? w.arcColor : w.propString("bevelColor", "@bevelLight");
+    const Color bevel = theme.resolveColor(bevTok, FLTheme::kBevelLight, selectedBand);
+    const bool horiz = (w.rect.w >= w.rect.h);
+    const int thick = horiz ? w.rect.h : w.rect.w;
+    const bool etched = w.propBool("etched", thick == 2);
+    if (horiz) {
+        if (etched && w.rect.h >= 2) {
+            c.fillRect(w.rect.x, w.rect.y, w.rect.w, 1, primary);
+            c.fillRect(w.rect.x, w.rect.y + 1, w.rect.w, w.rect.h - 1, bevel);
+        } else {
+            c.fillRect(w.rect.x, w.rect.y, w.rect.w, w.rect.h, primary);
+        }
+    } else {
+        if (etched && w.rect.w >= 2) {
+            c.fillRect(w.rect.x, w.rect.y, 1, w.rect.h, primary);
+            c.fillRect(w.rect.x + 1, w.rect.y, w.rect.w - 1, w.rect.h, bevel);
+        } else {
+            c.fillRect(w.rect.x, w.rect.y, w.rect.w, w.rect.h, primary);
+        }
+    }
+}
+
+inline void drawGradientWidget(VectorCanvas& c, const WidgetSpec& w) {
+    if (w.rect.w <= 0 || w.rect.h <= 0) return;
+    c.applyFLVectorGradient(w.rect,
+                            w.propFloat("lightX", -70.0f),
+                            w.propFloat("lightY", 10.0f),
+                            w.propFloat("highlight", 0.46f),
+                            w.propFloat("shadow", 0.40f));
 }
 
 inline FLWidgets::StepButtonParts resolveStepButtonParts(
@@ -675,8 +725,8 @@ inline FLWidgets::UnisonGraphParts resolveUnisonGraphParts(
 
 inline bool isStaticBackdropLayerType(std::string_view type) noexcept {
     return type == "fl.panel" || type == "fl.native.panel" || type == "fl.divider" ||
-           type == "fl.accentBar" || type == "fl.sectionTitle" || type == "fl.text" ||
-           type == "fl.versionCorner";
+           type == "fl.accentBar" || type == "fl.gradient" || type == "fl.sectionTitle" ||
+           type == "fl.text" || type == "fl.versionCorner";
 }
 
 // Detects whether the user changed any widget's z-order relative to its default tier

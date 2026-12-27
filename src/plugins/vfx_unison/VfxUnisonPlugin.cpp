@@ -155,6 +155,7 @@ void VfxUnisonPlugin::resetToHardcodedReferenceLayout() noexcept {
     m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_vfx_unison);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
     m_rl = ResolvedVfxUnisonLayout{};
     m_canvasW = kEditorWidth;
@@ -171,6 +172,9 @@ void VfxUnisonPlugin::resolveLayoutFromDoc() noexcept {
     r.textLabelCol    = m_themeSpec.resolveColor("@textLabel", ui::FLTheme::kTextLabel);
 
     const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
+    if (hasDocWidgets) {
+        ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
+    }
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
@@ -280,7 +284,9 @@ void VfxUnisonPlugin::resolveLayoutFromDoc() noexcept {
     if (const auto* w = m_layoutDoc.findWidget("enable_hit"))  r.enableStyle     = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
+        {"toolbar_strip", 0},
         {"core_panel", 1}, {"stereo_panel", 1}, {"motion_panel", 1},
+        {"toolbar_divider", 2}, {"deck_lighting", 2},
         {"lbl_cable", 5}, {"lbl_stack", 5}, {"lbl_mode", 5},
         {"title_unison", 5}, {"title_stereo", 5}, {"title_motion", 5}, {"version_corner", 5},
         {"voice_graph", 10},
@@ -1114,21 +1120,27 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
         else ui::FLWidgets::DrawFLSectionTitle(c, x, y, txt);
     };
 
+    auto drawInteriorById = [&](const char* id) {
+        if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
+            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+        }
+    };
+
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 
-        c.fillRect(0, 0, m_canvasW, 36, m_rl.panelToolbarCol);
-        c.fillRect(0, 35, m_canvasW, 1, m_rl.grooveDarkCol);
-
-        if (!m_rl.lblHidden[0]) drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
-        if (!m_rl.lblHidden[1]) drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
-        if (!m_rl.lblHidden[2]) drawUniLbl(2, m_rl.lblModeX,  m_rl.lblModeY,  m_rl.lblMode);
+        drawInteriorById("toolbar_strip");
 
         if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.corePanel,   m_rl.panelMainCol, m_rl.panelStyle[0]);
         if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
         if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
-        c.applyFLVectorGradient(ui::RectI{0, 36, m_canvasW, m_canvasH - 36}, -70.0f, 10.0f, 0.46f, 0.40f);
 
+        drawInteriorById("toolbar_divider");
+        drawInteriorById("deck_lighting");
+
+        if (!m_rl.lblHidden[0]) drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
+        if (!m_rl.lblHidden[1]) drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
+        if (!m_rl.lblHidden[2]) drawUniLbl(2, m_rl.lblModeX,  m_rl.lblModeY,  m_rl.lblMode);
         if (!m_rl.titleHidden[0]) drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
         if (!m_rl.titleHidden[1]) drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
         if (!m_rl.titleHidden[2]) drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
@@ -1211,8 +1223,6 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
         const uint64_t kCustomZKey = 0x5646585A505F3031ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
         if (!c.restoreBackdrop(kCustomZKey)) {
             c.clear(m_rl.panelMainCol);
-            c.fillRect(0, 0, m_canvasW, 36, m_rl.panelToolbarCol);
-            c.fillRect(0, 35, m_canvasW, 1, m_rl.grooveDarkCol);
             for (size_t k = 0; k < prefixCnt; ++k) drawOne(*zSorted[k]);
             c.saveBackdrop(kCustomZKey);
         }
@@ -1282,6 +1292,7 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
     }
 
     static const std::unordered_set<std::string> kBuiltinIds = {
+        "toolbar_strip", "toolbar_divider", "deck_lighting",
         "target_drop", "stack_drop", "mode_drop", "zoom_pill", "enable_hit",
         "core_panel", "stereo_panel", "motion_panel", "voice_graph",
         "voices_box", "range_box", "mix_box", "detune_knob", "blend_knob",

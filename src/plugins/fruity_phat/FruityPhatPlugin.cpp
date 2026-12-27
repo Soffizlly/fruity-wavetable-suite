@@ -260,6 +260,7 @@ void FruityPhatPlugin::resetToHardcodedReferenceLayout() noexcept {
     m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeMaximusTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_phat);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
     m_rl = ResolvedPhatLayout{};
     m_canvasW = kEditorWidth;
@@ -297,6 +298,9 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     r.presetPillFont     = m_themeSpec.resolveFont("presetPill", r.presetPillFont);
 
     const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
+    if (hasDocWidgets) {
+        ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
+    }
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr, ui::Color* arc = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
@@ -502,8 +506,11 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     readRect("flip_circle_btn",  r.flipCircleBtn,  &r.flipHidden);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
-        {"visual_bevel", 1}, {"center_island", 2}, {"macro_sub_island", 2}, {"active_bevel", 2},
-        {"left_toolbar_capsule", 3},
+        {"visual_bevel", 1}, {"side_bay_left", 1}, {"side_bay_right", 1},
+        {"center_island", 2}, {"macro_sub_island", 2}, {"active_bevel", 2},
+        {"left_toolbar_capsule", 3}, {"side_div_left", 3}, {"side_div_right", 3}, {"deck_lighting", 3},
+        {"section_hdr_strip", 4}, {"section_hdr_top_line", 4}, {"section_hdr_bot_line", 4},
+        {"hdr_col_div_1", 4}, {"hdr_col_div_2", 4}, {"hdr_col_div_3", 4}, {"hdr_col_div_4", 4},
         {"hdr_sidechain", 5}, {"hdr_split_input", 5}, {"hdr_dynamics", 5}, {"hdr_output", 5}, {"hdr_master", 5},
         {"lbl_source", 5}, {"lbl_mix", 5}, {"version_corner", 5},
         {"panoramic_monitor", 10}, {"dynamics_matrix", 10},
@@ -1290,7 +1297,10 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     using namespace ui;
     const uint64_t kBackdropKey = 0x4D42445F42473133ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
     static const std::unordered_set<std::string> kBuiltinIds = {
-        "visual_bevel", "left_toolbar_capsule", "opt_menu_btn", "freeze_btn", "vis_in_btn", "vis_out_btn",
+        "visual_bevel", "side_bay_left", "side_bay_right", "side_div_left", "side_div_right", "deck_lighting",
+        "section_hdr_strip", "section_hdr_top_line", "section_hdr_bot_line",
+        "hdr_col_div_1", "hdr_col_div_2", "hdr_col_div_3", "hdr_col_div_4",
+        "left_toolbar_capsule", "opt_menu_btn", "freeze_btn", "vis_in_btn", "vis_out_btn",
         "vis_ana_btn", "vis_all_btn", "speed_slider", "panoramic_monitor", "active_bevel",
         "center_island", "macro_sub_island", "dynamics_matrix",
         "hdr_sidechain", "hdr_split_input", "hdr_dynamics", "hdr_output", "hdr_master",
@@ -1428,7 +1438,11 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         const size_t prefixCount = ui::layout::computeStaticPrefixCount(zOrder);
         auto drawOne = [&](const ui::layout::WidgetSpec& w) {
             const auto& id = w.id;
-            if (!kBuiltinIds.count(id)) {
+            if (!kBuiltinIds.count(id) ||
+                id == "side_bay_left" || id == "side_bay_right" ||
+                id == "side_div_left" || id == "side_div_right" || id == "deck_lighting" ||
+                id == "section_hdr_strip" || id == "section_hdr_top_line" || id == "section_hdr_bot_line" ||
+                id == "hdr_col_div_1" || id == "hdr_col_div_2" || id == "hdr_col_div_3" || id == "hdr_col_div_4") {
                 ui::layout::LayoutRenderer::renderSingleWidget(c, w, m_themeSpec, m_selectedBand);
             } else if (id == "visual_bevel") c.fillRect(m_rl.visualBevel.x, m_rl.visualBevel.y, m_rl.visualBevel.w, m_rl.visualBevel.h, m_rl.visualBevelCol);
             else if (id == "center_island") c.fillRoundedRect(static_cast<float>(m_rl.centerIsland.x), static_cast<float>(m_rl.centerIsland.y), static_cast<float>(m_rl.centerIsland.w), static_cast<float>(m_rl.centerIsland.h), 5.0f, m_rl.centerIslandCol);
@@ -1504,24 +1518,18 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
         const uint64_t kZKey = kBackdropKey ^ 0x4488CC11ULL;
         if (!c.restoreBackdrop(kZKey)) {
             c.clear(m_rl.synthPanelCol);
-            c.fillRect(0, m_rl.deckY, m_rl.col1Right, m_rl.deckH, m_rl.darkRightCol);
-            c.fillRect(m_rl.col4Right, m_rl.deckY, m_canvasW - m_rl.col4Right, m_rl.deckH, m_rl.darkRightCol);
-            c.fillRect(m_rl.col1Right, m_rl.deckY, 1, m_rl.deckH, m_rl.dividerDarkCol);
-            c.fillRect(m_rl.col4Right, m_rl.deckY, 1, m_rl.deckH, m_rl.dividerDarkCol);
-            c.applyFLVectorGradient(RectI{0, m_rl.deckY, m_canvasW, m_rl.deckH}, -85.0f, 10.0f, 0.66f, 0.40f);
-            c.fillRect(0, m_rl.headerY, m_canvasW, m_rl.headerH, m_rl.visualBevelCol);
-            c.fillRect(0, m_rl.headerY, m_canvasW, 1, m_rl.headerTopLineCol);
-            c.fillRect(0, m_rl.headerY + m_rl.headerH - 1, m_canvasW, 1, m_rl.headerBotLineCol);
-            c.fillRect(m_rl.col1Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
-            c.fillRect(m_rl.col2Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
-            c.fillRect(m_rl.col3Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
-            c.fillRect(m_rl.col4Right, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
             for (size_t idx = 0; idx < prefixCount; ++idx) drawOne(*zOrder[idx]);
             c.saveBackdrop(kZKey);
         }
         for (size_t idx = prefixCount; idx < zOrder.size(); ++idx) drawOne(*zOrder[idx]);
         return;
     }
+
+    auto drawInteriorById = [&](const char* id) {
+        if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
+            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, m_selectedBand, false);
+        }
+    };
 
     if (!c.restoreBackdrop(kBackdropKey)) {
         // 1. Static Base Maximus SynthPanel (#566065) + Fruity Limiter / Maximus Recessed Bevel Surfaces
@@ -1532,10 +1540,9 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
             c.fillRect(m_rl.visualBevel.x, m_rl.visualBevel.y,
                        m_rl.visualBevel.w, m_rl.visualBevel.h, m_rl.visualBevelCol);
 
-        // Maximus DarkRightBevel (#3E4546) outer side bays (Col 1 SIDECHAIN & Col 5 MASTER)
-        c.fillRect(0, m_rl.deckY, m_rl.col1Right, m_rl.deckH, m_rl.darkRightCol);
-        c.fillRect(m_rl.col4Right, m_rl.deckY,
-                   m_canvasW - m_rl.col4Right, m_rl.deckH, m_rl.darkRightCol);
+        // Editable Maximus DarkRightBevel outer side bays (Col 1 SIDECHAIN & Col 5 MASTER)
+        drawInteriorById("side_bay_left");
+        drawInteriorById("side_bay_right");
 
         // Authentic Fruity Limiter EnvSettingsBevel Floating Rounded Island (#424C52 VB_PlainRounded)
         if (!m_rl.centerIslandHidden)
@@ -1561,30 +1568,23 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
                               static_cast<float>(m_rl.activeBevel.h),
                               4.0f, m_rl.activeBevelCol);
 
-        // Crisp 1px Maximus vertical groove dividers on side bays
-        c.fillRect(m_rl.col1Right, m_rl.deckY, 1, m_rl.deckH, m_rl.dividerDarkCol);
-        c.fillRect(m_rl.col4Right, m_rl.deckY, 1, m_rl.deckH, m_rl.dividerDarkCol);
+        // Editable 1px Maximus vertical groove dividers & VectorGradient1 Radial Metallic Spotlight
+        drawInteriorById("side_div_left");
+        drawInteriorById("side_div_right");
+        drawInteriorById("deck_lighting");
 
-        // Authentic Maximus VectorGradient1 Radial Metallic Spotlight across Lower Hardware Deck
-        c.applyFLVectorGradient(RectI{0, m_rl.deckY, m_canvasW, m_rl.deckH},
-                                -85.0f, 10.0f, 0.66f, 0.40f);
+        // 2. Editable Fruity Limiter 18px Upright Section Header Strip & 1px Lines
+        drawInteriorById("section_hdr_strip");
+        drawInteriorById("section_hdr_top_line");
+        drawInteriorById("section_hdr_bot_line");
+        drawInteriorById("hdr_col_div_1");
+        drawInteriorById("hdr_col_div_2");
+        drawInteriorById("hdr_col_div_3");
+        drawInteriorById("hdr_col_div_4");
 
-        // 2. Fruity Limiter 18px Upright Section Header Strip (y = 142..160, #2B3136)
-        c.fillRect(0, m_rl.headerY, m_canvasW, m_rl.headerH, m_rl.visualBevelCol);
-        c.fillRect(0, m_rl.headerY, m_canvasW, 1, m_rl.headerTopLineCol);
-        c.fillRect(0, m_rl.headerY + m_rl.headerH - 1, m_canvasW, 1, m_rl.headerBotLineCol);
-
-        auto drawSectionHdr = [&](int idx, int x1, bool drawRightDiv) {
+        for (int idx = 0; idx < 5; ++idx) {
             if (!m_rl.hdrHidden[idx]) drawHdrAt(idx);
-            if (drawRightDiv) {
-                c.fillRect(x1, m_rl.headerY + 1, 1, m_rl.headerH - 2, m_rl.headerColDivCol);
-            }
-        };
-        drawSectionHdr(0, m_rl.col1Right, true);
-        drawSectionHdr(1, m_rl.col2Right, true);
-        drawSectionHdr(2, m_rl.col3Right, true);
-        drawSectionHdr(3, m_rl.col4Right, true);
-        drawSectionHdr(4, kEditorWidth,   false);
+        }
 
         if (!m_rl.capsuleHidden)
             c.fillRoundedRect(static_cast<float>(m_rl.leftToolbarCapsule.x),

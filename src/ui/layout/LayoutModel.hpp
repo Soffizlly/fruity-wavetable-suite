@@ -136,6 +136,7 @@ struct LayoutDoc {
     int canvasH = 440;
     std::string theme = "fl_default";
     std::string hostMode = "window"; // "window" or "sampler" (FPF_NoWindow | FPF_UseSampler)
+    bool interiorLayers = false;     // true once chassis strips/dividers/lighting are materialized as layers
     std::vector<FolderSpec> folders;
     std::vector<WidgetSpec> widgets;
 
@@ -162,5 +163,7 @@ const char* cursorKindToString(CursorKind k) noexcept;
 bool parseCursorKind(std::string_view s, CursorKind& out) noexcept;
 const char* quickFontFaceToString(QuickFontFace f) noexcept;
 bool parseQuickFontFace(std::string_view s, QuickFontFace& out) noexcept;
+// Materializes legacy hardcoded chassis strips/dividers/lighting as editable widgets for the 6 active suite plugins.
+bool upgradeLegacyInteriorLayers(LayoutDoc& doc);
 
 } // namespace fwt::ui::layout

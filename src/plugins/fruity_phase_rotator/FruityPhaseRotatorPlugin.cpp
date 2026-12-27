@@ -1099,6 +1099,7 @@ void FruityPhaseRotatorPlugin::resetToHardcodedReferenceLayout() noexcept {
     m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_phase_rotator);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
+    ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
     m_rl = ResolvedPRLayout{};
     m_canvasW = kEditorWidth;
@@ -1154,6 +1155,9 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
     };
 
     const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
+    if (hasDocWidgets) {
+        ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
+    }
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hiddenOut = nullptr, std::string* lblOut = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
@@ -1442,7 +1446,9 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
     readRect("stereo_meter", r.meterRect, &r.meterHidden);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
+        {"top_tab_strip", 0},
         {"graph_panel", 1}, {"rack_panel", 1}, {"band_panel", 1}, {"mod_panel", 1}, {"master_panel", 1},
+        {"top_tab_divider", 2},
         {"mod_divider", 5}, {"peq_graph", 10}, {"band_rack", 10},
         {"prev_preset_btn", 20}, {"preset_drop", 20}, {"next_preset_btn", 20},
         {"tab_delay", 20}, {"tab_phase", 20}, {"tab_impulse", 20},
@@ -1513,9 +1519,13 @@ float FruityPhaseRotatorPlugin::plotYToAmountStages(float py) const noexcept {
 }
 
 void FruityPhaseRotatorPlugin::drawStaticBackdrop(ui::VectorCanvas& c, const dsp::PhaseRotatorParams& ep) {
+    auto drawInteriorById = [&](const char* id) {
+        if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
+            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, m_selectedBand, false);
+        }
+    };
     c.clear(m_rl.panelToolbar);
-    c.fillRect(0, 0, m_canvasW, 32, m_rl.tabStripBg);
-    c.fillRect(0, 32, m_canvasW, 1, m_rl.grooveDark);
+    drawInteriorById("top_tab_strip");
 
     // Main panels
     if (!m_rl.graphPanelHidden)  ui::layout::drawStyledFlatPanel(c, m_rl.graphPanel,  m_rl.graphPanelCol,  m_rl.panelStyle[0], m_rl.graphPanelBevel);
@@ -1524,10 +1534,16 @@ void FruityPhaseRotatorPlugin::drawStaticBackdrop(ui::VectorCanvas& c, const dsp
     if (!m_rl.modPanelHidden)    ui::layout::drawStyledFlatPanel(c, m_rl.modPanel,    m_rl.modPanelCol,    m_rl.panelStyle[3], m_rl.modPanelBevel);
     if (!m_rl.masterPanelHidden) ui::layout::drawStyledFlatPanel(c, m_rl.masterPanel, m_rl.masterPanelCol, m_rl.panelStyle[4], m_rl.masterPanelBevel);
 
+    drawInteriorById("top_tab_divider");
+
     // Subtle divider inside Mod panel between Sub-Safe/Pitch & Env/LFO
     if (!m_rl.modDividerHidden) {
-        c.fillRect(m_rl.modDivider.x, m_rl.modDivider.y, 1, m_rl.modDivider.h, m_rl.grooveDark);
-        c.fillRect(m_rl.modDivider.x + 1, m_rl.modDivider.y, 1, m_rl.modDivider.h, m_rl.bevelLight);
+        if (const auto* mw = m_layoutDoc.findWidget("mod_divider")) {
+            ui::layout::drawDividerWidget(c, *mw, m_themeSpec, m_selectedBand);
+        } else {
+            c.fillRect(m_rl.modDivider.x, m_rl.modDivider.y, 1, m_rl.modDivider.h, m_rl.grooveDark);
+            c.fillRect(m_rl.modDivider.x + 1, m_rl.modDivider.y, 1, m_rl.modDivider.h, m_rl.bevelLight);
+        }
     }
 
     // Static knob bodies (fast High-DPI backdrop caching)
@@ -2026,6 +2042,7 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
     }
 
     static const std::unordered_set<std::string> kBuiltinIds = {
+        "top_tab_strip", "top_tab_divider",
         "prev_preset_btn", "preset_drop", "next_preset_btn", "tab_delay", "tab_phase", "tab_impulse",
         "heatmap_btn", "sc_pill", "zoom_pill", "enable_led", "version_corner",
         "graph_panel", "peq_graph", "rack_panel", "band_rack",
@@ -2061,14 +2078,14 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
         };
         auto drawOne = [&](const ui::layout::WidgetSpec& w) {
             const auto& id = w.id;
-            if (!kBuiltinIds.count(id)) {
+            if (!kBuiltinIds.count(id) || id == "top_tab_strip" || id == "top_tab_divider") {
                 ui::layout::LayoutRenderer::renderSingleWidget(canvas, w, m_themeSpec, m_selectedBand);
             } else if (id == "graph_panel") ui::layout::drawStyledFlatPanel(canvas, m_rl.graphPanel, m_rl.graphPanelCol, m_rl.panelStyle[0], m_rl.graphPanelBevel);
             else if (id == "rack_panel") ui::layout::drawStyledFlatPanel(canvas, m_rl.rackPanel, m_rl.rackPanelCol, m_rl.panelStyle[1], m_rl.rackPanelBevel);
             else if (id == "band_panel") ui::layout::drawStyledFlatPanel(canvas, m_rl.bandPanel, m_rl.bandPanelCol, m_rl.panelStyle[2], m_rl.bandPanelBevel);
             else if (id == "mod_panel") ui::layout::drawStyledFlatPanel(canvas, m_rl.modPanel, m_rl.modPanelCol, m_rl.panelStyle[3], m_rl.modPanelBevel);
             else if (id == "master_panel") ui::layout::drawStyledFlatPanel(canvas, m_rl.masterPanel, m_rl.masterPanelCol, m_rl.panelStyle[4], m_rl.masterPanelBevel);
-            else if (id == "mod_divider") { canvas.fillRect(m_rl.modDivider.x, m_rl.modDivider.y, 1, m_rl.modDivider.h, m_rl.grooveDark); canvas.fillRect(m_rl.modDivider.x + 1, m_rl.modDivider.y, 1, m_rl.modDivider.h, m_rl.bevelLight); }
+            else if (id == "mod_divider") ui::layout::drawDividerWidget(canvas, w, m_themeSpec, m_selectedBand);
             else if (id == "peq_graph") drawGraph(canvas, ep);
             else if (id == "band_rack") drawRightRack(canvas, ep);
             else if (id == "prev_preset_btn") ui::FLWidgets::DrawFLStepButton(canvas, m_rl.prevPresetBtn, m_rl.prevLbl, false, m_rl.prevBtnParts.overridden ? &m_rl.prevBtnParts : nullptr);
@@ -2141,8 +2158,6 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
         const uint64_t zKey = key ^ 0x99335577ULL;
         if (!canvas.restoreBackdrop(zKey)) {
             canvas.clear(m_rl.panelToolbar);
-            canvas.fillRect(0, 0, m_canvasW, 32, m_rl.tabStripBg);
-            canvas.fillRect(0, 32, m_canvasW, 1, m_rl.grooveDark);
             for (size_t idx = 0; idx < prefixCount; ++idx) drawOne(*zOrder[idx]);
             canvas.saveBackdrop(zKey);
         }

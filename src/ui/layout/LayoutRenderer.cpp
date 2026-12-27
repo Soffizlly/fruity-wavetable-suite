@@ -99,14 +99,13 @@ void drawSingleWidget(VectorCanvas& canvas,
         const auto ps = resolveControlSurfaceStyle(w, theme, hdrSt, state.selectedBand, true);
         drawStyledFlatPanel(canvas, w.rect,
                             w.color.empty() ? theme.resolveColor("@panelMain", FLTheme::kPanelMain) : baseCol,
-                            ps, w.propBool("innerBevel", true));
+                            ps, w.propBool("innerBevel", true), w.propBool("flatFill", false));
     } else if (w.type == "fl.accentBar") {
         canvas.fillRect(w.rect.x, w.rect.y, w.rect.w, w.rect.h, accent);
     } else if (w.type == "fl.divider") {
-        canvas.fillRect(w.rect.x, w.rect.y, 1, w.rect.h, theme.resolveColor("@grooveDark", FLTheme::kGrooveDark));
-        if (w.rect.w >= 2) {
-            canvas.fillRect(w.rect.x + 1, w.rect.y, 1, w.rect.h, theme.resolveColor("@bevelLight", FLTheme::kBevelLight));
-        }
+        drawDividerWidget(canvas, w, theme, state.selectedBand);
+    } else if (w.type == "fl.gradient") {
+        drawGradientWidget(canvas, w);
     } else if (w.type == "fl.knob" || w.type == "fl.native.wheel") {
         const float norm = state.getNorm(w.bind.param, 0.5f);
         const auto lblSt = resolveKnobLabelStyle(w, theme, state.selectedBand);
@@ -1036,7 +1035,8 @@ std::string LayoutRenderer::generateDelphiDfmPreview(const LayoutDoc& doc, const
         if (t == "fl.native.slider") return "TVectorSlider";
         if (t == "fl.native.digiwheel" || t == "fl.digiWheel" || t == "fl.burgundyReadout" || t == "fl.ogunReadout") return "TVectorDigiWheel";
         if (t == "fl.native.checkbox" || t == "fl.checkbox") return "TVectorCheckBox";
-        if (t == "fl.native.bevel" || t == "fl.native.panel" || t == "fl.panel") return "TVectorBevel";
+        if (t == "fl.native.bevel" || t == "fl.native.panel" || t == "fl.panel" || t == "fl.divider" || t == "fl.accentBar") return "TVectorBevel";
+        if (t == "fl.gradient") return "TVectorGradient";
         if (t == "fl.native.button" || t == "fl.pill" || t == "fl.stepButton" || t == "fl.circleBtn") return "TQuickBtn";
         if (t == "fl.native.label" || t == "fl.text" || t == "fl.sectionTitle") return "TQuickLabel";
         if (t == "fl.native.keyboard") return "TQuickVectorMIDIKb";
