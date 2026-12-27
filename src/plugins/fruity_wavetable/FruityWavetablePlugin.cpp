@@ -184,11 +184,14 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     r.accentCol       = m_themeSpec.resolveColor("@accent", ui::FLTheme::kFLAmber);
     r.textLabelCol    = m_themeSpec.resolveColor("@textLabel", ui::FLTheme::kTextLabel);
 
+    const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readPt = [&](const char* id, float& px, float& py, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr) {
@@ -197,6 +200,8 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readKnob = [&](const char* id, int i) {
@@ -208,6 +213,8 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
             r.knobHasStyle[i] = m_themeSpec.resolveWidgetKnobStyle(*w, r.knobStyle[i]);
             r.knobLblStyle[i] = ui::layout::resolveKnobLabelStyle(*w, m_themeSpec, 0);
             r.knobMagnet[i]   = w->magnet;
+        } else if (hasDocWidgets) {
+            r.knobHidden[i] = true;
         }
     };
 
@@ -1276,8 +1283,9 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
     if (!m_rl.topHidden[3] || !m_rl.topHidden[4])
         ui::FLWidgets::DrawFLTopEnableAndZoom(
-            c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom,
-            m_rl.enableHit, enabled, m_hoverEnable,
+            c,
+            m_rl.topHidden[3] ? ui::RectI{} : m_rl.zoomPill, m_window.userScale(), m_rl.topHidden[3] ? false : m_hoverZoom,
+            m_rl.topHidden[4] ? ui::RectI{} : m_rl.enableHit, enabled, m_rl.topHidden[4] ? false : m_hoverEnable,
             m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
             m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
 
@@ -1331,9 +1339,9 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
     if (button == ui::MouseButton::Right) {
         if (pid >= 0) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), pid);
-        } else if (m_rl.enableHit.contains(x, y)) {
+        } else if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kWTParam_Enabled);
-        } else if (m_rl.graph.contains(x, y)) {
+        } else if (!m_rl.graphHidden && m_rl.graph.contains(x, y)) {
             m_view3D = !m_view3D;
             m_window.requestRepaint();
         }
@@ -1347,27 +1355,27 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
 
     if (button != ui::MouseButton::Left) return;
 
-    if (m_rl.enableHit.contains(x, y)) {
+    if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
         setParamFromUI(kWTParam_Enabled, m_params[kWTParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (m_rl.zoomPill.contains(x, y)) {
+    if (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) {
         m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.bottom());
         return;
     }
 
-    if (m_rl.tab2D.contains(x, y)) {
+    if (!m_rl.topHidden[5] && m_rl.tab2D.contains(x, y)) {
         m_view3D = false;
         m_window.requestRepaint();
         return;
     }
-    if (m_rl.tab3D.contains(x, y)) {
+    if (!m_rl.topHidden[6] && m_rl.tab3D.contains(x, y)) {
         m_view3D = true;
         m_window.requestRepaint();
         return;
     }
 
-    if (m_rl.wrapPill.contains(x, y)) {
+    if (!m_rl.topHidden[1] && m_rl.wrapPill.contains(x, y)) {
         bool claimed = link::FruityLinkHub::Instance().claimModuleForWavetable(m_instanceUid, link::LinkRole::Wrap);
         if (m_host) {
             char msg[128]{};
@@ -1380,7 +1388,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         m_window.requestRepaint();
         return;
     }
-    if (m_rl.unisonPill.contains(x, y)) {
+    if (!m_rl.topHidden[2] && m_rl.unisonPill.contains(x, y)) {
         bool claimed = link::FruityLinkHub::Instance().claimModuleForWavetable(m_instanceUid, link::LinkRole::Unison);
         if (m_host) {
             char msg[128]{};
@@ -1393,7 +1401,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         return;
     }
 
-    if (m_rl.slotBadge.contains(x, y) && m_host) {
+    if (!m_rl.topHidden[0] && m_rl.slotBadge.contains(x, y) && m_host) {
         char editBuf[256]{};
         std::snprintf(editBuf, sizeof(editBuf), "%s", m_instanceLabel.c_str());
         int dummyColor = -1;
@@ -1407,7 +1415,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         return;
     }
 
-    if (m_rl.openBtn.contains(x, y)) {
+    if (!m_rl.barHidden[0] && m_rl.openBtn.contains(x, y)) {
         std::string chosen = m_window.openWavFileDialog(defaultWavetableLibraryDir());
         if (!chosen.empty()) {
             loadWavetableFromFile(chosen);
@@ -1415,15 +1423,15 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         }
         return;
     }
-    if (m_rl.prevBtn.contains(x, y)) {
+    if (!m_rl.barHidden[2] && m_rl.prevBtn.contains(x, y)) {
         stepLibraryWavetable(-1);
         return;
     }
-    if (m_rl.nextBtn.contains(x, y)) {
+    if (!m_rl.barHidden[3] && m_rl.nextBtn.contains(x, y)) {
         stepLibraryWavetable(+1);
         return;
     }
-    if (m_rl.wtDropdown.contains(x, y)) {
+    if (!m_rl.barHidden[1] && m_rl.wtDropdown.contains(x, y)) {
         // Refresh library listing so newly dropped folders/wavetables appear immediately
         std::string prevPath = (m_libraryIndex >= 0 && m_libraryIndex < static_cast<int>(m_library.entries().size()))
             ? m_library.entries()[static_cast<size_t>(m_libraryIndex)].fullPath
@@ -1585,7 +1593,7 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         return;
     }
 
-    if (m_rl.graph.contains(x, y)) {
+    if (!m_rl.graphHidden && m_rl.graph.contains(x, y)) {
         m_scrubbingViewer = true;
         m_dragStartY = y;
         m_dragStartNorm = core::NormalizeParam(
@@ -1667,8 +1675,8 @@ void FruityWavetablePlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
     }
 
     int hov = hitTestParam(x, y);
-    bool hovEn = m_rl.enableHit.contains(x, y);
-    bool hovZm = m_rl.zoomPill.contains(x, y);
+    bool hovEn = !m_rl.topHidden[4] && m_rl.enableHit.contains(x, y);
+    bool hovZm = !m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y);
     if (hov != m_hoveredParam || hovEn != m_hoverEnable || hovZm != m_hoverZoom) {
         m_hoveredParam = hov;
         m_hoverEnable  = hovEn;
@@ -1690,7 +1698,7 @@ void FruityWavetablePlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyM
 
 void FruityWavetablePlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
     int pid = hitTestParam(x, y);
-    if (pid < 0 && m_rl.graph.contains(x, y)) pid = kWTParam_WtPos;
+    if (pid < 0 && !m_rl.graphHidden && m_rl.graph.contains(x, y)) pid = kWTParam_WtPos;
     if (pid >= 0) {
         const auto& spec = kParamSpecs[pid];
         int cur = m_params[pid].load();

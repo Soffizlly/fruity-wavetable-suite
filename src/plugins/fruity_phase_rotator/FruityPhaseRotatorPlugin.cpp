@@ -1153,11 +1153,14 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
         if (itA != w->props.end() && itA->is_number()) st.aspect = std::clamp(itA->get<float>(), 0.4f, 2.0f);
     };
 
+    const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hiddenOut = nullptr, std::string* lblOut = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
             if (hiddenOut) *hiddenOut = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lblOut && !w->label.empty()) *lblOut = w->label;
+        } else if (hasDocWidgets && hiddenOut) {
+            *hiddenOut = true;
         }
     };
     auto readPanel = [&](const char* id, ui::RectI& dst, bool& hid, ui::Color& col, bool& bevel) {
@@ -1166,6 +1169,8 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
             hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (!w->color.empty()) col = m_themeSpec.resolveColor(w->color, r.panelMain);
             bevel = w->propBool("innerBevel", bevel);
+        } else if (hasDocWidgets) {
+            hid = true;
         }
     };
     auto readKnob = [&](const char* id, float& cx, float& cy, float& rad, float& readY, bool* hiddenOut = nullptr,
@@ -1191,6 +1196,8 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
             if (magOut) *magOut = w->magnet;
             if (useSelOut) *useSelOut = (w->arcColor.empty() || w->arcColor == "@band.selected");
             if (colOut) *colOut = m_themeSpec.resolveColor(w->arcColor, r.accent);
+        } else if (hasDocWidgets && hiddenOut) {
+            *hiddenOut = true;
         }
     };
 
@@ -1241,10 +1248,12 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
             r.versionX = w->posX;
             r.versionY = w->posY;
         }
-        r.versionHidden = w->hidden;
+        r.versionHidden = m_layoutDoc.isWidgetEffectivelyHidden(*w);
         r.versionTextOverride = w->label;
         if (!w->color.empty()) r.versionText = m_themeSpec.resolveColor(w->color, r.versionText);
         applyFontOverrides(w, r.versionStyle);
+    } else if (hasDocWidgets) {
+        r.versionHidden = true;
     }
 
     // Graph & Rack
@@ -1272,7 +1281,9 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
                 }
             }
         }
-        r.peqGraphHidden = w->hidden;
+        r.peqGraphHidden = m_layoutDoc.isWidgetEffectivelyHidden(*w);
+    } else if (hasDocWidgets) {
+        r.peqGraphHidden = true;
     }
     readPanel("rack_panel", r.rackPanel, r.rackPanelHidden, r.rackPanelCol, r.rackPanelBevel);
     if (const auto* w = m_layoutDoc.findWidget("band_rack")) {
@@ -1349,6 +1360,8 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
             }
         }
         r.bandRackHidden = m_layoutDoc.isWidgetEffectivelyHidden(*w);
+    } else if (hasDocWidgets) {
+        r.bandRackHidden = true;
     }
 
     // Band Inspector
@@ -1364,7 +1377,9 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
             r.bandTitleCol = m_themeSpec.resolveColor(w->color, 0);
         }
         applyFontOverrides(w, r.bandTitleStyle);
-        r.bandTitleHidden = w->hidden;
+        r.bandTitleHidden = m_layoutDoc.isWidgetEffectivelyHidden(*w);
+    } else if (hasDocWidgets) {
+        r.bandTitleHidden = true;
     }
     readRect("band_on_btn",   r.bandOnBtn,   &r.bandOnHidden,   &r.bandOnLbl);
     readRect("band_solo_btn", r.bandSoloBtn, &r.bandSoloHidden, &r.bandSoloLbl);
@@ -1402,6 +1417,8 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
         r.modDstCaptionY = w->propFloat("captionY", r.modDstCaptionY);
         r.modDstCaption = w->propString("caption", r.modDstCaption);
         r.modDstHidden = m_layoutDoc.isWidgetEffectivelyHidden(*w);
+    } else if (hasDocWidgets) {
+        r.modDstHidden = true;
     }
 
     // Master Bay
@@ -1415,6 +1432,8 @@ void FruityPhaseRotatorPlugin::resolveLayoutFromDoc() noexcept {
         if (!w->color.empty()) r.masterTitleCol = m_themeSpec.resolveColor(w->color, r.masterTitleCol);
         applyFontOverrides(w, r.masterTitleStyle);
         r.masterTitleHidden = m_layoutDoc.isWidgetEffectivelyHidden(*w);
+    } else if (hasDocWidgets) {
+        r.masterTitleHidden = true;
     }
     readRect("ceil_btn",     r.ceilBtn,   &r.ceilHidden, &r.ceilLbl);
     readRect("dc_btn",       r.dcBtn,     &r.dcHidden,   &r.dcLbl);
@@ -2160,9 +2179,10 @@ void FruityPhaseRotatorPlugin::onRender(ui::VectorCanvas& canvas) {
     if (!m_rl.versionHidden)
         ui::FLWidgets::DrawFLVersionCorner(canvas, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionText,
                                            m_rl.versionTextOverride, &m_rl.versionStyle);
-    if (!m_rl.topHidden[8] && !m_rl.topHidden[9]) {
-        ui::FLWidgets::DrawFLTopEnableAndZoom(canvas, m_rl.zoomPill, m_window.userScale(), false,
-                                              m_rl.enableHit, ep.enabled, false,
+    if (!m_rl.topHidden[8] || !m_rl.topHidden[9]) {
+        ui::FLWidgets::DrawFLTopEnableAndZoom(canvas,
+                                              m_rl.topHidden[8] ? ui::RectI{} : m_rl.zoomPill, m_window.userScale(), false,
+                                              m_rl.topHidden[9] ? ui::RectI{} : m_rl.enableHit, ep.enabled, false,
                                               m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
                                               m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
     }
@@ -2224,7 +2244,7 @@ int FruityPhaseRotatorPlugin::hitTestKnob(int x, int y) const noexcept {
 }
 
 int FruityPhaseRotatorPlugin::hitTestToken(int x, int y, const dsp::PhaseRotatorParams& ep) const noexcept {
-    if (m_viewMode == PhaseRotatorViewMode::Impulse) return -1;
+    if (m_rl.peqGraphHidden || m_viewMode == PhaseRotatorViewMode::Impulse) return -1;
     // Check selected band first so overlapping tokens prioritize the active one
     for (int pass = 0; pass < 2; ++pass) {
         for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
@@ -2240,7 +2260,9 @@ int FruityPhaseRotatorPlugin::hitTestToken(int x, int y, const dsp::PhaseRotator
 }
 
 int FruityPhaseRotatorPlugin::hitTestFader(int x, int y) const noexcept {
+    if (m_rl.bandRackHidden) return -1;
     for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
+        if (m_rl.rackBands[static_cast<size_t>(b)].hidden) continue;
         if (stripFaderRect(b).contains(x, y)) return b;
     }
     return -1;
@@ -2338,27 +2360,30 @@ void FruityPhaseRotatorPlugin::onMouseDown(int x, int y, ui::MouseButton button,
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), hitKnob);
             return;
         }
-        for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
-            if (stripHeaderRect(b).contains(x, y)) {
-                toggleBandSolo(b);
-                return;
-            }
-            if (stripTopoRect(b).contains(x, y)) {
-                core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(b, kPRBand_Topology));
-                return;
+        if (!m_rl.bandRackHidden) {
+            for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
+                if (m_rl.rackBands[static_cast<size_t>(b)].hidden) continue;
+                if (stripHeaderRect(b).contains(x, y)) {
+                    toggleBandSolo(b);
+                    return;
+                }
+                if (stripTopoRect(b).contains(x, y)) {
+                    core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(b, kPRBand_Topology));
+                    return;
+                }
             }
         }
         // Phase 1: Close ALL right-click context menu gaps!
-        if (m_rl.bandOnBtn.contains(x, y))   { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(m_selectedBand, kPRBand_Enable)); return; }
-        if (m_rl.bandPolBtn.contains(x, y))  { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(m_selectedBand, kPRBand_Polarity)); return; }
-        if (m_rl.bandSnapBtn.contains(x, y)) { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_NoteSnap); return; }
-        if (m_rl.topoDrop.contains(x, y))    { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(m_selectedBand, kPRBand_Topology)); return; }
-        if (m_rl.routingDrop.contains(x, y)) { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_Routing); return; }
-        if (m_rl.modOptBtn.contains(x, y))   { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), m_modTab == 0 ? kPRParam_EnvUseSidechain : kPRParam_LfoShape); return; }
-        if (m_rl.enableHit.contains(x, y))   { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_Enabled); return; }
-        if (m_rl.ceilBtn.contains(x, y))     { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_SoftCeiling); return; }
-        if (m_rl.dcBtn.contains(x, y))       { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_DcBlock); return; }
-        if (m_rl.heatmapBtn.contains(x, y) || m_rl.plotRect.contains(x, y)) {
+        if (!m_rl.bandOnHidden && m_rl.bandOnBtn.contains(x, y))   { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(m_selectedBand, kPRBand_Enable)); return; }
+        if (!m_rl.bandPolHidden && m_rl.bandPolBtn.contains(x, y))  { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(m_selectedBand, kPRBand_Polarity)); return; }
+        if (!m_rl.bandSnapHidden && m_rl.bandSnapBtn.contains(x, y)) { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_NoteSnap); return; }
+        if (!m_rl.topoDropHidden && m_rl.topoDrop.contains(x, y))    { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), bandParamId(m_selectedBand, kPRBand_Topology)); return; }
+        if (!m_rl.routingHidden && m_rl.routingDrop.contains(x, y)) { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_Routing); return; }
+        if (!m_rl.modOptHidden && m_rl.modOptBtn.contains(x, y))   { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), m_modTab == 0 ? kPRParam_EnvUseSidechain : kPRParam_LfoShape); return; }
+        if (!m_rl.topHidden[9] && m_rl.enableHit.contains(x, y))   { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_Enabled); return; }
+        if (!m_rl.ceilHidden && m_rl.ceilBtn.contains(x, y))     { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_SoftCeiling); return; }
+        if (!m_rl.dcHidden && m_rl.dcBtn.contains(x, y))       { core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPRParam_DcBlock); return; }
+        if ((!m_rl.topHidden[6] && m_rl.heatmapBtn.contains(x, y)) || (!m_rl.peqGraphHidden && m_rl.plotRect.contains(x, y))) {
             showAnalyzerOptionsPopup(x, y);
             return;
         }
@@ -2368,25 +2393,25 @@ void FruityPhaseRotatorPlugin::onMouseDown(int x, int y, ui::MouseButton button,
     if (button != ui::MouseButton::Left) return;
 
     // Top Toolbar
-    if (m_rl.prevPresetBtn.contains(x, y)) { applyFactoryPreset(m_currentPresetIdx - 1); return; }
-    if (m_rl.nextPresetBtn.contains(x, y)) { applyFactoryPreset(m_currentPresetIdx + 1); return; }
-    if (m_rl.presetDrop.contains(x, y))    { showPresetPopup(m_rl.presetDrop.x, m_rl.presetDrop.bottom()); return; }
-    if (m_rl.tabDelay.contains(x, y))      { m_viewMode = PhaseRotatorViewMode::GroupDelay; m_window.requestRepaint(); return; }
-    if (m_rl.tabPhase.contains(x, y))      { m_viewMode = PhaseRotatorViewMode::Phase; m_window.requestRepaint(); return; }
-    if (m_rl.tabImpulse.contains(x, y))    { m_viewMode = PhaseRotatorViewMode::Impulse; m_irCacheDirty = true; m_window.requestRepaint(); return; }
-    if (m_rl.heatmapBtn.contains(x, y))    {
+    if (!m_rl.topHidden[0] && m_rl.prevPresetBtn.contains(x, y)) { applyFactoryPreset(m_currentPresetIdx - 1); return; }
+    if (!m_rl.topHidden[2] && m_rl.nextPresetBtn.contains(x, y)) { applyFactoryPreset(m_currentPresetIdx + 1); return; }
+    if (!m_rl.topHidden[1] && m_rl.presetDrop.contains(x, y))    { showPresetPopup(m_rl.presetDrop.x, m_rl.presetDrop.bottom()); return; }
+    if (!m_rl.topHidden[3] && m_rl.tabDelay.contains(x, y))      { m_viewMode = PhaseRotatorViewMode::GroupDelay; m_window.requestRepaint(); return; }
+    if (!m_rl.topHidden[4] && m_rl.tabPhase.contains(x, y))      { m_viewMode = PhaseRotatorViewMode::Phase; m_window.requestRepaint(); return; }
+    if (!m_rl.topHidden[5] && m_rl.tabImpulse.contains(x, y))    { m_viewMode = PhaseRotatorViewMode::Impulse; m_irCacheDirty = true; m_window.requestRepaint(); return; }
+    if (!m_rl.topHidden[6] && m_rl.heatmapBtn.contains(x, y))    {
         showAnalyzerOptionsPopup(m_rl.heatmapBtn.x, m_rl.heatmapBtn.bottom());
         return;
     }
-    if (m_rl.scPill.contains(x, y)) {
+    if (!m_rl.topHidden[7] && m_rl.scPill.contains(x, y)) {
         showSidechainPopup(m_rl.scPill.x, m_rl.scPill.bottom());
         return;
     }
-    if (m_rl.zoomPill.contains(x, y)) {
+    if (!m_rl.topHidden[8] && m_rl.zoomPill.contains(x, y)) {
         m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.bottom());
         return;
     }
-    if (m_rl.enableHit.contains(x, y)) {
+    if (!m_rl.topHidden[9] && m_rl.enableHit.contains(x, y)) {
         setParamFromUI(kPRParam_Enabled, m_params[kPRParam_Enabled].load() ? 0 : 1);
         return;
     }
@@ -2409,23 +2434,26 @@ void FruityPhaseRotatorPlugin::onMouseDown(int x, int y, ui::MouseButton button,
     }
 
     // Right Rack
-    for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
-        if (stripHeaderRect(b).contains(x, y)) {
-            m_selectedBand = b;
-            if (doubleClick) {
-                const int pid = bandParamId(b, kPRBand_Enable);
-                setParamFromUI(pid, m_params[pid].load() ? 0 : 1);
+    if (!m_rl.bandRackHidden) {
+        for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
+            if (m_rl.rackBands[static_cast<size_t>(b)].hidden) continue;
+            if (stripHeaderRect(b).contains(x, y)) {
+                m_selectedBand = b;
+                if (doubleClick) {
+                    const int pid = bandParamId(b, kPRBand_Enable);
+                    setParamFromUI(pid, m_params[pid].load() ? 0 : 1);
+                }
+                m_window.requestRepaint();
+                return;
             }
-            m_window.requestRepaint();
-            return;
+            if (stripTopoRect(b).contains(x, y)) {
+                const int pid = bandParamId(b, kPRBand_Topology);
+                setParamFromUI(pid, (m_params[pid].load() + 1) % 4);
+                return;
+            }
+            if (stripOrderLeftRect(b).contains(x, y))  { shiftBandOrder(b, -1); return; }
+            if (stripOrderRightRect(b).contains(x, y)) { shiftBandOrder(b, +1); return; }
         }
-        if (stripTopoRect(b).contains(x, y)) {
-            const int pid = bandParamId(b, kPRBand_Topology);
-            setParamFromUI(pid, (m_params[pid].load() + 1) % 4);
-            return;
-        }
-        if (stripOrderLeftRect(b).contains(x, y))  { shiftBandOrder(b, -1); return; }
-        if (stripOrderRightRect(b).contains(x, y)) { shiftBandOrder(b, +1); return; }
     }
 
     if (hitFader >= 0) {
@@ -2445,34 +2473,34 @@ void FruityPhaseRotatorPlugin::onMouseDown(int x, int y, ui::MouseButton button,
     }
 
     // Bottom Inspector toggles & dropdowns
-    if (m_rl.bandOnBtn.contains(x, y)) {
+    if (!m_rl.bandOnHidden && m_rl.bandOnBtn.contains(x, y)) {
         const int pid = bandParamId(m_selectedBand, kPRBand_Enable);
         setParamFromUI(pid, m_params[pid].load() ? 0 : 1);
         return;
     }
-    if (m_rl.bandSoloBtn.contains(x, y)) { toggleBandSolo(m_selectedBand); return; }
-    if (m_rl.bandSnapBtn.contains(x, y)) { setParamFromUI(kPRParam_NoteSnap, m_params[kPRParam_NoteSnap].load() ? 0 : 1); return; }
-    if (m_rl.bandPolBtn.contains(x, y)) {
+    if (!m_rl.bandSoloHidden && m_rl.bandSoloBtn.contains(x, y)) { toggleBandSolo(m_selectedBand); return; }
+    if (!m_rl.bandSnapHidden && m_rl.bandSnapBtn.contains(x, y)) { setParamFromUI(kPRParam_NoteSnap, m_params[kPRParam_NoteSnap].load() ? 0 : 1); return; }
+    if (!m_rl.bandPolHidden && m_rl.bandPolBtn.contains(x, y)) {
         const int pid = bandParamId(m_selectedBand, kPRBand_Polarity);
         setParamFromUI(pid, m_params[pid].load() ? 0 : 1);
         return;
     }
-    if (m_rl.topoDrop.contains(x, y)) {
+    if (!m_rl.topoDropHidden && m_rl.topoDrop.contains(x, y)) {
         std::vector<std::string> items{"KHS 2nd", "1st Smooth", "Harmonic", "Dual Notch"};
         const int pid = bandParamId(m_selectedBand, kPRBand_Topology);
         const int sel = m_window.showPopupList(m_rl.topoDrop.x, m_rl.topoDrop.bottom(), items, m_params[pid].load());
         if (sel >= 0) setParamFromUI(pid, sel);
         return;
     }
-    if (m_rl.routingDrop.contains(x, y)) {
+    if (!m_rl.routingHidden && m_rl.routingDrop.contains(x, y)) {
         std::vector<std::string> items{"Series", "Parallel", "Mid / Side", "L / R Split"};
         const int sel = m_window.showPopupList(m_rl.routingDrop.x, m_rl.routingDrop.bottom(), items, m_params[kPRParam_Routing].load());
         if (sel >= 0) setParamFromUI(kPRParam_Routing, sel);
         return;
     }
-    if (m_rl.envTab.contains(x, y)) { m_modTab = 0; m_window.requestRepaint(); return; }
-    if (m_rl.lfoTab.contains(x, y)) { m_modTab = 1; m_window.requestRepaint(); return; }
-    if (m_rl.modOptBtn.contains(x, y)) {
+    if (!m_rl.envTabHidden && m_rl.envTab.contains(x, y)) { m_modTab = 0; m_window.requestRepaint(); return; }
+    if (!m_rl.lfoTabHidden && m_rl.lfoTab.contains(x, y)) { m_modTab = 1; m_window.requestRepaint(); return; }
+    if (!m_rl.modOptHidden && m_rl.modOptBtn.contains(x, y)) {
         if (m_modTab == 0) {
             setParamFromUI(kPRParam_EnvUseSidechain, m_params[kPRParam_EnvUseSidechain].load() ? 0 : 1);
         } else {
@@ -2480,14 +2508,14 @@ void FruityPhaseRotatorPlugin::onMouseDown(int x, int y, ui::MouseButton button,
         }
         return;
     }
-    if (m_modTab == 1 && m_rl.modDstDrop.contains(x, y)) {
+    if (m_modTab == 1 && !m_rl.modDstHidden && m_rl.modDstDrop.contains(x, y)) {
         std::vector<std::string> items{"Freq", "Pinch", "Amount", "Spread"};
         const int sel = m_window.showPopupList(m_rl.modDstDrop.x, m_rl.modDstDrop.bottom(), items, m_params[kPRParam_LfoTarget].load());
         if (sel >= 0) setParamFromUI(kPRParam_LfoTarget, sel);
         return;
     }
-    if (m_rl.ceilBtn.contains(x, y)) { setParamFromUI(kPRParam_SoftCeiling, m_params[kPRParam_SoftCeiling].load() ? 0 : 1); return; }
-    if (m_rl.dcBtn.contains(x, y))   { setParamFromUI(kPRParam_DcBlock, m_params[kPRParam_DcBlock].load() ? 0 : 1); return; }
+    if (!m_rl.ceilHidden && m_rl.ceilBtn.contains(x, y)) { setParamFromUI(kPRParam_SoftCeiling, m_params[kPRParam_SoftCeiling].load() ? 0 : 1); return; }
+    if (!m_rl.dcHidden && m_rl.dcBtn.contains(x, y))   { setParamFromUI(kPRParam_DcBlock, m_params[kPRParam_DcBlock].load() ? 0 : 1); return; }
 
     // Rotary knobs
     if (hitKnob >= 0) {
@@ -2617,11 +2645,13 @@ ui::CursorKind FruityPhaseRotatorPlugin::onQueryCursor(int x, int y) const noexc
     const dsp::PhaseRotatorParams ep = buildEngineParams();
     if (hitTestToken(x, y, ep) >= 0) return ui::CursorKind::Hand;
     if (hitTestFader(x, y) >= 0) return ui::CursorKind::SizeNS;
-    for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
-        if (m_rl.rackBands[static_cast<size_t>(b)].hidden) continue;
-        if (stripHeaderRect(b).contains(x, y) || stripTopoRect(b).contains(x, y) ||
-            stripOrderLeftRect(b).contains(x, y) || stripOrderRightRect(b).contains(x, y)) {
-            return ui::CursorKind::Hand;
+    if (!m_rl.bandRackHidden) {
+        for (int b = 0; b < dsp::kPhaseRotatorNumBands; ++b) {
+            if (m_rl.rackBands[static_cast<size_t>(b)].hidden) continue;
+            if (stripHeaderRect(b).contains(x, y) || stripTopoRect(b).contains(x, y) ||
+                stripOrderLeftRect(b).contains(x, y) || stripOrderRightRect(b).contains(x, y)) {
+                return ui::CursorKind::Hand;
+            }
         }
     }
     const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);

@@ -155,11 +155,14 @@ void FruityUnisonPlugin::resolveLayoutFromDoc() noexcept {
     r.accentCol       = m_themeSpec.resolveColor("@accent", ui::FLTheme::kFLAmber);
     r.textLabelCol    = m_themeSpec.resolveColor("@textLabel", ui::FLTheme::kTextLabel);
 
+    const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readPt = [&](const char* id, float& px, float& py, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr) {
@@ -168,6 +171,8 @@ void FruityUnisonPlugin::resolveLayoutFromDoc() noexcept {
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readKnob = [&](const char* id, float& cx, float& cy, float& rad, bool& hid, ui::Color& arc, std::string& lbl,
@@ -180,6 +185,8 @@ void FruityUnisonPlugin::resolveLayoutFromDoc() noexcept {
             hasSt = m_themeSpec.resolveWidgetKnobStyle(*w, kst);
             lst   = ui::layout::resolveKnobLabelStyle(*w, m_themeSpec, 0);
             mag   = w->magnet;
+        } else if (hasDocWidgets) {
+            hid = true;
         }
     };
 
@@ -1064,8 +1071,9 @@ void FruityUnisonPlugin::onRender(ui::VectorCanvas& c) {
 
     if (!m_rl.topHidden[3] || !m_rl.topHidden[4])
         ui::FLWidgets::DrawFLTopEnableAndZoom(
-            c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom,
-            m_rl.enableHit, up.enabled, m_hoverEnable,
+            c,
+            m_rl.topHidden[3] ? ui::RectI{} : m_rl.zoomPill, m_window.userScale(), m_rl.topHidden[3] ? false : m_hoverZoom,
+            m_rl.topHidden[4] ? ui::RectI{} : m_rl.enableHit, up.enabled, m_rl.topHidden[4] ? false : m_hoverEnable,
             m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
             m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
 
@@ -1131,11 +1139,11 @@ void FruityUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::K
     if (button == ui::MouseButton::Right) {
         if (pid >= 0) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), pid);
-        } else if (m_rl.stackDrop.contains(x, y)) {
+        } else if (!m_rl.topHidden[1] && m_rl.stackDrop.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kUnisonParam_Stack);
-        } else if (m_rl.modeDrop.contains(x, y)) {
+        } else if (!m_rl.topHidden[2] && m_rl.modeDrop.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kUnisonParam_Mode);
-        } else if (m_rl.enableHit.contains(x, y)) {
+        } else if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kUnisonParam_Enabled);
         }
         return;
@@ -1148,33 +1156,33 @@ void FruityUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::K
 
     if (button != ui::MouseButton::Left) return;
 
-    if (m_rl.enableHit.contains(x, y)) {
+    if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
         setParamFromUI(kUnisonParam_Enabled, m_params[kUnisonParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (m_rl.zoomPill.contains(x, y)) {
+    if (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) {
         m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.bottom());
         return;
     }
 
     // Built-in right-edge up/down chevron clicks inside Ogun TVectorDigiWheel boxes (VOICES, RANGE, MIX)
-    if (m_rl.voicesBox.contains(x, y) && x >= m_rl.voicesBox.right() - 12) {
+    if (!m_rl.boxHidden[0] && m_rl.voicesBox.contains(x, y) && x >= m_rl.voicesBox.right() - 12) {
         int dir = (y < m_rl.voicesBox.y + m_rl.voicesBox.h / 2) ? 1 : -1;
         setParamFromUI(kUnisonParam_Voices, m_params[kUnisonParam_Voices].load() + dir);
         return;
     }
-    if (m_rl.rangeBox.contains(x, y) && x >= m_rl.rangeBox.right() - 12) {
+    if (!m_rl.boxHidden[1] && m_rl.rangeBox.contains(x, y) && x >= m_rl.rangeBox.right() - 12) {
         int dir = (y < m_rl.rangeBox.y + m_rl.rangeBox.h / 2) ? 1 : -1;
         setParamFromUI(kUnisonParam_Range, m_params[kUnisonParam_Range].load() + dir);
         return;
     }
-    if (m_rl.mixBox.contains(x, y) && x >= m_rl.mixBox.right() - 11) {
+    if (!m_rl.boxHidden[2] && m_rl.mixBox.contains(x, y) && x >= m_rl.mixBox.right() - 11) {
         int dir = (y < m_rl.mixBox.y + m_rl.mixBox.h / 2) ? 500 : -500;
         setParamFromUI(kUnisonParam_Mix, m_params[kUnisonParam_Mix].load() + dir);
         return;
     }
 
-    if (m_rl.targetDrop.contains(x, y)) {
+    if (!m_rl.topHidden[0] && m_rl.targetDrop.contains(x, y)) {
         auto& hub = link::FruityLinkHub::Instance();
         const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
         auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, curTgt);
@@ -1266,8 +1274,8 @@ void FruityUnisonPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
     }
 
     int hov = hitTestParam(x, y);
-    bool hovEn = m_rl.enableHit.contains(x, y);
-    bool hovZm = m_rl.zoomPill.contains(x, y);
+    bool hovEn = !m_rl.topHidden[4] && m_rl.enableHit.contains(x, y);
+    bool hovZm = !m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y);
     if (hov != m_hoveredParam || hovEn != m_hoverEnable || hovZm != m_hoverZoom) {
         m_hoveredParam = hov;
         m_hoverEnable = hovEn;

@@ -252,11 +252,14 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     r.accentCol       = m_themeSpec.resolveColor("@accent", ui::FLTheme::kFLAmber);
     r.textLabelCol    = m_themeSpec.resolveColor("@textLabel", ui::FLTheme::kTextLabel);
 
+    const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readPt = [&](const char* id, float& px, float& py, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr) {
@@ -265,6 +268,8 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readKnob = [&](const char* id, int pid) {
@@ -281,6 +286,8 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
             r.knobLblFs[pid]    = r.knobLblStyle[pid].fontSize;
             r.knobLblCol[pid]   = r.knobLblStyle[pid].color;
             r.knobMagnet[pid]   = w->magnet;
+        } else if (hasDocWidgets) {
+            r.knobHidden[pid] = true;
         }
     };
 
@@ -1639,7 +1646,9 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     if (!m_rl.topHidden[2]) drawGlobalPol();
     if (!m_rl.topHidden[3]) ui::FLWidgets::DrawFLStepButton(c, m_rl.resetBtn, m_rl.resetLbl, false, m_rl.resetBtnParts.overridden ? &m_rl.resetBtnParts : nullptr);
     if (!m_rl.topHidden[4] || !m_rl.topHidden[5])
-        ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, m_rl.enableHit, enabled, m_hoverEnable,
+        ui::FLWidgets::DrawFLTopEnableAndZoom(c,
+                                              m_rl.topHidden[4] ? ui::RectI{} : m_rl.zoomPill, m_window.userScale(), m_rl.topHidden[4] ? false : m_hoverZoom,
+                                              m_rl.topHidden[5] ? ui::RectI{} : m_rl.enableHit, enabled, m_rl.topHidden[5] ? false : m_hoverEnable,
                                               m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
                                               m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
     if (!m_rl.distModeHidden)
@@ -1675,9 +1684,9 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     if (button == ui::MouseButton::Right) {
         if (pid >= 0) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), pid);
-        } else if (m_rl.distModeDrop.contains(x, y)) {
+        } else if (!m_rl.distModeHidden && m_rl.distModeDrop.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kWrapParam_DistMode);
-        } else if (m_rl.enableHit.contains(x, y)) {
+        } else if (!m_rl.topHidden[5] && m_rl.enableHit.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kWrapParam_Enabled);
         }
         return;
@@ -1692,23 +1701,23 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
 
     if (button != ui::MouseButton::Left) return;
 
-    if (m_rl.enableHit.contains(x, y)) {
+    if (!m_rl.topHidden[5] && m_rl.enableHit.contains(x, y)) {
         setParamFromUI(kWrapParam_Enabled, m_params[kWrapParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (m_rl.zoomPill.contains(x, y)) {
+    if (!m_rl.topHidden[4] && m_rl.zoomPill.contains(x, y)) {
         m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.bottom());
         return;
     }
 
-    if (m_rl.globalPolarityBox.contains(x, y)) {
+    if (!m_rl.topHidden[2] && m_rl.globalPolarityBox.contains(x, y)) {
         const auto& gb = m_rl.globalPolarityBox;
         int seg = std::clamp((x - gb.x) * 3 / std::max(1, gb.w), 0, 2);
         setGlobalPolarityMode(static_cast<dsp::KnobPolarityMode>(seg));
         return;
     }
 
-    if (m_rl.resetBtn.contains(x, y)) {
+    if (!m_rl.topHidden[3] && m_rl.resetBtn.contains(x, y)) {
         for (int i = 0; i < kWrapParam_Count; ++i) {
             if (i == kWrapParam_Enabled) continue;
             setParamFromUI(i, neutralRawValueForParam(i), false);
@@ -1716,7 +1725,7 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         return;
     }
 
-    if (m_rl.distModeDrop.contains(x, y)) {
+    if (!m_rl.distModeHidden && m_rl.distModeDrop.contains(x, y)) {
         const int curMode = std::clamp(m_params[kWrapParam_DistMode].load(), 0, 9);
         if (x < m_rl.distModeDrop.x + 18) {
             setParamFromUI(kWrapParam_DistMode, (curMode + 9) % 10);
@@ -1735,7 +1744,7 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
 
     auto& hub = link::FruityLinkHub::Instance();
 
-    if (m_rl.targetDrop.contains(x, y)) {
+    if (!m_rl.topHidden[0] && m_rl.targetDrop.contains(x, y)) {
         const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
         auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, curTgt);
         std::vector<std::string> items;
@@ -1758,7 +1767,7 @@ void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         return;
     }
 
-    if (m_rl.fromDrop.contains(x, y)) {
+    if (!m_rl.topHidden[1] && m_rl.fromDrop.contains(x, y)) {
         const uint64_t curMod = m_modFromWtUid.load(std::memory_order_relaxed);
         const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
         const int curScIdx = m_scInputIndex.load(std::memory_order_relaxed);
@@ -1844,11 +1853,11 @@ void FruityWrapPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
 
     const int polHov = hitTestPolarityBadge(x, y);
     int hov = (polHov >= 0) ? -1 : hitTestKnob(x, y);
-    if (hov < 0 && polHov < 0 && m_rl.distModeDrop.contains(x, y)) {
+    if (hov < 0 && polHov < 0 && !m_rl.distModeHidden && m_rl.distModeDrop.contains(x, y)) {
         hov = kWrapParam_DistMode;
     }
-    const bool hovEn = m_rl.enableHit.contains(x, y);
-    const bool hovZm = m_rl.zoomPill.contains(x, y);
+    const bool hovEn = !m_rl.topHidden[5] && m_rl.enableHit.contains(x, y);
+    const bool hovZm = !m_rl.topHidden[4] && m_rl.zoomPill.contains(x, y);
     if (hov != m_hoveredParam || polHov != m_hoveredPolaritySlot || hovEn != m_hoverEnable || hovZm != m_hoverZoom) {
         m_hoveredParam = hov;
         m_hoveredPolaritySlot = polHov;
@@ -1869,7 +1878,7 @@ void FruityWrapPlugin::onMouseUp(int, int, ui::MouseButton button, ui::KeyModifi
 }
 
 void FruityWrapPlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
-    if (m_rl.distModeDrop.contains(x, y)) {
+    if (!m_rl.distModeHidden && m_rl.distModeDrop.contains(x, y)) {
         int dir = (deltaSteps > 0.0f) ? -1 : 1;
         int next = (m_params[kWrapParam_DistMode].load() + dir + 10) % 10;
         setParamFromUI(kWrapParam_DistMode, next);

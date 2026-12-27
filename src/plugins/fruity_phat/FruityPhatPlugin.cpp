@@ -296,6 +296,7 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     r.bandTileFont       = m_themeSpec.resolveFont("bandTile", r.bandTileFont);
     r.presetPillFont     = m_themeSpec.resolveFont("presetPill", r.presetPillFont);
 
+    const bool hasDocWidgets = !m_layoutDoc.widgets.empty();
     auto readRect = [&](const char* id, ui::RectI& dst, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr, ui::Color* arc = nullptr) {
         if (const auto* w = m_layoutDoc.findWidget(id)) {
             if (w->geomKind == ui::layout::WidgetGeometryKind::Rect) dst = w->rect;
@@ -303,6 +304,8 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
             if (arc && !w->arcColor.empty()) *arc = m_themeSpec.resolveColor(w->arcColor, *arc);
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readPt = [&](const char* id, float& px, float& py, bool* hid = nullptr, std::string* lbl = nullptr, ui::Color* col = nullptr) {
@@ -311,6 +314,8 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
             if (hid) *hid = m_layoutDoc.isWidgetEffectivelyHidden(*w);
             if (lbl && !w->label.empty()) *lbl = w->label;
             if (col && !w->color.empty()) *col = m_themeSpec.resolveColor(w->color, *col);
+        } else if (hasDocWidgets && hid) {
+            *hid = true;
         }
     };
     auto readKnob = [&](const char* id, float& cx, float& cy, float& rad, bool& hid, ui::Color& arc, std::string* lbl = nullptr,
@@ -324,12 +329,14 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
             if (lstOut) *lstOut = ui::layout::resolveKnobLabelStyle(*w, m_themeSpec, 0);
             if (kstOut && hasStOut) *hasStOut = m_themeSpec.resolveWidgetKnobStyle(*w, *kstOut);
             if (magOut) *magOut = w->magnet;
+        } else if (hasDocWidgets) {
+            hid = true;
         }
     };
 
     if (const auto* vb = m_layoutDoc.findWidget("visual_bevel")) {
         if (vb->geomKind == ui::layout::WidgetGeometryKind::Rect) r.visualBevel = vb->rect;
-        r.visualBevelHidden = vb->hidden;
+        r.visualBevelHidden = m_layoutDoc.isWidgetEffectivelyHidden(*vb);
         if (!vb->color.empty()) r.visualBevelCol = m_themeSpec.resolveColor(vb->color, r.visualBevelCol);
         r.headerY   = vb->propInt("headerY", r.headerY);
         r.headerH   = vb->propInt("headerH", r.headerH);
@@ -339,6 +346,8 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
         r.col2Right = vb->propInt("col2Right", r.col2Right);
         r.col3Right = vb->propInt("col3Right", r.col3Right);
         r.col4Right = vb->propInt("col4Right", r.col4Right);
+    } else if (hasDocWidgets) {
+        r.visualBevelHidden = true;
     }
 
     readRect("center_island",        r.centerIsland,       &r.centerIslandHidden,   nullptr, &r.centerIslandCol);
@@ -1669,9 +1678,12 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
     if (!m_rl.zoomHidden) drawZoomPill();
 
-    drawMaximusBandTile(2, m_rl.bandLbl[0].c_str(), m_rl.highStateTile, m_rl.highSoloTile);
-    drawMaximusBandTile(1, m_rl.bandLbl[1].c_str(), m_rl.midStateTile,  m_rl.midSoloTile);
-    drawMaximusBandTile(0, m_rl.bandLbl[2].c_str(), m_rl.lowStateTile,  m_rl.lowSoloTile);
+    if (!m_rl.bandStateHidden[0] || !m_rl.bandSoloHidden[0])
+        drawMaximusBandTile(2, m_rl.bandLbl[0].c_str(), m_rl.highStateTile, m_rl.highSoloTile, !m_rl.bandStateHidden[0], !m_rl.bandSoloHidden[0]);
+    if (!m_rl.bandStateHidden[1] || !m_rl.bandSoloHidden[1])
+        drawMaximusBandTile(1, m_rl.bandLbl[1].c_str(), m_rl.midStateTile,  m_rl.midSoloTile,  !m_rl.bandStateHidden[1], !m_rl.bandSoloHidden[1]);
+    if (!m_rl.bandStateHidden[2] || !m_rl.bandSoloHidden[2])
+        drawMaximusBandTile(0, m_rl.bandLbl[2].c_str(), m_rl.lowStateTile,  m_rl.lowSoloTile,  !m_rl.bandStateHidden[2], !m_rl.bandSoloHidden[2]);
 
     {
         float cxSplit = m_rl.highSplitDigi.centerX() - 3.0f;
@@ -1776,7 +1788,7 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
 
     // Also allow right-click / double-click directly on OTT Matrix threshold bars!
     int barHoverPid = -1;
-    if (pid < 0 && m_rl.ottMatrix.contains(x, y)) {
+    if (pid < 0 && !m_rl.ottMatrixHidden && m_rl.ottMatrix.contains(x, y)) {
         const auto gm = ui::FLWidgets::ComputeOttMatrixGeometry(m_rl.ottMatrix);
         const auto ep = buildEngineParams();
         static const int kRowBandOrder[3] = {2, 1, 0};
@@ -1821,35 +1833,35 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), pid);
         } else if (barHoverPid >= 0) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), barHoverPid);
-        } else if (m_rl.scDigiWheel.contains(x, y)) {
+        } else if (!m_rl.scDigiHidden && m_rl.scDigiWheel.contains(x, y)) {
             openScPopup();
-        } else if (m_rl.extScCheck.contains(x, y)) {
+        } else if (!m_rl.extScHidden && m_rl.extScCheck.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_ExtSidechain);
-        } else if (m_rl.scListenBtn.contains(x, y)) {
+        } else if (!m_rl.scListenHidden && m_rl.scListenBtn.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_ScListen);
-        } else if (m_rl.enableCheck.contains(x, y)) {
+        } else if (!m_rl.enableHidden && m_rl.enableCheck.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_Enabled);
-        } else if (m_rl.highStateTile.contains(x, y)) {
+        } else if (!m_rl.bandStateHidden[0] && m_rl.highStateTile.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_HighBase) + kPhatBand_State);
-        } else if (m_rl.midStateTile.contains(x, y)) {
+        } else if (!m_rl.bandStateHidden[1] && m_rl.midStateTile.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_MidBase) + kPhatBand_State);
-        } else if (m_rl.lowStateTile.contains(x, y)) {
+        } else if (!m_rl.bandStateHidden[2] && m_rl.lowStateTile.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_LowBase) + kPhatBand_State);
-        } else if (m_rl.highSoloTile.contains(x, y)) {
+        } else if (!m_rl.bandSoloHidden[0] && m_rl.highSoloTile.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_HighBase) + kPhatBand_Solo);
-        } else if (m_rl.midSoloTile.contains(x, y)) {
+        } else if (!m_rl.bandSoloHidden[1] && m_rl.midSoloTile.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_MidBase) + kPhatBand_Solo);
-        } else if (m_rl.lowSoloTile.contains(x, y)) {
+        } else if (!m_rl.bandSoloHidden[2] && m_rl.lowSoloTile.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), static_cast<int>(kPhatParam_LowBase) + kPhatBand_Solo);
-        } else if (m_rl.kneeSwitch.contains(x, y)) {
+        } else if (!m_rl.kneeHidden && m_rl.kneeSwitch.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_SoftKnee);
-        } else if (m_rl.rmsSwitch.contains(x, y)) {
+        } else if (!m_rl.rmsHidden && m_rl.rmsSwitch.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_RmsMode);
-        } else if (m_rl.linCircleBtn.contains(x, y)) {
+        } else if (!m_rl.linHidden && m_rl.linCircleBtn.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_LinearPhase);
-        } else if (m_rl.ceilCheck.contains(x, y)) {
+        } else if (!m_rl.ceilHidden && m_rl.ceilCheck.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_SoftCeiling);
-        } else if (m_rl.slopeTabs.contains(x, y)) {
+        } else if (!m_rl.slopeHidden && m_rl.slopeTabs.contains(x, y)) {
             core::ShowNativeFLParamContextMenu(m_host, HostTag, m_window.nativeHandle(), kPhatParam_Slope);
         }
         return;
@@ -1872,13 +1884,13 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     if (button != ui::MouseButton::Left) return;
 
     // 1. Top-Left Monitor Toolbar Capsule + Vertical SpeedSlider
-    if (m_rl.optMenuBtn.contains(x, y))  { showOptionsPopup(m_rl.monitorBounds.x, m_rl.optMenuBtn.bottom()); return; }
-    if (m_rl.presetBadge.contains(x, y)) { showOptionsPopup(m_rl.presetBadge.x - 80, m_rl.presetBadge.y - 160); return; }
-    if (m_rl.freezeBtn.contains(x, y))   { m_freezeMonitor = !m_freezeMonitor; m_window.requestRepaint(); return; }
-    if (m_rl.visInBtn.contains(x, y))    { m_visFlags.inputPeaks  = !m_visFlags.inputPeaks;  m_window.requestRepaint(); return; }
-    if (m_rl.visOutBtn.contains(x, y))   { m_visFlags.outputPeaks = !m_visFlags.outputPeaks; m_window.requestRepaint(); return; }
-    if (m_rl.visAnaBtn.contains(x, y))   { m_visFlags.analysisEnv = !m_visFlags.analysisEnv; m_window.requestRepaint(); return; }
-    if (m_rl.visAllBtn.contains(x, y))   {
+    if (!m_rl.toolbarBtnHidden[0] && m_rl.optMenuBtn.contains(x, y))  { showOptionsPopup(m_rl.monitorBounds.x, m_rl.optMenuBtn.bottom()); return; }
+    if (!m_rl.presetHidden && m_rl.presetBadge.contains(x, y)) { showOptionsPopup(m_rl.presetBadge.x - 80, m_rl.presetBadge.y - 160); return; }
+    if (!m_rl.toolbarBtnHidden[1] && m_rl.freezeBtn.contains(x, y))   { m_freezeMonitor = !m_freezeMonitor; m_window.requestRepaint(); return; }
+    if (!m_rl.toolbarBtnHidden[2] && m_rl.visInBtn.contains(x, y))    { m_visFlags.inputPeaks  = !m_visFlags.inputPeaks;  m_window.requestRepaint(); return; }
+    if (!m_rl.toolbarBtnHidden[3] && m_rl.visOutBtn.contains(x, y))   { m_visFlags.outputPeaks = !m_visFlags.outputPeaks; m_window.requestRepaint(); return; }
+    if (!m_rl.toolbarBtnHidden[4] && m_rl.visAnaBtn.contains(x, y))   { m_visFlags.analysisEnv = !m_visFlags.analysisEnv; m_window.requestRepaint(); return; }
+    if (!m_rl.toolbarBtnHidden[5] && m_rl.visAllBtn.contains(x, y))   {
         bool next = !(m_visFlags.gainEnv || m_visFlags.allBandsEnv);
         m_visFlags.gainEnv = next;
         m_visFlags.allBandsEnv = next;
@@ -1886,14 +1898,14 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         return;
     }
 
-    if (m_rl.speedTrack.contains(x, y)) {
+    if (!m_rl.speedHidden && m_rl.speedTrack.contains(x, y)) {
         m_graphDrag = GraphDragKind::SpeedSlider;
         onMouseMove(x, y, mods);
         return;
     }
 
     // 2. Sidechain Column Controls
-    if (m_rl.extScCheck.contains(x, y)) {
+    if (!m_rl.extScHidden && m_rl.extScCheck.contains(x, y)) {
         int nextExt = m_params[kPhatParam_ExtSidechain].load() ? 0 : 1;
         if (nextExt == 1 && m_scInputIndex.load() == 0) {
             setSidechainInputIndex(1);
@@ -1901,19 +1913,19 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         setParamFromUI(kPhatParam_ExtSidechain, nextExt);
         return;
     }
-    if (m_rl.scListenBtn.contains(x, y)) {
+    if (!m_rl.scListenHidden && m_rl.scListenBtn.contains(x, y)) {
         setParamFromUI(kPhatParam_ScListen, m_params[kPhatParam_ScListen].load() ? 0 : 1);
         return;
     }
-    if (m_rl.zoomPill.contains(x, y)) {
+    if (!m_rl.zoomHidden && m_rl.zoomPill.contains(x, y)) {
         m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.y - 125);
         return;
     }
-    if (m_rl.enableCheck.contains(x, y)) {
+    if (!m_rl.enableHidden && m_rl.enableCheck.contains(x, y)) {
         setParamFromUI(kPhatParam_Enabled, m_params[kPhatParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (m_rl.scDigiWheel.contains(x, y)) {
+    if (!m_rl.scDigiHidden && m_rl.scDigiWheel.contains(x, y)) {
         if (doubleClick) {
             setSidechainInputIndex(0);
             setParamFromUI(kPhatParam_ExtSidechain, 0);
@@ -1947,36 +1959,36 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         int spid = bIdx * kPhatBand_Stride + kPhatBand_Solo;
         setParamFromUI(spid, m_params[spid].load() ? 0 : 1);
     };
-    if (m_rl.highStateTile.contains(x, y)) { cycleBandState(2); return; }
-    if (m_rl.midStateTile.contains(x, y))  { cycleBandState(1); return; }
-    if (m_rl.lowStateTile.contains(x, y))  { cycleBandState(0); return; }
-    if (m_rl.highSoloTile.contains(x, y))  { toggleBandSolo(2); return; }
-    if (m_rl.midSoloTile.contains(x, y))   { toggleBandSolo(1); return; }
-    if (m_rl.lowSoloTile.contains(x, y))   { toggleBandSolo(0); return; }
+    if (!m_rl.bandStateHidden[0] && m_rl.highStateTile.contains(x, y)) { cycleBandState(2); return; }
+    if (!m_rl.bandStateHidden[1] && m_rl.midStateTile.contains(x, y))  { cycleBandState(1); return; }
+    if (!m_rl.bandStateHidden[2] && m_rl.lowStateTile.contains(x, y))  { cycleBandState(0); return; }
+    if (!m_rl.bandSoloHidden[0] && m_rl.highSoloTile.contains(x, y))  { toggleBandSolo(2); return; }
+    if (!m_rl.bandSoloHidden[1] && m_rl.midSoloTile.contains(x, y))   { toggleBandSolo(1); return; }
+    if (!m_rl.bandSoloHidden[2] && m_rl.lowSoloTile.contains(x, y))   { toggleBandSolo(0); return; }
 
     // 4. Split & Bottom Deck Maximus Switches, Flush Slope Tabs, Round LIN Circle, CEIL/LINK Checkboxes & A/B Store/Flip
-    if (m_rl.kneeSwitch.contains(x, y)) {
+    if (!m_rl.kneeHidden && m_rl.kneeSwitch.contains(x, y)) {
         setParamFromUI(kPhatParam_SoftKnee, m_params[kPhatParam_SoftKnee].load() ? 0 : 1);
         return;
     }
-    if (m_rl.rmsSwitch.contains(x, y)) {
+    if (!m_rl.rmsHidden && m_rl.rmsSwitch.contains(x, y)) {
         setParamFromUI(kPhatParam_RmsMode, m_params[kPhatParam_RmsMode].load() ? 0 : 1);
         return;
     }
-    if (m_rl.slopeTabs.contains(x, y)) {
+    if (!m_rl.slopeHidden && m_rl.slopeTabs.contains(x, y)) {
         int tabIdx = std::clamp((x - m_rl.slopeTabs.x) * 3 / std::max(1, m_rl.slopeTabs.w), 0, 2);
         setParamFromUI(kPhatParam_Slope, tabIdx);
         return;
     }
-    if (m_rl.linCircleBtn.contains(x, y)) {
+    if (!m_rl.linHidden && m_rl.linCircleBtn.contains(x, y)) {
         setParamFromUI(kPhatParam_LinearPhase, m_params[kPhatParam_LinearPhase].load() ? 0 : 1);
         return;
     }
-    if (m_rl.ceilCheck.contains(x, y)) {
+    if (!m_rl.ceilHidden && m_rl.ceilCheck.contains(x, y)) {
         setParamFromUI(kPhatParam_SoftCeiling, m_params[kPhatParam_SoftCeiling].load() ? 0 : 1);
         return;
     }
-    if (m_rl.linkCheck.contains(x, y)) {
+    if (!m_rl.linkHidden && m_rl.linkCheck.contains(x, y)) {
         m_linkBands = !m_linkBands;
         if (m_host) {
             m_host->OnHint(HostTag, const_cast<char*>(m_linkBands ? "3-Band Parameter Link: ON" : "3-Band Parameter Link: OFF"));
@@ -1984,8 +1996,8 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         m_window.requestRepaint();
         return;
     }
-    if (m_rl.storeCircleBtn.contains(x, y)) { storeSpareState(); return; }
-    if (m_rl.flipCircleBtn.contains(x, y))  { flipSpareState();  return; }
+    if (!m_rl.storeHidden && m_rl.storeCircleBtn.contains(x, y)) { storeSpareState(); return; }
+    if (!m_rl.flipHidden && m_rl.flipCircleBtn.contains(x, y))  { flipSpareState();  return; }
 
     // 5. DigiWheel up/down arrow clicks on HighSplit (2.50k), LowSplit (88.3Hz), and LMH Mix (100%)
     auto tryDigiArrowStep = [&](const ui::RectI& r, int dPid, int stepAmt) -> bool {
@@ -1996,12 +2008,12 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
         }
         return false;
     };
-    if (tryDigiArrowStep(m_rl.highSplitDigi, kPhatParam_HighSplit, 50)) return;
-    if (tryDigiArrowStep(m_rl.lowSplitDigi,  kPhatParam_LowSplit,  25)) return;
-    if (tryDigiArrowStep(m_rl.mixDigiWheel,  kPhatParam_LmhMix,    500)) return;
+    if (!m_rl.highSplitHidden && tryDigiArrowStep(m_rl.highSplitDigi, kPhatParam_HighSplit, 50)) return;
+    if (!m_rl.lowSplitHidden && tryDigiArrowStep(m_rl.lowSplitDigi,  kPhatParam_LowSplit,  25)) return;
+    if (!m_rl.mixDigiHidden && tryDigiArrowStep(m_rl.mixDigiWheel,  kPhatParam_LmhMix,    500)) return;
 
     // 6. Direct Horizontal Threshold Bar Dragging inside OTT MULTIBAND Matrix!
-    if (pid < 0 && m_rl.ottMatrix.contains(x, y)) {
+    if (pid < 0 && !m_rl.ottMatrixHidden && m_rl.ottMatrix.contains(x, y)) {
         const auto gm = ui::FLWidgets::ComputeOttMatrixGeometry(m_rl.ottMatrix);
         const auto ep = buildEngineParams();
         static const int kRowBandOrder[3] = {2, 1, 0};
@@ -2123,7 +2135,7 @@ void FruityPhatPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
     }
 
     int hov = hitTestKnobOrControl(x, y);
-    bool hovZm = m_rl.zoomPill.contains(x, y);
+    bool hovZm = !m_rl.zoomHidden && m_rl.zoomPill.contains(x, y);
     if (hov != m_hoveredParam || hovZm != m_hoverZoom) {
         m_hoveredParam = hov;
         m_hoverZoom = hovZm;
@@ -2134,7 +2146,7 @@ void FruityPhatPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
 
 void FruityPhatPlugin::onMouseUp(int x, int y, ui::MouseButton button, ui::KeyModifiers) {
     if (button == ui::MouseButton::Left) {
-        if (m_graphDrag == GraphDragKind::ScDigiWheel && std::abs(y - m_dragStartY) < 3 && m_rl.scDigiWheel.contains(x, y)) {
+        if (m_graphDrag == GraphDragKind::ScDigiWheel && std::abs(y - m_dragStartY) < 3 && !m_rl.scDigiHidden && m_rl.scDigiWheel.contains(x, y)) {
             m_graphDrag = GraphDragKind::None;
             int numIns = m_host ? static_cast<int>(m_host->Dispatcher(HostTag, FHD_GetNumInOut, 0, 0)) : 0;
             numIns = std::clamp(numIns, 1, 32);
@@ -2162,7 +2174,7 @@ void FruityPhatPlugin::onMouseUp(int x, int y, ui::MouseButton button, ui::KeyMo
 }
 
 void FruityPhatPlugin::onMouseWheel(int x, int y, float deltaSteps, ui::KeyModifiers mods) {
-    if (m_rl.scDigiWheel.contains(x, y)) {
+    if (!m_rl.scDigiHidden && m_rl.scDigiWheel.contains(x, y)) {
         int numIns = m_host ? static_cast<int>(m_host->Dispatcher(HostTag, FHD_GetNumInOut, 0, 0)) : 0;
         numIns = std::clamp(numIns, 1, 32);
         int curSc = (m_params[kPhatParam_ExtSidechain].load() != 0) ? m_scInputIndex.load() : 0;

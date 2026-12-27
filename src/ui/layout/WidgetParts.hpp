@@ -695,11 +695,9 @@ inline bool hasCustomZOrder(
             if (w->z != defZ) return true;
         }
     }
-    if (doc.widgets.size() > defaultZById.size()) {
-        for (const auto& w : doc.widgets) {
-            if (doc.isWidgetEffectivelyHidden(w)) continue;
-            if (!known.count(w.id) && w.z <= maxDefZ) return true;
-        }
+    for (const auto& w : doc.widgets) {
+        if (doc.isWidgetEffectivelyHidden(w)) continue;
+        if (!known.count(w.id) && w.z <= maxDefZ) return true;
     }
     return false;
 }
