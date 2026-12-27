@@ -44,7 +44,7 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode). Close FL Studio first if DLLs are locked."
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.39 beta into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.40 beta into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 
@@ -71,17 +71,26 @@ foreach ($legacySub in @(
     }
 }
 
+$LockedDlls = @()
 foreach ($p in $Plugins) {
     $src = Join-Path $BuildDir $p.Dll
     if (-not (Test-Path $src)) { continue }
     $dstFile = Join-Path $p.Dest $p.Dll
     New-Item -ItemType Directory -Force -Path $p.Dest | Out-Null
-    Copy-Item -Force -Path $src -Destination $dstFile
-    $h1 = (Get-FileHash -Path $src -Algorithm SHA256).Hash
-    $h2 = (Get-FileHash -Path $dstFile -Algorithm SHA256).Hash
-    if ($h1 -ne $h2) { throw "SHA256 mismatch for $($p.Dll)" }
-    Set-Content -Path (Join-Path $p.Dest "Plugin.nfo") -Value "ps_vendorname=Image-Line`r`nps_name=$($p.Name)" -Encoding ASCII
-    Write-Host "Installed DLL: $dstFile" -ForegroundColor Green
+    try {
+        Copy-Item -Force -Path $src -Destination $dstFile -ErrorAction Stop
+        $h1 = (Get-FileHash -Path $src -Algorithm SHA256).Hash
+        $h2 = (Get-FileHash -Path $dstFile -Algorithm SHA256).Hash
+        if ($h1 -ne $h2) { throw "SHA256 mismatch for $($p.Dll)" }
+        Set-Content -Path (Join-Path $p.Dest "Plugin.nfo") -Value "ps_vendorname=Image-Line`r`nps_name=$($p.Name)" -Encoding ASCII
+        Write-Host "Installed DLL: $dstFile" -ForegroundColor Green
+    } catch {
+        $LockedDlls += $p.Dll
+        Write-Host "Skipped locked DLL (in use by FL Studio): $dstFile" -ForegroundColor Yellow
+    }
+}
+if ($LockedDlls.Count -gt 0) {
+    Write-Host "Locked DLLs ($($LockedDlls.Count)): $($LockedDlls -join ', ') - close FL Studio and re-run to finish updating these." -ForegroundColor Yellow
 }
 
 $sharedData = (Get-ItemProperty -Path "HKCU:\Software\Image-Line\Shared\Paths" -ErrorAction SilentlyContinue).'Shared data'
@@ -176,4 +185,4 @@ if (Test-Path $dbRoot) {
     Write-Host "`nZero-scan registered $regCount plugins into FL Studio Plugin Database (no rescan needed)!" -ForegroundColor Green
 }
 
-Write-Host "`nDone! Restart FL Studio to use v0.1.39 beta immediately (0 scan time)." -ForegroundColor Cyan
+Write-Host "`nDone! Restart FL Studio to use v0.1.40 beta immediately (0 scan time)." -ForegroundColor Cyan

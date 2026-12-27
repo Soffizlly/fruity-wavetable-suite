@@ -157,8 +157,8 @@ void FruityWavetablePlugin::applyFactoryWavetablePreset(int idx) {
 }
 
 void FruityWavetablePlugin::resetToHardcodedReferenceLayout() noexcept {
-    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_default);
-    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_vfx);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeVfxTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wavetable);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
@@ -318,8 +318,8 @@ FruityWavetablePlugin::FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost
         m_params[i].store(kParamSpecs[i].defaultVal, std::memory_order_relaxed);
     }
 
-    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_default);
-    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_vfx);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeVfxTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wavetable);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
@@ -402,6 +402,9 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
         case FPD_WindowMinMax:
             m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
             return 1;
+
+        case FPD_GetGUIColor:
+            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
 
         case FPD_SetSampleRate:
             if (Value > 0) {
@@ -543,9 +546,6 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
                 m_window.requestRepaint();
             }
             return 1;
-
-        case FPD_GetGUIColor:
-            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
 
         case FPD_UseIncreasedMIDIResolution:
             return 1;
@@ -1142,8 +1142,8 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     auto drawLinkPill = [&](const ui::RectI& r, const std::string& txt, bool linked, const ui::FLWidgets::ControlSurfaceStyle& ps) {
         const bool ov = ps.overridden;
         if (!ov || !ps.surfaceHidden) {
-            ui::Color onTop = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFFFFFFFFu, 0.08f) : 0xFFF5A333;
-            ui::Color onBot = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFF000000u, 0.12f) : 0xFFE4881A;
+            ui::Color onTop = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFFFFFFFFu, 0.08f) : ui::LerpColor(m_rl.accentCol, 0xFFFFFFFFu, 0.08f);
+            ui::Color onBot = (ov && ps.activeColor != 0) ? ui::LerpColor(ps.activeColor, 0xFF000000u, 0.12f) : ui::LerpColor(m_rl.accentCol, 0xFF000000u, 0.12f);
             ui::Color offTop = (ov && ps.bgColor != 0) ? ps.bgColor : 0xFF23272C;
             ui::Color offBot = ui::LerpColor(offTop, 0xFF000000u, 0.12f);
             const bool hideBd = (ov && ps.borderHidden);
@@ -1188,13 +1188,29 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             };
             shaperCtx = &ls.warp;
         }
+        ui::FLWidgets::VfxGraphTheme gt{};
+        const ui::FLWidgets::VfxGraphTheme* gtPtr = nullptr;
+        if (m_themeSpec.name != "fl_default") {
+            gt.active = true;
+            gt.bg = m_themeSpec.resolveColor("@graphBg", 0xFF353E43u);
+            gt.border = m_themeSpec.resolveColor("@graphBorder", 0xFF182128u);
+            gt.innerInset = ui::LerpColor(gt.border, gt.bg, 0.50f);
+            gt.gridMinor = ui::LerpColor(gt.bg, 0xFFFFFFFFu, 0.04f);
+            gt.gridMajor = ui::LerpColor(gt.bg, 0xFFFFFFFFu, 0.08f);
+            gt.axis = ui::LerpColor(gt.bg, 0xFFFFFFFFu, 0.14f);
+            gt.accent = m_rl.accentCol;
+            gt.accentBright = m_themeSpec.resolveColor("@accentBright", ui::LerpColor(m_rl.accentCol, 0xFFFFFFFFu, 0.30f));
+            gt.watermark = m_view3D ? "3D Table" : "2D Wave";
+            gtPtr = &gt;
+        }
         ui::FLWidgets::DrawFLWavetableGraph(
             c, m_rl.graph, wtSnap.get(),
             core.wtPos, core.phaseOffset,
             ls.warp, ls.hasLinkedUnison ? &ls.unison : nullptr,
             m_view3D, m_dragHovering, extPreviewPtr,
             shaperFn, shaperCtx,
-            m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
+            m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr,
+            gtPtr);
     };
 
     auto drawKnobAt = [&](int i) {

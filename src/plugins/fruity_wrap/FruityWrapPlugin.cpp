@@ -231,8 +231,8 @@ bool FruityWrapPlugin::getKnobInfo(int paramIdx, float& outX, float& outY, float
 }
 
 void FruityWrapPlugin::resetToHardcodedReferenceLayout() noexcept {
-    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_default);
-    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_vfx);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeVfxTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wrap);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
@@ -240,6 +240,7 @@ void FruityWrapPlugin::resetToHardcodedReferenceLayout() noexcept {
     m_rl = ResolvedWrapLayout{};
     m_canvasW = kEditorWidth;
     m_canvasH = kEditorHeight;
+    resolveLayoutFromDoc();
     recomputePolarityBadgeRects();
     ++m_layoutRevision;
 }
@@ -425,8 +426,8 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
         pol.store(static_cast<uint8_t>(dsp::KnobPolarityMode::Bipolar_PM), std::memory_order_relaxed);
     }
 
-    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_default);
-    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_vfx);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeVfxTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wrap);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
@@ -727,6 +728,9 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
             m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
             return 1;
 
+        case FPD_GetGUIColor:
+            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
+
         case FPD_SetSampleRate:
             if (Value > 0) {
                 m_dspEngine.setSampleRate(static_cast<float>(Value));
@@ -804,9 +808,6 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
                 return kWrapSpecs[Index].flParamType;
             }
             return PT_Default;
-
-        case FPD_GetGUIColor:
-            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
 
         case FPD_ColorsHaveChanged:
             if (m_host) {
@@ -1353,17 +1354,29 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
 
     auto drawScopeGrid = [&]() {
         const auto& sc = m_rl.distScope;
+        const bool isVfxTheme = (m_themeSpec.name != "fl_default");
+        const ui::Color bdCol = isVfxTheme ? m_themeSpec.resolveColor("@graphBorder", 0xFF182128u) : m_rl.grooveDarkCol;
+        const ui::Color majCol = isVfxTheme ? ui::LerpColor(m_rl.graphBgCol, 0xFFFFFFFFu, 0.12f) : ui::FLTheme::kGraphAxis;
+        const ui::Color minCol = isVfxTheme ? ui::LerpColor(m_rl.graphBgCol, 0xFFFFFFFFu, 0.05f) : ui::FLTheme::kGraphGridMinor;
         c.fillRect(sc.x, sc.y, sc.w, sc.h, m_rl.graphBgCol);
-        c.strokeRect1px(sc.x, sc.y, sc.w, sc.h, m_rl.grooveDarkCol);
+        c.strokeRect1px(sc.x, sc.y, sc.w, sc.h, bdCol);
+        if (isVfxTheme) {
+            c.strokeRect1px(sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2, ui::LerpColor(bdCol, m_rl.graphBgCol, 0.50f));
+        }
         ui::RectI inner{sc.x + 1, sc.y + 1, sc.w - 2, sc.h - 2};
         c.pushClip(inner);
         for (int gx = 1; gx < 8; ++gx) {
             int px = inner.x + (inner.w * gx) / 8;
-            c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
+            c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? majCol : minCol);
         }
         for (int gy = 1; gy < 4; ++gy) {
             int py = inner.y + (inner.h * gy) / 4;
-            c.fillRect(inner.x, py, inner.w, 1, (gy == 2) ? ui::FLTheme::kGraphAxis : ui::FLTheme::kGraphGridMinor);
+            c.fillRect(inner.x, py, inner.w, 1, (gy == 2) ? majCol : minCol);
+        }
+        if (isVfxTheme) {
+            ui::QuickFontStyle wmSt{ui::QuickFontFace::Arial, 16.0f, 1.0f, 0.50f, 0.18f, 0.35f};
+            c.drawQuickText(static_cast<float>(inner.x) + 8.0f, static_cast<float>(inner.y) + 5.0f,
+                            "Transfer", ui::LerpColor(m_rl.graphBgCol, 0xFFFFFFFFu, 0.14f), wmSt, ui::TextAlign::Left);
         }
         c.drawLineAA(static_cast<float>(inner.x), static_cast<float>(inner.bottom() - 1),
                      static_cast<float>(inner.right() - 1), static_cast<float>(inner.y),
@@ -1390,7 +1403,8 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                     midY - std::clamp(scopeWave[i], -1.1f, 1.1f) * ampH
                 };
             }
-            c.drawPolylineAA(wPts.data(), dsp::WarpDistortionEngine::kScopeSize, 1.15f, 0x72D89844);
+            c.drawPolylineAA(wPts.data(), dsp::WarpDistortionEngine::kScopeSize, 1.15f,
+                             ui::WithAlpha(ui::LerpColor(m_rl.accentCol, 0xFFFFFFFFu, 0.35f), 0x78));
         }
         constexpr int kCurvePts = 121;
         std::array<ui::PointF, kCurvePts> tPts{};
@@ -1405,7 +1419,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 midY - std::clamp(yOut, -1.12f, 1.12f) * ampH
             };
         }
-        c.fillWaveformToZero(tPts.data(), kCurvePts, midY, 0x2AF29927, 0x0AF29927);
+        c.fillWaveformToZero(tPts.data(), kCurvePts, midY, ui::WithAlpha(m_rl.accentCol, 0x2A), ui::WithAlpha(m_rl.accentCol, 0x0A));
         c.drawPolylineAA(tPts.data(), kCurvePts, m_rl.distCurveWidth, enabled ? m_rl.accentCol : 0xFF5D656D);
         c.resetClip();
     };

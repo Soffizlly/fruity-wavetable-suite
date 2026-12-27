@@ -1,144 +1,129 @@
 {
   "schema": "fui-layout/1",
   "plugin": "fruity_wrap",
-  "canvas": { "w": 680, "h": 404 },
-  "theme": "fl_default",
+  "canvas": { "w": 560, "h": 560 },
+  "theme": "fl_vfx",
   "interiorLayers": true,
   "widgets": [
     {
       "id": "toolbar_strip",
       "type": "fl.panel",
-      "rect": [0, 0, 680, 36],
+      "rect": [8, 38, 544, 458],
       "color": "@panelToolbar",
       "cursor": "Arrow",
       "z": 0,
       "group": "chassis",
       "props": {
         "flatFill": true,
-        "innerBevel": false
+        "innerBevel": false,
+        "cornerRadius": 0.0,
+        "borderColor": "@grooveDark"
       }
     },
     {
       "id": "vfx_footer_strip",
       "type": "fl.panel",
-      "rect": [0, 348, 680, 56],
+      "rect": [0, 504, 560, 56],
       "color": "@vfxFooterBg",
       "cursor": "Arrow",
       "z": 0,
       "group": "vfx_footer",
       "props": {
         "flatFill": true,
-        "innerBevel": false
-      }
-    },
-    {
-      "id": "toolbar_divider",
-      "type": "fl.divider",
-      "rect": [0, 35, 680, 1],
-      "color": "@grooveDark",
-      "cursor": "Arrow",
-      "z": 2,
-      "group": "chassis",
-      "props": {
-        "etched": false
-      }
-    },
-    {
-      "id": "vfx_footer_divider",
-      "type": "fl.divider",
-      "rect": [0, 348, 680, 1],
-      "color": "@grooveDark",
-      "cursor": "Arrow",
-      "z": 2,
-      "group": "vfx_footer",
-      "props": {
-        "etched": false
-      }
-    },
-    {
-      "id": "deck_lighting",
-      "type": "fl.gradient",
-      "rect": [0, 36, 680, 312],
-      "cursor": "Arrow",
-      "z": 2,
-      "group": "chassis",
-      "props": {
-        "lightX": -70,
-        "lightY": 10,
-        "highlight": 0.46,
-        "shadow": 0.4
+        "innerBevel": false,
+        "cornerRadius": 0.0
       }
     },
     {
       "id": "phase_panel",
       "type": "fl.panel",
-      "rect": [8, 42, 396, 174],
-      "color": "@panelMain",
+      "rect": [18, 48, 304, 176],
+      "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
       "group": "chassis",
       "props": {
-        "innerBevel": true
+        "flatFill": true,
+        "innerBevel": false,
+        "cornerRadius": 0.0,
+        "borderColor": "#272D31"
       }
     },
     {
       "id": "fm_panel",
       "type": "fl.panel",
-      "rect": [8, 222, 128, 118],
-      "color": "@panelMain",
+      "rect": [18, 232, 170, 112],
+      "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
       "group": "chassis",
       "props": {
-        "innerBevel": true
+        "flatFill": true,
+        "innerBevel": false,
+        "cornerRadius": 0.0,
+        "borderColor": "#272D31"
       }
     },
     {
       "id": "am_panel",
       "type": "fl.panel",
-      "rect": [142, 222, 128, 118],
-      "color": "@panelMain",
+      "rect": [195, 232, 170, 112],
+      "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
       "group": "chassis",
       "props": {
-        "innerBevel": true
+        "flatFill": true,
+        "innerBevel": false,
+        "cornerRadius": 0.0,
+        "borderColor": "#272D31"
       }
     },
     {
       "id": "rm_panel",
       "type": "fl.panel",
-      "rect": [276, 222, 128, 118],
-      "color": "@panelMain",
+      "rect": [372, 232, 170, 112],
+      "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
       "group": "chassis",
       "props": {
-        "innerBevel": true
+        "flatFill": true,
+        "innerBevel": false,
+        "cornerRadius": 0.0,
+        "borderColor": "#272D31"
       }
     },
     {
       "id": "dist_panel",
       "type": "fl.panel",
-      "rect": [410, 42, 262, 298],
-      "color": "@panelMain",
+      "rect": [18, 352, 524, 134],
+      "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
       "group": "chassis",
       "props": {
-        "innerBevel": true
+        "flatFill": true,
+        "innerBevel": false,
+        "cornerRadius": 0.0,
+        "borderColor": "#272D31"
       }
     },
     {
       "id": "lbl_link",
       "type": "fl.text",
-      "pos": [8, 10.5],
+      "pos": [10, 12],
       "label": "Link",
       "color": "@textLabel",
       "cursor": "Arrow",
       "z": 5,
       "group": "topbar",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.5,
+        "fontWeight": 0.35,
+        "italic": 0.0,
+        "letterSpacing": 0.1,
         "align": "left",
         "valign": "top"
       }
@@ -146,13 +131,18 @@
     {
       "id": "lbl_from",
       "type": "fl.text",
-      "pos": [172, 10.5],
+      "pos": [176, 12],
       "label": "From",
       "color": "@textLabel",
       "cursor": "Arrow",
       "z": 5,
       "group": "topbar",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.5,
+        "fontWeight": 0.35,
+        "italic": 0.0,
+        "letterSpacing": 0.1,
         "align": "left",
         "valign": "top"
       }
@@ -160,13 +150,18 @@
     {
       "id": "lbl_range",
       "type": "fl.text",
-      "pos": [336, 10.5],
+      "pos": [344, 12],
       "label": "Range",
       "color": "@textLabel",
       "cursor": "Arrow",
       "z": 5,
       "group": "topbar",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.5,
+        "fontWeight": 0.35,
+        "italic": 0.0,
+        "letterSpacing": 0.1,
         "align": "left",
         "valign": "top"
       }
@@ -174,13 +169,18 @@
     {
       "id": "title_phase",
       "type": "fl.sectionTitle",
-      "pos": [18, 47],
-      "label": "PHASE WARP",
+      "pos": [26, 53],
+      "label": "Phase Warp",
       "color": "@textSection",
       "cursor": "Arrow",
       "z": 5,
       "group": "phase",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.0,
+        "fontWeight": 0.45,
+        "italic": 0.0,
+        "letterSpacing": 0.15,
         "align": "left",
         "valign": "top"
       }
@@ -188,13 +188,18 @@
     {
       "id": "title_fm",
       "type": "fl.sectionTitle",
-      "pos": [18, 227],
-      "label": "FM MOD",
+      "pos": [26, 237],
+      "label": "FM Mod",
       "color": "@textSection",
       "cursor": "Arrow",
       "z": 5,
-      "group": "mod",
+      "group": "fm",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.0,
+        "fontWeight": 0.45,
+        "italic": 0.0,
+        "letterSpacing": 0.15,
         "align": "left",
         "valign": "top"
       }
@@ -202,13 +207,18 @@
     {
       "id": "title_am",
       "type": "fl.sectionTitle",
-      "pos": [152, 227],
-      "label": "AM MOD",
+      "pos": [203, 237],
+      "label": "AM Mod",
       "color": "@textSection",
       "cursor": "Arrow",
       "z": 5,
-      "group": "mod",
+      "group": "am",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.0,
+        "fontWeight": 0.45,
+        "italic": 0.0,
+        "letterSpacing": 0.15,
         "align": "left",
         "valign": "top"
       }
@@ -216,13 +226,18 @@
     {
       "id": "title_rm",
       "type": "fl.sectionTitle",
-      "pos": [286, 227],
-      "label": "RM MOD",
+      "pos": [380, 237],
+      "label": "RM Mod",
       "color": "@textSection",
       "cursor": "Arrow",
       "z": 5,
-      "group": "mod",
+      "group": "rm",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.0,
+        "fontWeight": 0.45,
+        "italic": 0.0,
+        "letterSpacing": 0.15,
         "align": "left",
         "valign": "top"
       }
@@ -230,13 +245,18 @@
     {
       "id": "title_dist",
       "type": "fl.sectionTitle",
-      "pos": [420, 47],
-      "label": "DISTORTION",
+      "pos": [330, 53],
+      "label": "Distortion",
       "color": "@textSection",
       "cursor": "Arrow",
       "z": 5,
       "group": "distortion",
       "props": {
+        "fontFace": "SegoeUI",
+        "fontSize": 11.0,
+        "fontWeight": 0.45,
+        "italic": 0.0,
+        "letterSpacing": 0.15,
         "align": "left",
         "valign": "top"
       }
@@ -244,7 +264,7 @@
     {
       "id": "vfx_brand_vfx",
       "type": "fl.text",
-      "pos": [9.0, 348.0],
+      "pos": [9.0, 504.0],
       "label": "VFX",
       "color": "#3F484D",
       "cursor": "Arrow",
@@ -254,7 +274,7 @@
         "fontFace": "Arial",
         "fontSize": 40.0,
         "fontWeight": 0.5,
-        "italic": 0.185,
+        "italic": 0.22,
         "letterSpacing": 0.5,
         "align": "left",
         "valign": "top"
@@ -263,7 +283,7 @@
     {
       "id": "vfx_brand_title",
       "type": "fl.text",
-      "pos": [94.0, 374.0],
+      "pos": [89.0, 530.0],
       "label": "Warp Distortion",
       "color": "#9FA8AD",
       "cursor": "Arrow",
@@ -282,10 +302,11 @@
     {
       "id": "version_corner",
       "type": "fl.versionCorner",
-      "pos": [670, 355],
+      "pos": [550, 510],
       "color": "#5E676E",
       "cursor": "Arrow",
       "z": 5,
+      "hidden": true,
       "group": "vfx_footer",
       "props": {
         "align": "right",
@@ -294,342 +315,469 @@
     },
     {
       "id": "dist_scope",
-      "type": "wrap.transferScope",
-      "rect": [420, 72, 242, 90],
+      "type": "wrap.distScope",
+      "rect": [330, 76, 212, 148],
       "cursor": "Arrow",
       "z": 10,
-      "group": "distortion",
-      "props": {
-        "curveWidth": 1.75
-      }
+      "group": "distortion"
     },
     {
       "id": "target_drop",
       "type": "fl.dropdown",
-      "rect": [34, 7, 130, 22],
-      "cursor": "Hand",
-      "z": 20,
-      "group": "topbar"
-    },
-    {
-      "id": "from_drop",
-      "type": "fl.dropdown",
-      "rect": [202, 7, 126, 22],
-      "cursor": "Hand",
-      "z": 20,
-      "group": "topbar"
-    },
-    {
-      "id": "global_polarity_box",
-      "type": "wrap.polarityRange",
-      "rect": [370, 7, 96, 22],
+      "rect": [38, 8, 130, 22],
       "cursor": "Hand",
       "z": 20,
       "group": "topbar",
       "props": {
-        "labels": ["-/+", "+", "-"]
+        "bgColor": "@dropdownBg",
+        "borderColor": "@dropdownBorder",
+        "textColor": "#C9D2D7",
+        "cornerRadius": 0.0,
+        "fontFace": "SegoeUI",
+        "fontSize": 11.5,
+        "fontWeight": 0.2,
+        "italic": 0.0,
+        "letterSpacing": 0.1
+      }
+    },
+    {
+      "id": "from_drop",
+      "type": "fl.dropdown",
+      "rect": [210, 8, 126, 22],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar",
+      "props": {
+        "bgColor": "@dropdownBg",
+        "borderColor": "@dropdownBorder",
+        "textColor": "#C9D2D7",
+        "cornerRadius": 0.0,
+        "fontFace": "SegoeUI",
+        "fontSize": 11.5,
+        "fontWeight": 0.2,
+        "italic": 0.0,
+        "letterSpacing": 0.1
+      }
+    },
+    {
+      "id": "global_polarity_box",
+      "type": "fl.segmented",
+      "rect": [384, 8, 72, 22],
+      "cursor": "Hand",
+      "z": 20,
+      "group": "topbar",
+      "props": {
+        "bgColor": "@dropdownBg",
+        "activeColor": "@accent",
+        "borderColor": "@dropdownBorder",
+        "cornerRadius": 0.0
       }
     },
     {
       "id": "reset_btn",
       "type": "fl.stepButton",
-      "rect": [474, 7, 46, 22],
-      "label": "Reset",
+      "rect": [460, 8, 44, 22],
+      "label": "RESET",
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "props": {
+        "bgColor": "@tabInactiveBg",
+        "borderColor": "#1B2226",
+        "textColor": "#C9D2D7",
+        "cornerRadius": 0.0,
+        "fontSize": 9.5
+      }
     },
     {
       "id": "zoom_pill",
       "type": "fl.pill",
-      "rect": [626, 7, 46, 22],
+      "rect": [508, 8, 44, 22],
       "label": "100%",
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "props": {
+        "bgColor": "@tabInactiveBg",
+        "borderColor": "#1B2226",
+        "textColor": "#B6C5CB",
+        "cornerRadius": 0.0,
+        "fontFace": "SegoeUI",
+        "fontSize": 11.0,
+        "fontWeight": 0.3,
+        "italic": 0.0,
+        "letterSpacing": 0.1
+      }
     },
     {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [610, 376, 62, 20],
+      "rect": [484, 524, 66, 18],
       "label": "Enable",
       "bind": { "param": "Enable", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "vfx_footer"
+      "group": "vfx_footer",
+      "props": {
+        "activeColor": "@accent",
+        "borderColor": "#5B5F62",
+        "textColor": "#9FA8AD",
+        "fontFace": "SegoeUI",
+        "fontSize": 12.0,
+        "fontWeight": 0.2,
+        "italic": 0.0,
+        "letterSpacing": 0.1
+      }
     },
     {
       "id": "dist_mode_drop",
       "type": "fl.dropdown",
-      "rect": [544, 46, 120, 20],
+      "rect": [402, 48, 140, 22],
       "bind": { "param": "Distortion Mode", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "props": {
+        "bgColor": "@dropdownBg",
+        "borderColor": "@dropdownBorder",
+        "textColor": "#C9D2D7",
+        "cornerRadius": 0.0,
+        "fontFace": "SegoeUI",
+        "fontSize": 11.5,
+        "fontWeight": 0.2,
+        "italic": 0.0,
+        "letterSpacing": 0.1
+      }
     },
     {
       "id": "sync_knob",
       "type": "fl.knob",
-      "center": [56, 96],
-      "radius": 13,
-      "label": "SYNC",
+      "center": [56, 98],
+      "radius": 12.5,
+      "label": "Sync",
       "arcColor": "@accent",
       "bind": { "param": "Sync", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "bend_knob",
       "type": "fl.knob",
-      "center": [156, 96],
-      "radius": 13,
-      "label": "BEND",
+      "center": [132, 98],
+      "radius": 12.5,
+      "label": "Bend",
       "arcColor": "@accent",
       "bind": { "param": "Bend", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "formant_knob",
       "type": "fl.knob",
-      "center": [256, 96],
-      "radius": 13,
-      "label": "FORMANT",
+      "center": [208, 98],
+      "radius": 12.5,
+      "label": "Formant",
       "arcColor": "@accent",
       "bind": { "param": "Formant", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "pwm_knob",
       "type": "fl.knob",
-      "center": [356, 96],
-      "radius": 13,
+      "center": [284, 98],
+      "radius": 12.5,
       "label": "PWM",
       "arcColor": "@accent",
       "bind": { "param": "PWM", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "asym_knob",
       "type": "fl.knob",
-      "center": [56, 168],
-      "radius": 13,
-      "label": "ASYM",
+      "center": [56, 170],
+      "radius": 12.5,
+      "label": "Asym",
       "arcColor": "@accent",
       "bind": { "param": "Asym", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "flip_knob",
       "type": "fl.knob",
-      "center": [156, 168],
-      "radius": 13,
-      "label": "FLIP",
+      "center": [132, 170],
+      "radius": 12.5,
+      "label": "Flip",
       "arcColor": "@accent",
       "bind": { "param": "Flip", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "mirror_knob",
       "type": "fl.knob",
-      "center": [256, 168],
-      "radius": 13,
-      "label": "MIRROR",
+      "center": [208, 170],
+      "radius": 12.5,
+      "label": "Mirror",
       "arcColor": "@accent",
       "bind": { "param": "Mirror", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "quantize_knob",
       "type": "fl.knob",
-      "center": [356, 168],
-      "radius": 13,
-      "label": "QUANTIZE",
+      "center": [284, 170],
+      "radius": 12.5,
+      "label": "Quantize",
       "arcColor": "@accent",
       "bind": { "param": "Quantize", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "phase"
+      "group": "phase",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "fm_from_knob",
       "type": "fl.knob",
-      "center": [42, 280],
-      "radius": 12.5,
-      "label": "FROM",
+      "center": [62, 288],
+      "radius": 13.0,
+      "label": "From",
       "arcColor": "@accent",
       "bind": { "param": "FM From", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "mod"
+      "group": "fm",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "fm_self_knob",
       "type": "fl.knob",
-      "center": [102, 280],
-      "radius": 12.5,
-      "label": "SELF",
+      "center": [144, 288],
+      "radius": 13.0,
+      "label": "Self",
       "arcColor": "@accent",
       "bind": { "param": "FM Self", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "mod"
+      "group": "fm",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "am_from_knob",
       "type": "fl.knob",
-      "center": [176, 280],
-      "radius": 12.5,
-      "label": "FROM",
+      "center": [239, 288],
+      "radius": 13.0,
+      "label": "From",
       "arcColor": "@accent",
       "bind": { "param": "AM From", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "mod"
+      "group": "am",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "am_self_knob",
       "type": "fl.knob",
-      "center": [236, 280],
-      "radius": 12.5,
-      "label": "SELF",
+      "center": [321, 288],
+      "radius": 13.0,
+      "label": "Self",
       "arcColor": "@accent",
       "bind": { "param": "AM Self", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "mod"
+      "group": "am",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "rm_from_knob",
       "type": "fl.knob",
-      "center": [310, 280],
-      "radius": 12.5,
-      "label": "FROM",
+      "center": [416, 288],
+      "radius": 13.0,
+      "label": "From",
       "arcColor": "@accent",
       "bind": { "param": "RM From", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "mod"
+      "group": "rm",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "rm_self_knob",
       "type": "fl.knob",
-      "center": [370, 280],
-      "radius": 12.5,
-      "label": "SELF",
+      "center": [498, 288],
+      "radius": 13.0,
+      "label": "Self",
       "arcColor": "@accent",
       "bind": { "param": "RM Self", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "mod"
+      "group": "rm",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "drive_knob",
       "type": "fl.knob",
-      "center": [442, 198],
-      "radius": 12,
-      "label": "DRIVE",
+      "center": [51, 416],
+      "radius": 13.0,
+      "label": "Drive",
       "arcColor": "@accent",
       "bind": { "param": "Distortion Drive", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "shape_knob",
       "type": "fl.knob",
-      "center": [504, 198],
-      "radius": 12,
-      "label": "SHAPE",
+      "center": [116, 416],
+      "radius": 13.0,
+      "label": "Shape",
       "arcColor": "@accent",
       "bind": { "param": "Distortion Shape", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "bias_knob",
       "type": "fl.knob",
-      "center": [566, 198],
-      "radius": 12,
-      "label": "BIAS",
+      "center": [182, 416],
+      "radius": 13.0,
+      "label": "Bias",
       "arcColor": "@accent",
       "bind": { "param": "Distortion Bias", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "tone_knob",
       "type": "fl.knob",
-      "center": [628, 198],
-      "radius": 12,
-      "label": "TONE",
+      "center": [247, 416],
+      "radius": 13.0,
+      "label": "Tone",
       "arcColor": "@accent",
       "bind": { "param": "Post Tone Tilt", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "crush_knob",
       "type": "fl.knob",
-      "center": [442, 282],
-      "radius": 12,
-      "label": "CRUSH",
+      "center": [313, 416],
+      "radius": 13.0,
+      "label": "Crush",
       "arcColor": "@accent",
       "bind": { "param": "Bit Crush", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "decimate_knob",
       "type": "fl.knob",
-      "center": [504, 282],
-      "radius": 12,
-      "label": "DECIM",
+      "center": [378, 416],
+      "radius": 13.0,
+      "label": "Decim",
       "arcColor": "@accent",
       "bind": { "param": "Sample Decimate", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "mix_knob",
       "type": "fl.knob",
-      "center": [566, 282],
-      "radius": 12,
-      "label": "MIX",
+      "center": [444, 416],
+      "radius": 13.0,
+      "label": "Mix",
       "arcColor": "@accent",
       "bind": { "param": "Dry / Wet Mix", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     },
     {
       "id": "out_gain_knob",
       "type": "fl.knob",
-      "center": [628, 282],
-      "radius": 12,
-      "label": "OUT",
+      "center": [509, 416],
+      "radius": 13.0,
+      "label": "Out",
       "arcColor": "@accent",
       "bind": { "param": "Output Gain", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "distortion"
+      "group": "distortion",
+      "parts": {
+        "label": { "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+      }
     }
   ]
 }

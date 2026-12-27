@@ -39,8 +39,8 @@ enum FruityWavetableParamId : int {
 
 class FruityWavetablePlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth = 520;
-    static constexpr int kEditorHeight = 416;
+    static constexpr int kEditorWidth = 500;
+    static constexpr int kEditorHeight = 500;
 
     FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityWavetablePlugin() override;
@@ -79,6 +79,8 @@ public:
     void onMouseLeave() override;
     ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
     bool isContinuousDragActive() const noexcept override { return m_draggingParam >= 0 || m_scrubbingViewer; }
+    ui::Color resizeGripAccentColor() const noexcept override { return m_rl.accentCol; }
+    bool showResizeCornerGripVisual() const noexcept override { return false; }
     void onUserScaleChanged(float newUserScale) override;
 
     bool canAcceptDrop() const noexcept override { return true; }

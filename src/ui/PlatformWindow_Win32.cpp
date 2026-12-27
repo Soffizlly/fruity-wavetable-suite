@@ -353,8 +353,10 @@ struct Win32Bridge {
                 }
 
                 view->onRender(self->m_canvas);
-                self->m_canvas.drawResizeCornerGrip(self->m_hoveringGrip || self->m_resizingGrip,
-                                                    view->resizeGripAccentColor());
+                if (view->showResizeCornerGripVisual()) {
+                    self->m_canvas.drawResizeCornerGrip(self->m_hoveringGrip || self->m_resizingGrip,
+                                                        view->resizeGripAccentColor());
+                }
 
                 const int bmpW = self->m_canvas.physWidth();
                 const int bmpH = self->m_canvas.physHeight();

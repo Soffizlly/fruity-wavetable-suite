@@ -41,8 +41,8 @@ enum VfxUnisonParamId : int {
 
 class VfxUnisonPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth     = 520;
-    static constexpr int kEditorHeight    = 378;
+    static constexpr int kEditorWidth     = 500;
+    static constexpr int kEditorHeight    = 500;
     static constexpr int kMaxParentVoices = 64;
 
     VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
@@ -80,6 +80,8 @@ public:
     void onMouseLeave() override;
     ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
     bool isContinuousDragActive() const noexcept override { return m_draggingParam >= 0; }
+    ui::Color resizeGripAccentColor() const noexcept override { return m_rl.accentCol; }
+    bool showResizeCornerGripVisual() const noexcept override { return false; }
     void onUserScaleChanged(float newUserScale) override;
 
     int activeNoteCount() const noexcept { return m_activeNoteCount.load(std::memory_order_relaxed); }

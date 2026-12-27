@@ -290,6 +290,19 @@ namespace fwt::ui::FLWidgets {
 
     using WavetablePreviewShaperFn = float (*)(float sample, const void* ctx) noexcept;
 
+    struct VfxGraphTheme {
+        bool active = false;
+        Color bg = 0;
+        Color border = 0;
+        Color innerInset = 0;
+        Color gridMajor = 0;
+        Color gridMinor = 0;
+        Color axis = 0;
+        Color accent = 0;
+        Color accentBright = 0;
+        std::string watermark;
+    };
+
     // Authentic FL Studio #212830 Gridded Graph Screen for Wavetable 2D & 3D (styled like VFX Envelope / Ogun / Slicex)
     void DrawFLWavetableGraph(
         VectorCanvas& c,
@@ -304,14 +317,16 @@ namespace fwt::ui::FLWidgets {
         const dsp::ExternalOscillatorSource* liveExtMod = nullptr,
         WavetablePreviewShaperFn postShaperFn = nullptr,
         const void* postShaperCtx = nullptr,
-        const WaveGraphParts* parts = nullptr);
+        const WaveGraphParts* parts = nullptr,
+        const VfxGraphTheme* graphTheme = nullptr);
 
     // Authentic FL Studio #212830 Gridded Unison Voice Graph (styled like Ogun UNISON )( & Fruity Envelope Controller)
     void DrawFLUnisonGraph(
         VectorCanvas& c,
         const RectI& bounds,
         const dsp::UnisonParams& up,
-        const UnisonGraphParts* parts = nullptr);
+        const UnisonGraphParts* parts = nullptr,
+        const VfxGraphTheme* graphTheme = nullptr);
 
     // Clean passive FL Studio notice if opened directly outside Patcher
     void DrawFLPatcherOnlyNotice(VectorCanvas& c);

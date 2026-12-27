@@ -208,7 +208,11 @@ void DrawFLTab(
         const int chamfer = (ov && style->cornerRadius >= 0.0f) ? static_cast<int>(std::lround(style->cornerRadius)) : 8;
         const int tx = rect.x + (ov ? static_cast<int>(std::lround(style->surfaceOffsetX)) : 0);
         const int tyBox = rect.y + (ov ? static_cast<int>(std::lround(style->surfaceOffsetY)) : 0);
-        c.drawFLChamferTab(tx, tyBox, rect.w, rect.h, chamfer, fill, border, active);
+        if (ov && style->flatFill) {
+            c.drawVfxPanelTab(tx, tyBox, rect.w, rect.h, chamfer, fill, border, active);
+        } else {
+            c.drawFLChamferTab(tx, tyBox, rect.w, rect.h, chamfer, fill, border, active);
+        }
     }
 
     if (!ov || !style->labelHidden) {
@@ -284,6 +288,9 @@ inline void drawKnobCapByStyle(VectorCanvas& c, float cx, float cy, const KnobSt
         // Clean flat matte cap
         c.fillCircleGradient(cx, cy, g.capR, faceTop, faceBot);
         c.strokeCircle(cx, cy, g.capR, 1.0f, ks.capEdge);
+    } else if (ks.capStyle == 3) {
+        // Exact native Image-Line VFX Level Scaler satin cap (continuous vertical gradient + subtle upper specular arc)
+        c.drawVfxSatinKnobCap(cx, cy, g.capR, faceTop, faceBot, ks.capEdge, ks.capHighlight);
     } else {
         c.drawStraightBevelKnobCap(cx, cy, g.capR, bevTop, bevBot, faceTop, faceBot, ks.capEdge, ks.capHighlight);
     }
@@ -416,10 +423,10 @@ void DrawFLKnobDynamicOverlay(
         if (outPolarityHitBox) *outPolarityHitBox = pb;
 
         const bool isUnipolar = (polarityBadge[0] == '+' || polarityBadge[0] == '-') && polarityBadge[1] == '\0';
-        Color pBgTop = polarityHovered ? 0xFF4A5159 : (isUnipolar ? 0xFF443322 : 0xFF292E33);
-        Color pBgBot = polarityHovered ? 0xFF3E444B : (isUnipolar ? 0xFF38291A : 0xFF23272C);
+        Color pBgTop = polarityHovered ? 0xFF4A5159 : (isUnipolar ? LerpColor(0xFF292E33u, arcColor, 0.22f) : 0xFF292E33);
+        Color pBgBot = polarityHovered ? 0xFF3E444B : (isUnipolar ? LerpColor(0xFF23272Cu, arcColor, 0.18f) : 0xFF23272C);
         Color pFg    = (labelStyle && labelStyle->polarityColor != 0) ? labelStyle->polarityColor
-                     : (isUnipolar ? FLTheme::kFLAmberBright : (polarityHovered ? 0xFFE6ECF2 : 0xFF9EA6AE));
+                     : (isUnipolar ? LerpColor(arcColor, 0xFFFFFFFFu, 0.25f) : (polarityHovered ? 0xFFE6ECF2 : 0xFF9EA6AE));
         c.fillRoundedRectGradient(static_cast<float>(pb.x), static_cast<float>(pb.y),
                                   static_cast<float>(pb.w), static_cast<float>(pb.h),
                                   2.5f, pBgTop, pBgBot, 0xFF171A1E, 1.0f);
@@ -457,7 +464,7 @@ void DrawFLKnob(
     const float val = std::clamp(normalized01, 0.0f, 1.0f);
     const float outerR = g.outerR;
 
-    Color effArc = hovered ? 0xFFFFB948 : arcColor;
+    Color effArc = hovered ? LerpColor(arcColor, 0xFFFFFFFFu, 0.25f) : arcColor;
 
     c.fillCircle(cx, cy + 0.4f * g.scale, outerR + 0.3f, ks.rimShadow);
     drawKnobGearNotches(c, cx, cy, ks, g);
@@ -532,10 +539,10 @@ void DrawFLKnob(
         if (outPolarityHitBox) *outPolarityHitBox = pb;
 
         const bool isUnipolar = (polarityBadge[0] == '+' || polarityBadge[0] == '-') && polarityBadge[1] == '\0';
-        Color pBgTop = polarityHovered ? 0xFF4A5159 : (isUnipolar ? 0xFF443322 : 0xFF292E33);
-        Color pBgBot = polarityHovered ? 0xFF3E444B : (isUnipolar ? 0xFF38291A : 0xFF23272C);
+        Color pBgTop = polarityHovered ? 0xFF4A5159 : (isUnipolar ? LerpColor(0xFF292E33u, arcColor, 0.22f) : 0xFF292E33);
+        Color pBgBot = polarityHovered ? 0xFF3E444B : (isUnipolar ? LerpColor(0xFF23272Cu, arcColor, 0.18f) : 0xFF23272C);
         Color pFg    = (labelStyle && labelStyle->polarityColor != 0) ? labelStyle->polarityColor
-                     : (isUnipolar ? FLTheme::kFLAmberBright : (polarityHovered ? 0xFFE6ECF2 : 0xFF9EA6AE));
+                     : (isUnipolar ? LerpColor(arcColor, 0xFFFFFFFFu, 0.25f) : (polarityHovered ? 0xFFE6ECF2 : 0xFF9EA6AE));
         c.fillRoundedRectGradient(static_cast<float>(pb.x), static_cast<float>(pb.y),
                                   static_cast<float>(pb.w), static_cast<float>(pb.h),
                                   2.5f, pBgTop, pBgBot, 0xFF171A1E, 1.0f);
@@ -890,9 +897,12 @@ void DrawFLStepButton(
         QuickFontStyle gs{QuickFontFace::ILGlyphs, sz, 1.0f, 0.0f, 0.0f, 0.0f};
         c.drawQuickText(cx, cy - sz * 0.88f, "\xEF\x82\xB6", fg, gs, TextAlign::Center);
     } else {
-        const float sz = (parts && parts->overridden) ? parts->iconSize : 11.5f;
-        QuickFontStyle st{QuickFontFace::OpenSansCondLight, sz, 1.0f, 0.55f, 0.0f, 0.45f};
-        float ty = static_cast<float>(rect.y) + (static_cast<float>(rect.h) - (sz + 1.5f)) * 0.5f + oy;
+        const float sz = (parts && parts->overridden && parts->iconSize > 0.0f) ? parts->iconSize : 11.5f;
+        QuickFontStyle st{QuickFontFace::SegoeUI, sz, 1.0f, 0.40f, 0.0f, 0.25f};
+        const RectI ink0 = VectorCanvas::measureQuickTextInkRect(0.0f, 0.0f, sym, st, TextAlign::Left);
+        float ty = (ink0.h > 0)
+            ? (cy - (static_cast<float>(ink0.y) + static_cast<float>(ink0.h) * 0.5f))
+            : (static_cast<float>(rect.y) + (static_cast<float>(rect.h) - (sz + 3.0f)) * 0.5f + oy);
         c.drawQuickText(cx, ty, sym, fg, st, TextAlign::Center);
     }
 }
@@ -910,13 +920,25 @@ void DrawFLWavetableGraph(
     const dsp::ExternalOscillatorSource* liveExtMod,
     WavetablePreviewShaperFn postShaperFn,
     const void* postShaperCtx,
-    const WaveGraphParts* parts)
+    const WaveGraphParts* parts,
+    const VfxGraphTheme* graphTheme)
 {
-    // Full-height FL Studio #212830 Navy-Slate Graph Area (clean border-to-border stage, zero bottom horizontal scrollbar!)
+    const bool useTheme = (graphTheme && graphTheme->active);
+    const Color gBg     = useTheme && graphTheme->bg != 0 ? graphTheme->bg : FLTheme::kGraphBg;
+    const Color gBorder = useTheme && graphTheme->border != 0 ? graphTheme->border : FLTheme::kGrooveDark;
+    const Color gAccent = useTheme && graphTheme->accent != 0 ? graphTheme->accent : FLTheme::kFLAmber;
+    const Color gAccentBright = useTheme && graphTheme->accentBright != 0 ? graphTheme->accentBright : FLTheme::kFLAmberBright;
+    const Color gMajDef = useTheme && graphTheme->gridMajor != 0 ? graphTheme->gridMajor : FLTheme::kGraphGridMajor;
+    const Color gMinDef = useTheme && graphTheme->gridMinor != 0 ? graphTheme->gridMinor : FLTheme::kGraphGridMinor;
+    const Color gAxDef  = useTheme && graphTheme->axis != 0 ? graphTheme->axis : FLTheme::kGraphAxis;
+
     const RectI graphBox = bounds;
 
-    c.fillRect(graphBox.x, graphBox.y, graphBox.w, graphBox.h, FLTheme::kGraphBg);
-    c.strokeRect1px(graphBox.x, graphBox.y, graphBox.w, graphBox.h, dragFileHover ? FLTheme::kFLAmber : FLTheme::kGrooveDark);
+    c.fillRect(graphBox.x, graphBox.y, graphBox.w, graphBox.h, gBg);
+    c.strokeRect1px(graphBox.x, graphBox.y, graphBox.w, graphBox.h, dragFileHover ? gAccent : gBorder);
+    if (useTheme && graphTheme->innerInset != 0 && !dragFileHover) {
+        c.strokeRect1px(graphBox.x + 1, graphBox.y + 1, graphBox.w - 2, graphBox.h - 2, graphTheme->innerInset);
+    }
 
     RectI inner{graphBox.x + 1, graphBox.y + 1, graphBox.w - 2, graphBox.h - 2};
     c.pushClip(inner);
@@ -924,9 +946,9 @@ void DrawFLWavetableGraph(
     // Draw 2D oscilloscope grid ONLY in 2D Wave mode (3D Table draws its own isometric 3D prism stage!)
     if (!view3D) {
         if (!parts || !parts->gridHidden) {
-            const Color majCol = (parts && parts->gridColor != 0) ? parts->gridColor : FLTheme::kGraphGridMajor;
-            const Color minCol = (parts && parts->gridColor != 0) ? WithAlpha(parts->gridColor, 0x90) : FLTheme::kGraphGridMinor;
-            const Color axCol  = (parts && parts->gridColor != 0) ? LerpColor(parts->gridColor, 0xFFFFFFFFu, 0.25f) : FLTheme::kGraphAxis;
+            const Color majCol = (parts && parts->gridColor != 0) ? parts->gridColor : gMajDef;
+            const Color minCol = (parts && parts->gridColor != 0) ? WithAlpha(parts->gridColor, 0x90) : gMinDef;
+            const Color axCol  = (parts && parts->gridColor != 0) ? LerpColor(parts->gridColor, 0xFFFFFFFFu, 0.25f) : gAxDef;
             for (int gx = 1; gx < 16; ++gx) {
                 int px = inner.x + (inner.w * gx) / 16;
                 c.fillRect(px, inner.y, 1, inner.h, (gx % 4 == 0) ? majCol : minCol);
@@ -939,7 +961,15 @@ void DrawFLWavetableGraph(
         }
     } else {
         // Subtle dark depth gradient for 3D Wavetable Stage
-        c.fillVerticalGradient(inner.x, inner.y, inner.w, inner.h, 0xFF1B2127, 0xFF232A32);
+        c.fillVerticalGradient(inner.x, inner.y, inner.w, inner.h,
+                               useTheme ? LerpColor(gBg, 0xFF000000u, 0.16f) : 0xFF1B2127u,
+                               useTheme ? gBg : 0xFF232A32u);
+    }
+
+    if (useTheme && !graphTheme->watermark.empty()) {
+        QuickFontStyle wmSt{QuickFontFace::Arial, 19.0f, 1.0f, 0.50f, 0.18f, 0.35f};
+        c.drawQuickText(static_cast<float>(inner.x) + 10.0f, static_cast<float>(inner.y) + 6.0f,
+                        graphTheme->watermark, LerpColor(gBg, 0xFFFFFFFFu, 0.14f), wmSt, TextAlign::Left);
     }
 
     if (wt) {
@@ -1013,7 +1043,7 @@ void DrawFLWavetableGraph(
                         float y = evalSample(gPos, ph, gWp, prev, extPrev);
                         ghostPts[i] = PointF{static_cast<float>(inner.x) + ph * static_cast<float>(inner.w), midY - y * ampH};
                     }
-                    c.drawPolylineAA(ghostPts.data(), numPts, 1.1f, 0x5CF29927);
+                    c.drawPolylineAA(ghostPts.data(), numPts, 1.1f, WithAlpha(gAccent, 0x5C));
                 }
             }
 
@@ -1026,9 +1056,9 @@ void DrawFLWavetableGraph(
                 pts[i] = PointF{static_cast<float>(inner.x) + ph * static_cast<float>(inner.w), midY - y * ampH};
             }
 
-            // Clean continuous matte FL Amber waveform curve + translucent fill (ZERO circle node dots!)
+            // Clean continuous matte waveform curve + translucent fill (ZERO circle node dots!)
             if (!parts || !parts->curveHidden) {
-                const Color curveCol = (parts && parts->curveColor != 0) ? parts->curveColor : FLTheme::kFLAmber;
+                const Color curveCol = (parts && parts->curveColor != 0) ? parts->curveColor : gAccent;
                 c.fillWaveformToZero(pts.data(), numPts, midY, WithAlpha(curveCol, 0x36), WithAlpha(curveCol, 0x0C));
                 c.drawPolylineAA(pts.data(), numPts, 1.75f, curveCol);
             }
@@ -1062,11 +1092,12 @@ void DrawFLWavetableGraph(
                 return std::clamp(out, -1.08f, 1.08f);
             };
 
-            // 1. Back half of 3D Isometric Wireframe Prism Box (warm bronze-slate matching FL Orange palette)
+            // 1. Back half of 3D Isometric Wireframe Prism Box
             const float backLeftX = frontLeftX + depthSpanX;
             const float backZeroY = frontZeroY - depthSpanY;
-            const Color boxBackCol  = 0x725E4834;
-            const Color boxFrontCol = 0x9C7A5D42;
+            const Color boxBackCol  = useTheme ? WithAlpha(LerpColor(gBg, gAccent, 0.30f), 0x6E) : 0x725E4834u;
+            const Color boxFrontCol = useTheme ? WithAlpha(LerpColor(gBg, gAccent, 0.42f), 0x98) : 0x9C7A5D42u;
+            const Color boxMidCol   = useTheme ? WithAlpha(LerpColor(gBg, gAccent, 0.34f), 0x55) : 0x58765A3Eu;
 
             c.drawLineAA(backLeftX, backZeroY - ampH, backLeftX + sliceWidth, backZeroY - ampH, 1.0f, boxBackCol);
             c.drawLineAA(backLeftX, backZeroY + ampH, backLeftX + sliceWidth, backZeroY + ampH, 1.0f, boxBackCol);
@@ -1077,8 +1108,8 @@ void DrawFLWavetableGraph(
             c.drawLineAA(frontLeftX + sliceWidth, frontZeroY - ampH, backLeftX + sliceWidth, backZeroY - ampH, 1.0f, boxBackCol);
             c.drawLineAA(frontLeftX, frontZeroY + ampH, backLeftX, backZeroY + ampH, 1.0f, boxBackCol);
             c.drawLineAA(frontLeftX + sliceWidth, frontZeroY + ampH, backLeftX + sliceWidth, backZeroY + ampH, 1.0f, boxBackCol);
-            c.drawLineAA(frontLeftX, frontZeroY, backLeftX, backZeroY, 1.0f, 0x58765A3E);
-            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY, backLeftX + sliceWidth, backZeroY, 1.0f, 0x58765A3E);
+            c.drawLineAA(frontLeftX, frontZeroY, backLeftX, backZeroY, 1.0f, boxMidCol);
+            c.drawLineAA(frontLeftX + sliceWidth, frontZeroY, backLeftX + sliceWidth, backZeroY, 1.0f, boxMidCol);
 
             // 2. Back-to-Front Painter's Algorithm with Diagonal Isometric 3D Surface Shading + Occlusion
             std::array<PointF, 180> prevSlicePts{};
@@ -1112,12 +1143,12 @@ void DrawFLWavetableGraph(
                 float actOy = frontZeroY - zActive * depthSpanY;
                 float actFloorY = actOy + ampH + 1.0f;
 
-                c.fillSliceOcclusionSkirt(actPts.data(), numPts, actFloorY, 0xC61D232A);
-                c.fillWaveformToZero(actPts.data(), numPts, actOy, 0x7CF29927, 0x30D97C16);
-                c.drawLineAA(actOx, actOy, actOx + sliceWidth, actOy, 1.0f, 0x90F29927);
-                c.drawLineAA(actPts[0].x, actOy, actPts[0].x, actPts[0].y, 2.0f, FLTheme::kFLAmberBright);
-                c.drawLineAA(actPts[numPts - 1].x, actOy, actPts[numPts - 1].x, actPts[numPts - 1].y, 2.0f, FLTheme::kFLAmberBright);
-                c.drawPolylineAA(actPts.data(), numPts, 2.25f, FLTheme::kFLAmberBright);
+                c.fillSliceOcclusionSkirt(actPts.data(), numPts, actFloorY, useTheme ? WithAlpha(LerpColor(gBg, 0xFF000000u, 0.25f), 0xC6) : 0xC61D232Au);
+                c.fillWaveformToZero(actPts.data(), numPts, actOy, WithAlpha(gAccent, 0x7C), WithAlpha(LerpColor(gAccent, 0xFF000000u, 0.14f), 0x30));
+                c.drawLineAA(actOx, actOy, actOx + sliceWidth, actOy, 1.0f, WithAlpha(gAccent, 0x90));
+                c.drawLineAA(actPts[0].x, actOy, actPts[0].x, actPts[0].y, 2.0f, gAccentBright);
+                c.drawLineAA(actPts[numPts - 1].x, actOy, actPts[numPts - 1].x, actPts[numPts - 1].y, 2.0f, gAccentBright);
+                c.drawPolylineAA(actPts.data(), numPts, 2.25f, gAccentBright);
             };
 
             for (int s = displaySlices - 1; s >= 0; --s) {
@@ -1134,14 +1165,17 @@ void DrawFLWavetableGraph(
 
                 if (hasPrevSlice) {
                     c.fill3DRibbonBetweenSlices(prevSlicePts.data(), curSlicePts.data(), numPts,
-                                                0x3CE0841E, 0x226E3C0E);
+                                                useTheme ? WithAlpha(gAccent, 0x38) : 0x3CE0841Eu,
+                                                useTheme ? WithAlpha(LerpColor(gAccent, 0xFF000000u, 0.55f), 0x22) : 0x226E3C0Eu);
                 }
 
-                // If this grid slice coincides with the active WT Pos, let the active FL Orange highlight own this slice cleanly!
+                // If this grid slice coincides with the active WT Pos, let the active highlight own this slice cleanly!
                 const bool coincidesWithActive = (std::fabs(clampedWtPos - z) <= 0.35f * sliceStepZ);
                 if (!coincidesWithActive) {
-                    c.fillSliceOcclusionSkirt(curSlicePts.data(), numPts, sliceFloorY, 0xBC1D232A);
-                    Color ridgeCol = LerpColor(0xFFEA8B20, FLTheme::kFLBronze, z * 0.80f);
+                    c.fillSliceOcclusionSkirt(curSlicePts.data(), numPts, sliceFloorY, useTheme ? WithAlpha(LerpColor(gBg, 0xFF000000u, 0.25f), 0xBC) : 0xBC1D232Au);
+                    Color ridgeCol = useTheme
+                        ? LerpColor(gAccent, LerpColor(gAccent, 0xFF000000u, 0.55f), z * 0.78f)
+                        : LerpColor(0xFFEA8B20, FLTheme::kFLBronze, z * 0.80f);
                     c.drawPolylineAA(curSlicePts.data(), numPts, 1.2f, ridgeCol);
                 } else if (!activeDrawn) {
                     drawActiveHighlightAt(clampedWtPos);
@@ -1226,23 +1260,52 @@ void DrawFLUnisonGraph(
     VectorCanvas& c,
     const RectI& bounds,
     const dsp::UnisonParams& up,
-    const UnisonGraphParts* parts)
+    const UnisonGraphParts* parts,
+    const VfxGraphTheme* graphTheme)
 {
-    // Deep FL charcoal-slate screen with subtle diagonal scan-hatch & ghosted sawtooth backdrop
-    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, 0xFF1F252B);
-    c.strokeRect1px(bounds.x, bounds.y, bounds.w, bounds.h, FLTheme::kGrooveDark);
+    const bool useTheme = (graphTheme && graphTheme->active);
+    const Color gBg     = useTheme && graphTheme->bg != 0 ? graphTheme->bg : 0xFF1F252Bu;
+    const Color gBorder = useTheme && graphTheme->border != 0 ? graphTheme->border : FLTheme::kGrooveDark;
+    const Color gAccent = useTheme && graphTheme->accent != 0 ? graphTheme->accent : FLTheme::kFLAmber;
+    const Color gAccentBright = useTheme && graphTheme->accentBright != 0 ? graphTheme->accentBright : FLTheme::kFLAmberBright;
+    const Color gSoft   = useTheme ? LerpColor(gAccent, 0xFFFFFFFFu, 0.42f) : FLTheme::kFLAmberSoft;
+    const Color gDeep   = useTheme ? LerpColor(gAccent, 0xFF000000u, 0.32f) : FLTheme::kFLCopper;
+
+    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, gBg);
+    c.strokeRect1px(bounds.x, bounds.y, bounds.w, bounds.h, gBorder);
+    if (useTheme && graphTheme->innerInset != 0) {
+        c.strokeRect1px(bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2, graphTheme->innerInset);
+    }
 
     RectI inner{bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2};
     c.pushClip(inner);
 
-    // Resolution-independent 45-degree diagonal vector pinstripe texture (crisp at 100%..300% High-DPI!)
-    for (int d = -inner.h; d < inner.w; d += 7) {
-        c.drawLineAA(static_cast<float>(inner.x + d), static_cast<float>(inner.y),
-                     static_cast<float>(inner.x + d + inner.h), static_cast<float>(inner.bottom()),
-                     1.0f, 0x1E3A4652);
+    if (useTheme) {
+        const Color majCol = graphTheme->gridMajor != 0 ? graphTheme->gridMajor : 0xFF3F494Fu;
+        const Color minCol = graphTheme->gridMinor != 0 ? graphTheme->gridMinor : 0xFF3A4348u;
+        for (int gx = 1; gx < 8; ++gx) {
+            int px = inner.x + (inner.w * gx) / 8;
+            c.fillRect(px, inner.y, 1, inner.h, (gx == 4) ? majCol : minCol);
+        }
+        for (int gy = 1; gy < 6; ++gy) {
+            int py = inner.y + (inner.h * gy) / 6;
+            c.fillRect(inner.x, py, inner.w, 1, (gy % 2 == 0) ? majCol : minCol);
+        }
+        if (!graphTheme->watermark.empty()) {
+            QuickFontStyle wmSt{QuickFontFace::Arial, 18.0f, 1.0f, 0.50f, 0.18f, 0.35f};
+            c.drawQuickText(static_cast<float>(inner.x) + 10.0f, static_cast<float>(inner.y) + 22.0f,
+                            graphTheme->watermark, LerpColor(gBg, 0xFFFFFFFFu, 0.14f), wmSt, TextAlign::Left);
+        }
+    } else {
+        // Resolution-independent 45-degree diagonal vector pinstripe texture (crisp at 100%..300% High-DPI!)
+        for (int d = -inner.h; d < inner.w; d += 7) {
+            c.drawLineAA(static_cast<float>(inner.x + d), static_cast<float>(inner.y),
+                         static_cast<float>(inner.x + d + inner.h), static_cast<float>(inner.bottom()),
+                         1.0f, 0x1E3A4652);
+        }
     }
 
-    // Subtle ghosted single-cycle sawtooth wave across the background in warm burnt FL Orange
+    // Subtle ghosted single-cycle sawtooth wave across the background
     {
         float xL = static_cast<float>(inner.x) + 4.0f;
         float xM = static_cast<float>(inner.centerX());
@@ -1250,14 +1313,15 @@ void DrawFLUnisonGraph(
         float yTop = static_cast<float>(inner.y) + 12.0f;
         float yMid = static_cast<float>(inner.centerY()) + 4.0f;
         float yBot = static_cast<float>(inner.bottom()) - 12.0f;
-        c.drawLineAA(xL, yMid, xM, yTop, 1.0f, 0x369C5D1B);
-        c.drawLineAA(xM, yTop, xM, yBot, 1.0f, 0x369C5D1B);
-        c.drawLineAA(xM, yBot, xR, yMid, 1.0f, 0x369C5D1B);
+        const Color sawCol = useTheme ? WithAlpha(gAccent, 0x26) : 0x369C5D1Bu;
+        c.drawLineAA(xL, yMid, xM, yTop, 1.0f, sawCol);
+        c.drawLineAA(xM, yTop, xM, yBot, 1.0f, sawCol);
+        c.drawLineAA(xM, yBot, xR, yMid, 1.0f, sawCol);
     }
 
     const int midX = inner.x + inner.w / 2;
     const int botY = inner.bottom() - 8;
-    c.fillRect(inner.x + 8, botY, inner.w - 16, 1, 0xFF333D47);
+    c.fillRect(inner.x + 8, botY, inner.w - 16, 1, useTheme ? 0xFF4B555Cu : 0xFF333D47u);
 
     const auto dist = dsp::ComputeUnisonDistribution(up, 2026u);
     const float maxHalfSpanX = static_cast<float>(inner.w) * 0.40f;
@@ -1273,15 +1337,11 @@ void DrawFLUnisonGraph(
         float barH = std::clamp(vd.rawGain, 0.04f, 1.0f) * maxBarH;
         float topY = static_cast<float>(botY) - barH;
 
-        // 100% Cohesive FL Studio Orange Palette:
-        // - Center anchor voice(s): luminous warm FL Amber-Gold (#FFBE3F)
-        // - Outer unison voices: signature FL Studio Orange (#F29927)
-        // - Stack harmonic layers: light warm peach-amber (#FFD685) & deep copper (#C86914)
-        Color barCol = FLTheme::kFLAmber;
+        Color barCol = gAccent;
         if (vd.stackLayer > 0) {
-            barCol = (vd.stackLayer == 1) ? FLTheme::kFLAmberSoft : FLTheme::kFLCopper;
+            barCol = (vd.stackLayer == 1) ? gSoft : gDeep;
         } else if (vd.isCenter) {
-            barCol = FLTheme::kFLAmberBright;
+            barCol = gAccentBright;
         }
         if (!up.enabled) {
             barCol = 0xFF4F5963;
@@ -1300,7 +1360,7 @@ void DrawFLUnisonGraph(
         std::snprintf(info, sizeof(info), "%d %s  -  %s",
                       dist.count, dist.count == 1 ? "Voice" : "Voices", dsp::UnisonModeName(up.mode));
         const float vfs = (parts && parts->voicesFontSize >= 2.0f) ? parts->voicesFontSize : 11.5f;
-        const Color vcol = (parts && parts->voicesColor != 0) ? parts->voicesColor : FLTheme::kTextLabel;
+        const Color vcol = (parts && parts->voicesColor != 0) ? parts->voicesColor : (useTheme ? 0xFFB6C5CBu : FLTheme::kTextLabel);
         const float vox = parts ? parts->voicesOffsetX : 0.0f;
         const float voy = parts ? parts->voicesOffsetY : 0.0f;
         c.drawTextRole(static_cast<float>(inner.x) + 8.0f + vox, static_cast<float>(inner.y) + 5.0f + voy,
@@ -1311,7 +1371,7 @@ void DrawFLUnisonGraph(
         char spanTxt[32]{};
         std::snprintf(spanTxt, sizeof(spanTxt), "+/-%.1f c", dist.maxDetuneCents);
         const float dfs = (parts && parts->detuneFontSize >= 2.0f) ? parts->detuneFontSize : 11.5f;
-        const Color dcol = (parts && parts->detuneColor != 0) ? parts->detuneColor : FLTheme::kFLAmber;
+        const Color dcol = (parts && parts->detuneColor != 0) ? parts->detuneColor : gAccent;
         const float dox = parts ? parts->detuneOffsetX : 0.0f;
         const float doy = parts ? parts->detuneOffsetY : 0.0f;
         c.drawTextRole(static_cast<float>(inner.right()) - 8.0f + dox, static_cast<float>(inner.y) + 5.0f + doy,

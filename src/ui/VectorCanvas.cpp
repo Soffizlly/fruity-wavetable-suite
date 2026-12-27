@@ -584,6 +584,57 @@ void VectorCanvas::drawFLChamferTab(int x, int y, int w, int h, int chamferPx, C
     }
 }
 
+void VectorCanvas::drawVfxPanelTab(int x, int y, int w, int h, int slopePx, Color fillColor, Color borderColor, bool active) noexcept {
+    if (w <= 4 || h <= 4) return;
+    // Active FS_PanelTab extends 1 logical px upward (tsEnlargeActive) and 1 px downward to erase ctrlPanel border!
+    const float yTopL = static_cast<float>(active ? (y - 1) : y);
+    const float hLog  = static_cast<float>(active ? (h + 2) : h);
+    const float s = m_scale;
+    const int px0 = static_cast<int>(std::lround(static_cast<float>(x) * s));
+    const int py0 = static_cast<int>(std::lround(yTopL * s));
+    const int pw  = std::max(4, static_cast<int>(std::lround(static_cast<float>(x + w) * s)) - px0);
+    const int ph  = std::max(4, static_cast<int>(std::lround((yTopL + hLog) * s)) - py0);
+    const float sl = std::clamp(static_cast<float>(slopePx), 0.0f, static_cast<float>(w) * 0.25f) * s;
+
+    auto edgeInsetAtRow = [&](float ry) -> float {
+        const float t = std::clamp(ry / std::max(1.0f, static_cast<float>(ph - 1)), 0.0f, 1.0f);
+        float ins = (1.0f - t) * sl;
+        // Soft 2.5px rounded top shoulder matching FL Studio FS_PanelTab silhouette
+        const float shH = 2.6f * s;
+        if (ry < shH) {
+            const float u = 1.0f - ry / std::max(0.5f, shH);
+            ins += u * u * (2.6f * s);
+        }
+        return ins;
+    };
+
+    for (int row = 0; row < ph; ++row) {
+        const float ins = edgeInsetAtRow(static_cast<float>(row) + 0.5f);
+        const int rx0 = px0 + static_cast<int>(std::lround(ins));
+        const int rx1 = px0 + pw - static_cast<int>(std::lround(ins));
+        if (rx1 > rx0) {
+            fillPhysicalRect(rx0, py0 + row, rx1, py0 + row + 1, fillColor);
+        }
+    }
+
+    // Crisp anti-aliased sloped left/top/right border matching Shot 2 FS_PanelTab
+    const float fy0 = yTopL + 0.5f;
+    const float fy1 = yTopL + (active ? static_cast<float>(h + 1) : static_cast<float>(h)) - 0.5f;
+    const float fsl = std::clamp(static_cast<float>(slopePx), 0.0f, static_cast<float>(w) * 0.25f);
+    const float fx0 = static_cast<float>(x) + 0.5f;
+    const float fx1 = static_cast<float>(x + w) - 0.5f;
+    const float sh = 2.5f;
+
+    drawLineAA(fx0, fy1, fx0 + fsl, fy0 + sh, 1.1f, borderColor);
+    drawLineAA(fx0 + fsl, fy0 + sh, fx0 + fsl + sh, fy0, 1.1f, borderColor);
+    drawLineAA(fx0 + fsl + sh, fy0, fx1 - fsl - sh, fy0, 1.1f, borderColor);
+    drawLineAA(fx1 - fsl - sh, fy0, fx1 - fsl, fy0 + sh, 1.1f, borderColor);
+    drawLineAA(fx1 - fsl, fy0 + sh, fx1, fy1, 1.1f, borderColor);
+    if (!active) {
+        drawLineAA(fx0, fy1, fx1, fy1, 1.0f, borderColor);
+    }
+}
+
 void VectorCanvas::fillVerticalGradient(int x, int y, int w, int h, Color topColor, Color bottomColor) noexcept {
     if (h <= 0 || w <= 0) return;
     const float s = m_scale;
@@ -834,6 +885,73 @@ void VectorCanvas::drawStraightBevelKnobCap(
             if (dy < 0.0f && dist > capR - rimThick) {
                 float rim = std::clamp((dist - (capR - rimThick)) / rimThick, 0.0f, 1.0f) * (-dy / std::max(1.0f, capR));
                 pixCol = LerpColor(pixCol, topRimCol, rim * 0.38f);
+            }
+            blendPixel(px, py, WithAlpha(pixCol, static_cast<uint8_t>(cov * 255.0f + 0.5f)));
+        }
+    }
+}
+
+void VectorCanvas::drawVfxSatinKnobCap(
+    float cx, float cy, float capRadius,
+    Color faceTop, Color faceBot,
+    Color edgeCol, Color topRimCol) noexcept
+{
+    const float s = m_scale;
+    cx *= s;
+    cy *= s;
+    const float capR = capRadius * s;
+    if (capR <= 0.5f) return;
+
+    const int x0 = std::max(m_clip.x, static_cast<int>(std::floor(cx - capR - 2.0f)));
+    const int y0 = std::max(m_clip.y, static_cast<int>(std::floor(cy - capR - 2.0f)));
+    const int x1 = std::min(m_clip.right(), static_cast<int>(std::ceil(cx + capR + 2.0f)));
+    const int y1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(cy + capR + 2.0f)));
+    if (x0 >= x1 || y0 >= y1) return;
+
+    // Continuous smooth satin vertical gradient (exact match to VFX Level Scaler TensionWheel, zero horizontal mid-cap crease!)
+    const Color faceMid = LerpColor(faceTop, faceBot, 0.48f);
+    const float topY = cy - capR;
+    const float invDiam = 1.0f / std::max(1.0f, 2.0f * capR);
+    const float edgeThick = std::max(1.0f, 1.0f * s);
+    const float rimThick  = std::max(1.1f, 1.55f * s);
+    const float outerCap2 = (capR + 0.55f) * (capR + 0.55f);
+    const float innerFlatR = std::max(0.0f, capR - rimThick - edgeThick);
+    const float innerFlat2 = innerFlatR * innerFlatR;
+
+    for (int py = y0; py < y1; ++py) {
+        const float fy = static_cast<float>(py) + 0.5f;
+        const float dy = fy - cy;
+        const float dy2 = dy * dy;
+        const float t = std::clamp((fy - topY) * invDiam, 0.0f, 1.0f);
+        const Color baseRowCol = (t < 0.5f) ? LerpColor(faceTop, faceMid, t * 2.0f)
+                                            : LerpColor(faceMid, faceBot, (t - 0.5f) * 2.0f);
+
+        for (int px = x0; px < x1; ++px) {
+            const float fx = static_cast<float>(px) + 0.5f;
+            const float dx = fx - cx;
+            const float r2 = dx * dx + dy2;
+            if (r2 >= outerCap2) continue;
+            if (r2 <= innerFlat2) {
+                blendPixel(px, py, baseRowCol);
+                continue;
+            }
+            const float dist = std::sqrt(r2);
+            const float cov = smoothCoverage(dist - capR);
+            if (cov <= 0.0f) continue;
+
+            Color pixCol = baseRowCol;
+            // Subtle upper specular rim highlight (#6E757B fading smoothly downward)
+            if (dy < 0.0f && dist > capR - rimThick - edgeThick * 0.5f && dist <= capR - edgeThick * 0.45f) {
+                const float upW = std::clamp(-dy / std::max(1.0f, capR), 0.0f, 1.0f);
+                const float rim = upW * upW * (1.0f - std::fabs(dist - (capR - edgeThick - rimThick * 0.35f)) / std::max(0.5f, rimThick));
+                if (rim > 0.0f) {
+                    pixCol = LerpColor(pixCol, topRimCol, std::clamp(rim, 0.0f, 1.0f) * 0.72f);
+                }
+            }
+            // Crisp 1px dark outer cap border (#22272B)
+            if (dist > capR - edgeThick) {
+                const float eMix = std::clamp((dist - (capR - edgeThick)) / edgeThick, 0.0f, 1.0f);
+                pixCol = LerpColor(pixCol, edgeCol, eMix * 0.85f);
             }
             blendPixel(px, py, WithAlpha(pixCol, static_cast<uint8_t>(cov * 255.0f + 0.5f)));
         }

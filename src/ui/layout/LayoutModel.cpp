@@ -231,6 +231,83 @@ ThemeSpec ThemeSpec::makeMaximusTheme() {
     return t;
 }
 
+ThemeSpec ThemeSpec::makeVfxTheme() {
+    ThemeSpec t;
+    t.schema = "fui-theme/2";
+    t.name = "fl_vfx";
+
+    auto addC = [&](const char* k, Color col) {
+        std::string ks(k);
+        t.colorOrder.emplace_back(ks, formatHexColor(col, ((col >> 24) & 0xFFu) != 0xFFu));
+        t.colors[ks] = col;
+    };
+
+    addC("tabStripBg",     0xFF3F484Du);
+    addC("panelMain",      0xFF3F484Du);
+    addC("panelToolbar",   0xFF363C40u);
+    addC("panelCard",      0xFF32383Cu);
+    addC("panelFooter",    0xFF21272Bu);
+    addC("vfxFooterBg",    0xFF21272Bu);
+    addC("tabInactiveBg",  0xFF273035u);
+    addC("tabActiveBg",    0xFF363C40u);
+    addC("grooveDark",     0xFF292F33u);
+    addC("graphBorder",    0xFF182128u);
+    addC("bevelLight",     0xFF485258u);
+    addC("graphBg",        0xFF353E43u);
+    addC("plotBg",         0xFF353E43u);
+    addC("regionBarBg",    0xFF2B3237u);
+    addC("dropdownBg",     0xFF262B2Fu);
+    addC("dropdownBorder", 0xFF1D2226u);
+    addC("digiWheelBg",    0xFF2B3237u);
+    addC("accent",         0xFF4ECCFFu);
+    addC("accentBright",   0xFF7EE0FFu);
+    addC("textBright",     0xFFE6EEF2u);
+    addC("textLabel",      0xFFB6C5CBu);
+    addC("textSection",    0xFF8E9BA2u);
+    addC("textMuted",      0xFF80888Eu);
+    addC("versionText",    0xFF5E676Eu);
+    addC("soloYellow",     0xFFE5C84Bu);
+    addC("band.1",         0xFFE65C5Cu);
+    addC("band.2",         0xFFF29927u);
+    addC("band.3",         0xFFE5C84Bu);
+    addC("band.4",         0xFF5CC486u);
+    addC("band.5",         0xFF4ECCFFu);
+    addC("band.6",         0xFFA67EE8u);
+    addC("curveMaster",    0xFFE6EEF2u);
+
+    auto addF = [&](const char* k, const QuickFontStyle& st) {
+        std::string ks(k);
+        t.fontOrder.emplace_back(ks, st);
+        t.fonts[ks] = st;
+    };
+    addF("header",   {QuickFontFace::SegoeUI, 11.5f, 1.0f, 0.42f, 0.0f, 0.15f});
+    addF("pill",     {QuickFontFace::SegoeUI, 11.0f, 1.0f, 0.25f, 0.0f, 0.10f});
+    addF("readout",  {QuickFontFace::SegoeUI, 12.0f, 1.0f, 0.15f, 0.0f, 0.10f});
+    addF("axis",     {QuickFontFace::SegoeUI,  9.5f, 1.0f, 0.20f, 0.0f, 0.10f});
+    addF("region",   {QuickFontFace::SegoeUI,  9.5f, 1.0f, 0.20f, 0.0f, 0.10f});
+    addF("rackNum",  {QuickFontFace::SegoeUI, 10.5f, 1.0f, 0.40f, 0.0f, 0.10f});
+    addF("rackTiny", {QuickFontFace::SegoeUI,  9.0f, 1.0f, 0.25f, 0.0f, 0.05f});
+    addF("token",    {QuickFontFace::Arial,   10.5f, 1.0f, 0.55f, 0.0f, 0.0f});
+
+    KnobStyle vfx;
+    vfx.startDeg = 135.0f; vfx.sweepDeg = 270.0f;
+    vfx.rimExtra = 3.6f; vfx.railInset = 1.85f; vfx.railThickness = 2.75f; vfx.capScale = 0.96f;
+    vfx.showRail = true; vfx.gearStyle = 0; vfx.capStyle = 3; vfx.railStyle = 0;
+    vfx.pointerStyle = 0; vfx.pointerInner = 0.34f; vfx.pointerOuter = 0.88f; vfx.pointerWidth = 1.65f;
+    vfx.tickCount = 0; vfx.arcTintTop = 0.0f; vfx.arcTintBot = 0.0f;
+    vfx.rimShadow = 0xFF252B2Fu; vfx.rim = 0xFF2A3034u;
+    vfx.rail = 0xFF31383Du; vfx.railDisabled = 0xFF2D3338u;
+    vfx.moatShadow = 0xFF171B1Eu; vfx.moat = 0xFF1F2428u;
+    vfx.bevTop = 0xFF4E555Bu; vfx.bevBot = 0xFF3C4349u;
+    vfx.faceTop = 0xFF4B5258u; vfx.faceBot = 0xFF2B3237u;
+    vfx.capEdge = 0xFF22272Bu; vfx.capHighlight = 0xFF6E757Bu;
+    vfx.pointer = 0xFF4ECCFFu; vfx.pointerHover = 0xFF8EE5FFu; vfx.pointerDisabled = 0xFF586168u;
+    vfx.tickColor = 0xFF78828Au; vfx.accentOverride = 0u;
+    t.knobStyles["default"] = knobStyleToJson(vfx);
+
+    return t;
+}
+
 RectI WidgetSpec::boundingRect() const noexcept {
     if (geomKind == WidgetGeometryKind::Circle) {
         const int x = static_cast<int>(std::lround(cx - radius));
@@ -654,8 +731,8 @@ bool ThemeSpec::resolveWidgetKnobStyle(const WidgetSpec& w, KnobStyle& out) cons
 
 Color ThemeSpec::darkestSurfaceColor() const noexcept {
     static const char* const kSurfaceKeys[] = {
-        "tabStripBg", "panelToolbar", "panelMain", "visualBevel",
-        "capsuleBg", "graphBg", "plotBg", "grooveDark", "dividerDark"
+        "tabStripBg", "panelToolbar", "panelMain", "panelFooter", "vfxFooterBg",
+        "visualBevel", "capsuleBg", "graphBg", "plotBg", "grooveDark", "dividerDark"
     };
     bool found = false;
     Color best = 0xFF262B30u;

@@ -83,6 +83,7 @@ struct ThemeSpec {
 
     static ThemeSpec makeDefaultFLTheme();
     static ThemeSpec makeMaximusTheme();
+    static ThemeSpec makeVfxTheme();
 };
 
 struct WidgetSpec {

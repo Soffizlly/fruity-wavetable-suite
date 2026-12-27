@@ -141,8 +141,10 @@ struct MacBridge {
         }
 
         pw->m_view->onRender(pw->m_canvas);
-        pw->m_canvas.drawResizeCornerGrip(pw->m_hoveringGrip || pw->m_resizingGrip,
-                                          pw->m_view->resizeGripAccentColor());
+        if (pw->m_view->showResizeCornerGripVisual()) {
+            pw->m_canvas.drawResizeCornerGrip(pw->m_hoveringGrip || pw->m_resizingGrip,
+                                              pw->m_view->resizeGripAccentColor());
+        }
 
         const int physW = pw->m_canvas.physWidth();
         const int physH = pw->m_canvas.physHeight();

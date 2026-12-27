@@ -56,6 +56,9 @@ public:
     // Chamfered (45-deg cut top corners) tab exactly like VFX Envelope's "Velocity | Pitch | Pan | Mod X | Mod Y"
     void drawFLChamferTab(int x, int y, int w, int h, int chamferPx, Color fillColor, Color borderColor, bool openBottom) noexcept;
 
+    // Exact decompiled Image-Line FS_PanelTab sloped trapezoid folder tab (VFX Level Scaler / VFX Envelope)
+    void drawVfxPanelTab(int x, int y, int w, int h, int slopePx, Color fillColor, Color borderColor, bool active) noexcept;
+
     void fillRoundedRect(float x, float y, float w, float h, float radius, Color fillColor) noexcept;
     void fillRoundedRectGradient(float x, float y, float w, float h, float radius,
                                  Color topColor, Color bottomColor,
@@ -70,6 +73,11 @@ public:
                                   Color bevTop, Color bevBot,
                                   Color faceTop, Color faceBot,
                                   Color creaseCol, Color topRimCol) noexcept;
+
+    // Exact decompiled Image-Line VFX Level Scaler satin TVectorWheel cap (continuous vertical gradient + subtle upper rim arc)
+    void drawVfxSatinKnobCap(float cx, float cy, float capRadius,
+                             Color faceTop, Color faceBot,
+                             Color edgeCol, Color topRimCol) noexcept;
 
     // Matte crisp vector arc
     void drawArc(float cx, float cy, float radius, float thickness,

@@ -73,6 +73,11 @@ public:
         return FLTheme::kFLAmber;
     }
 
+    // Whether to paint the visible 3-line corner resize grip (VFX plugins keep clean native corners)
+    virtual bool showResizeCornerGripVisual() const noexcept {
+        return true;
+    }
+
     // Called when the user resizes the plugin editor (so plugin can notify host via FHD_EditorResized)
     virtual void onUserScaleChanged(float newUserScale) {
         (void)newUserScale;

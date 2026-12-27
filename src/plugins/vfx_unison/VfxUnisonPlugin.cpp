@@ -156,8 +156,8 @@ void VfxUnisonPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui:
 }
 
 void VfxUnisonPlugin::resetToHardcodedReferenceLayout() noexcept {
-    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_default);
-    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_vfx);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeVfxTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_vfx_unison);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
@@ -165,6 +165,7 @@ void VfxUnisonPlugin::resetToHardcodedReferenceLayout() noexcept {
     m_rl = ResolvedVfxUnisonLayout{};
     m_canvasW = kEditorWidth;
     m_canvasH = kEditorHeight;
+    resolveLayoutFromDoc();
     ++m_layoutRevision;
 }
 
@@ -319,8 +320,8 @@ VfxUnisonPlugin::VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
         m_params[i].store(kVfxUnisonSpecs[i].defaultVal, std::memory_order_relaxed);
     }
 
-    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_default);
-    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeDefaultFLTheme();
+    auto themeRes = ui::layout::parseThemeJson(ui::layout::embedded::kTheme_fl_vfx);
+    m_themeSpec = themeRes.ok ? std::move(themeRes.value) : ui::layout::ThemeSpec::makeVfxTheme();
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_vfx_unison);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
@@ -489,6 +490,9 @@ intptr_t _stdcall VfxUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intpt
             m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
             return 1;
 
+        case FPD_GetGUIColor:
+            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
+
         case FPD_SetSampleRate:
             if (Value > 0) {
                 m_sampleRate = std::clamp(static_cast<float>(Value), 8000.0f, 384000.0f);
@@ -602,9 +606,6 @@ intptr_t _stdcall VfxUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intpt
                 }
             }
             return 0;
-
-        case FPD_GetGUIColor:
-            return core::ColorToDelphiTColor(m_themeSpec.darkestSurfaceColor());
 
         case FPD_UseIncreasedMIDIResolution:
             return 1;
@@ -1217,6 +1218,22 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
             m_rl.bottomLblStyle[i].offsetY, m_rl.bottomLblStyle[i].fontSize, m_rl.bottomLblStyle[i].color, lsPtr);
     };
 
+    ui::FLWidgets::VfxGraphTheme uGt{};
+    const ui::FLWidgets::VfxGraphTheme* uGtPtr = nullptr;
+    if (m_themeSpec.name != "fl_default") {
+        uGt.active = true;
+        uGt.bg = m_themeSpec.resolveColor("@graphBg", 0xFF353E43u);
+        uGt.border = m_themeSpec.resolveColor("@graphBorder", 0xFF182128u);
+        uGt.innerInset = ui::LerpColor(uGt.border, uGt.bg, 0.50f);
+        uGt.gridMinor = ui::LerpColor(uGt.bg, 0xFFFFFFFFu, 0.04f);
+        uGt.gridMajor = ui::LerpColor(uGt.bg, 0xFFFFFFFFu, 0.08f);
+        uGt.axis = ui::LerpColor(uGt.bg, 0xFFFFFFFFu, 0.14f);
+        uGt.accent = m_rl.accentCol;
+        uGt.accentBright = m_themeSpec.resolveColor("@accentBright", ui::LerpColor(m_rl.accentCol, 0xFFFFFFFFu, 0.30f));
+        uGt.watermark = "Unison";
+        uGtPtr = &uGt;
+    }
+
     if (m_rl.customZOrder) {
         const auto zSorted = ui::layout::buildZSortedVisibleWidgets(m_layoutDoc);
         const size_t prefixCnt = ui::layout::computeStaticPrefixCount(zSorted);
@@ -1248,7 +1265,7 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
                 ui::KnobStyleScope ksScope(m_rl.blendHasStyle ? &m_rl.blendStyle : &fwtKnobStyle);
                 const auto* lp = (m_rl.blendLblStyle.overridden || !m_rl.blendLblStyle.magnetTicks.empty()) ? &m_rl.blendLblStyle : nullptr;
                 ui::FLWidgets::DrawFLKnob(c, m_rl.blendX, m_rl.blendY, m_rl.blendR, up.uniBlend, false, up.enabled, m_hoveredParam == kVfxUniParam_UniBlend || m_draggingParam == kVfxUniParam_UniBlend, m_rl.blendLbl, bbuf, false, m_rl.blendArc, nullptr, nullptr, false, m_rl.blendLblStyle.offsetY, m_rl.blendLblStyle.fontSize, m_rl.blendLblStyle.color, lp);
-            } else if (id == "voice_graph") ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
+            } else if (id == "voice_graph") ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr, uGtPtr);
             else if (id == "start_phase_knob") drawBottomKnob(0);
             else if (id == "phase_scatter_knob") drawBottomKnob(1);
             else if (id == "width_knob") drawBottomKnob(2);
@@ -1324,7 +1341,7 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
     }
 
     if (!m_rl.graphHidden)
-        ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr);
+        ui::FLWidgets::DrawFLUnisonGraph(c, m_rl.voiceGraph, up, m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr, uGtPtr);
 
     for (int i = 0; i < 8; ++i) {
         if (!m_rl.bottomKnobHidden[i]) drawBottomKnob(i);

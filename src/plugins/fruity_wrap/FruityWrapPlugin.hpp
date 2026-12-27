@@ -61,8 +61,8 @@ inline constexpr uint64_t kModFromSidechainAudioUid = 0xFFFFFFFFFFFFFFFEULL;
 
 class FruityWrapPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth  = 680;
-    static constexpr int kEditorHeight = 404;
+    static constexpr int kEditorWidth  = 560;
+    static constexpr int kEditorHeight = 560;
     static constexpr int kNumPolarizableKnobs = 5; // Bend, Formant, Asym, Bias, Tone
 
     FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
@@ -100,6 +100,8 @@ public:
     void onMouseLeave() override;
     ui::CursorKind onQueryCursor(int x, int y) const noexcept override;
     bool isContinuousDragActive() const noexcept override { return m_draggingParam >= 0; }
+    ui::Color resizeGripAccentColor() const noexcept override { return m_rl.accentCol; }
+    bool showResizeCornerGripVisual() const noexcept override { return false; }
     void onUserScaleChanged(float newUserScale) override;
 
     void setLinkedTargetUid(uint64_t targetUid, bool manualOverride = true) noexcept;

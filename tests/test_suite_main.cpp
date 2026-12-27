@@ -1464,30 +1464,30 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     cWt2d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt2d);
     cWt2d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
-    CHECK(cWt2d.physWidth() == 780 && cWt2d.physHeight() == 624, "1.5x High-DPI VFX WT 2D must rasterize at exact 780x624 (520x416 w/ VFX footer!)");
-    CHECK(cWt2d.saveToBmp((outDir / "v0139_vfx_wavetable_2d_hidpi.bmp").string()), "Save v0.1.39 VFX WT 2D High-DPI");
+    CHECK(cWt2d.physWidth() == 750 && cWt2d.physHeight() == 750, "1.5x High-DPI VFX WT 2D must rasterize at exact 750x750 (500x500 square VFX!)");
+    CHECK(cWt2d.saveToBmp((outDir / "v0140_vfx_wavetable_2d_hidpi.bmp").string()), "Save v0.1.40 VFX WT 2D High-DPI");
 
     wt1.setView3D(true);
     fwt::ui::VectorCanvas cWt3d;
     cWt3d.resizeLogical(wt1.preferredWidth(), wt1.preferredHeight(), 1.5f);
     wt1.onRender(cWt3d);
     cWt3d.drawResizeCornerGrip(false, wt1.resizeGripAccentColor());
-    CHECK(cWt3d.physWidth() == 780 && cWt3d.physHeight() == 624, "1.5x High-DPI VFX WT 3D must rasterize at exact 780x624");
-    CHECK(cWt3d.saveToBmp((outDir / "v0139_vfx_wavetable_3d_hidpi.bmp").string()), "Save v0.1.39 VFX WT 3D High-DPI");
+    CHECK(cWt3d.physWidth() == 750 && cWt3d.physHeight() == 750, "1.5x High-DPI VFX WT 3D must rasterize at exact 750x750");
+    CHECK(cWt3d.saveToBmp((outDir / "v0140_vfx_wavetable_3d_hidpi.bmp").string()), "Save v0.1.40 VFX WT 3D High-DPI");
 
     fwt::ui::VectorCanvas cWarp;
     cWarp.resizeLogical(warp.preferredWidth(), warp.preferredHeight(), 1.5f);
     warp.onRender(cWarp);
     cWarp.drawResizeCornerGrip(false, warp.resizeGripAccentColor());
-    CHECK(cWarp.physWidth() == 1020 && cWarp.physHeight() == 606, "1.5x High-DPI VFX Warp Distortion must rasterize at exact 1020x606 (680x404 w/ VFX footer!)");
-    CHECK(cWarp.saveToBmp((outDir / "v0139_vfx_warp_distortion_hidpi.bmp").string()), "Save v0.1.39 VFX Warp Distortion High-DPI");
+    CHECK(cWarp.physWidth() == 840 && cWarp.physHeight() == 840, "1.5x High-DPI VFX Warp Distortion must rasterize at exact 840x840 (560x560 square VFX!)");
+    CHECK(cWarp.saveToBmp((outDir / "v0140_vfx_warp_distortion_hidpi.bmp").string()), "Save v0.1.40 VFX Warp Distortion High-DPI");
 
     fwt::ui::VectorCanvas cUni;
     cUni.resizeLogical(unison.preferredWidth(), unison.preferredHeight(), 1.5f);
     unison.onRender(cUni);
     cUni.drawResizeCornerGrip(false, unison.resizeGripAccentColor());
     CHECK(cUni.physWidth() == 780 && cUni.physHeight() == 483, "1.5x High-DPI Unison (Legacy) must rasterize at exact 780x483");
-    CHECK(cUni.saveToBmp((outDir / "v0139_unison_legacy_hidpi.bmp").string()), "Save v0.1.39 Unison (Legacy) High-DPI");
+    CHECK(cUni.saveToBmp((outDir / "v0140_unison_legacy_hidpi.bmp").string()), "Save v0.1.40 Unison (Legacy) High-DPI");
 
     MockFruityHost hostVfxUni;
     fwt::plugins::VfxUnisonPlugin vfxUnison(6, &hostVfxUni);
@@ -1496,8 +1496,8 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     cVfxUni.resizeLogical(vfxUnison.preferredWidth(), vfxUnison.preferredHeight(), 1.5f);
     vfxUnison.onRender(cVfxUni);
     cVfxUni.drawResizeCornerGrip(false, vfxUnison.resizeGripAccentColor());
-    CHECK(cVfxUni.physWidth() == 780 && cVfxUni.physHeight() == 567, "1.5x High-DPI VFX Unison must rasterize at exact 780x567 (520x378 w/ VFX footer!)");
-    CHECK(cVfxUni.saveToBmp((outDir / "v0139_vfx_unison_hidpi.bmp").string()), "Save v0.1.39 VFX Unison High-DPI");
+    CHECK(cVfxUni.physWidth() == 750 && cVfxUni.physHeight() == 750, "1.5x High-DPI VFX Unison must rasterize at exact 750x750 (500x500 square VFX!)");
+    CHECK(cVfxUni.saveToBmp((outDir / "v0140_vfx_unison_hidpi.bmp").string()), "Save v0.1.40 VFX Unison High-DPI");
 
     fwt::ui::VectorCanvas cMbd;
     cMbd.resizeLogical(mbd.preferredWidth(), mbd.preferredHeight(), 1.5f);
@@ -1529,26 +1529,26 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     benchFrames("Multiband Dynamics", mbd, cMbd);
 
     // Verify dynamic FL Studio hover cursors (including Oct/Sem/Fin/Crs DigiWheels & labels + continuous hidden-drag trigger!)
-    CHECK(wt1.onQueryCursor(260, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable 'Oct' label hover must show SizeNS cursor");
-    CHECK(wt1.onQueryCursor(285, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Oct DigiWheel box hover must show SizeNS cursor");
-    CHECK(wt1.onQueryCursor(350, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Sem DigiWheel box hover must show SizeNS cursor");
-    CHECK(wt1.onQueryCursor(415, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Fin DigiWheel box hover must show SizeNS cursor");
-    CHECK(wt1.onQueryCursor(485, 45) == fwt::ui::CursorKind::SizeNS, "Wavetable Crs DigiWheel box hover must show SizeNS cursor");
-    CHECK(wt1.onQueryCursor(91, 311) == fwt::ui::CursorKind::SizeNS, "VFX Wavetable WT POS knob must show SizeNS vertical resize cursor");
-    CHECK(wt1.onQueryCursor(266, 14) == fwt::ui::CursorKind::Hand,   "VFX Wavetable UI % pill must show Hand cursor");
-    CHECK(wt1.onQueryCursor(485, 398) == fwt::ui::CursorKind::Hand,  "VFX Wavetable footer Enable LED must show Hand cursor");
+    CHECK(wt1.onQueryCursor(224, 57) == fwt::ui::CursorKind::SizeNS, "Wavetable 'Oct' label hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(256, 57) == fwt::ui::CursorKind::SizeNS, "Wavetable Oct DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(324, 57) == fwt::ui::CursorKind::SizeNS, "Wavetable Sem DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(393, 57) == fwt::ui::CursorKind::SizeNS, "Wavetable Fin DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(463, 57) == fwt::ui::CursorKind::SizeNS, "Wavetable Crs DigiWheel box hover must show SizeNS cursor");
+    CHECK(wt1.onQueryCursor(94, 390) == fwt::ui::CursorKind::SizeNS, "VFX Wavetable WT Pos knob must show SizeNS vertical resize cursor");
+    CHECK(wt1.onQueryCursor(218, 20) == fwt::ui::CursorKind::Hand,   "VFX Wavetable UI % pill must show Hand cursor");
+    CHECK(wt1.onQueryCursor(480, 473) == fwt::ui::CursorKind::Hand,  "VFX Wavetable footer Enable LED must show Hand cursor");
 
     // Verify continuous drag lifecycle (triggers invisible & locked cursor on press, releases on MouseUp!)
     CHECK(!wt1.isContinuousDragActive(), "Wavetable continuous drag inactive initially");
-    wt1.onMouseDown(285, 45, fwt::ui::MouseButton::Left, {}, false);
+    wt1.onMouseDown(256, 57, fwt::ui::MouseButton::Left, {}, false);
     CHECK(wt1.isContinuousDragActive(), "Pressing Oct DigiWheel must activate continuous hidden-cursor drag");
-    wt1.onMouseUp(285, 45, fwt::ui::MouseButton::Left, {});
+    wt1.onMouseUp(256, 57, fwt::ui::MouseButton::Left, {});
     CHECK(!wt1.isContinuousDragActive(), "Releasing Oct DigiWheel must end continuous hidden-cursor drag");
 
     CHECK(!warp.isContinuousDragActive(), "Warp Distortion continuous drag inactive initially");
-    warp.onMouseDown(56, 96, fwt::ui::MouseButton::Left, {}, false);
+    warp.onMouseDown(56, 98, fwt::ui::MouseButton::Left, {}, false);
     CHECK(warp.isContinuousDragActive(), "Pressing Warp Distortion knob must activate continuous hidden-cursor drag");
-    warp.onMouseUp(56, 96, fwt::ui::MouseButton::Left, {});
+    warp.onMouseUp(56, 98, fwt::ui::MouseButton::Left, {});
     CHECK(!warp.isContinuousDragActive(), "Releasing Warp Distortion knob must end continuous hidden-cursor drag");
 
     CHECK(!unison.isContinuousDragActive(), "Unison continuous drag inactive initially");
@@ -1563,9 +1563,9 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     mbd.onMouseUp(648, 191, fwt::ui::MouseButton::Left, {});
     CHECK(!mbd.isContinuousDragActive(), "Releasing Multiband Dynamics knob must end continuous hidden-cursor drag");
 
-    CHECK(warp.onQueryCursor(56, 96)  == fwt::ui::CursorKind::SizeNS, "VFX Warp Distortion SYNC knob must show SizeNS cursor");
-    CHECK(warp.onQueryCursor(648, 18) == fwt::ui::CursorKind::Hand,   "VFX Warp Distortion top-right UI % pill must show Hand cursor");
-    CHECK(warp.onQueryCursor(645, 386) == fwt::ui::CursorKind::Hand,  "VFX Warp Distortion footer Enable LED must show Hand cursor");
+    CHECK(warp.onQueryCursor(56, 98)  == fwt::ui::CursorKind::SizeNS, "VFX Warp Distortion Sync knob must show SizeNS cursor");
+    CHECK(warp.onQueryCursor(530, 19) == fwt::ui::CursorKind::Hand,   "VFX Warp Distortion top-right UI % pill must show Hand cursor");
+    CHECK(warp.onQueryCursor(540, 533) == fwt::ui::CursorKind::Hand,  "VFX Warp Distortion footer Enable LED must show Hand cursor");
 
     CHECK(unison.onQueryCursor(40, 84)  == fwt::ui::CursorKind::SizeNS, "Unison VOICES DigiWheel must show SizeNS cursor");
     CHECK(unison.onQueryCursor(175, 84) == fwt::ui::CursorKind::SizeNS, "Unison relocated MIX DigiWheel must show SizeNS cursor");
@@ -1577,7 +1577,7 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     CHECK(mbd.onQueryCursor(40, 356)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics ENABLE control must show Hand cursor");
     CHECK(mbd.onQueryCursor(40, 378)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics UI % pill must show Hand cursor");
 
-    // Strict FL Orange / Slate color coherence audit on Wavetable, Warp Distortion, and Unison
+    // Strict FL Orange / Slate color coherence audit on Legacy Unison
     auto verifyZeroGreenOrCyan = [](const fwt::ui::VectorCanvas& canvas, const char* label) {
         const uint32_t* px = canvas.pixels();
         const int total = canvas.physWidth() * canvas.physHeight();
@@ -1597,11 +1597,32 @@ void renderAndVerifyHighDpiVectorScreenshots() {
         CHECK(greenOrCyanPixels == 0, std::string(label) + " must have 100% FL Orange / Slate coherence (0 green/cyan pixels)");
     };
 
-    verifyZeroGreenOrCyan(cWt2d, "Fruity Wavetable 2D");
-    verifyZeroGreenOrCyan(cWt3d, "Fruity Wavetable 3D High-DPI");
-    verifyZeroGreenOrCyan(cWarp, "Fruity Warp Distortion High-DPI");
-    verifyZeroGreenOrCyan(cUni,    "Fruity Unison High-DPI");
-    verifyZeroGreenOrCyan(cVfxUni, "VFX Unison High-DPI");
+    // Strict Native VFX Cyan (#4ECCFF) / Cool Slate coherence audit on VFX plugins
+    auto verifyVfxCyanSlateCoherence = [](const fwt::ui::VectorCanvas& canvas, const char* label) {
+        const uint32_t* px = canvas.pixels();
+        const int total = canvas.physWidth() * canvas.physHeight();
+        int cyanAccentPx = 0;
+        int strayOrangePx = 0;
+        for (int i = 0; i < total; ++i) {
+            uint32_t c = px[i];
+            int r = static_cast<int>((c >> 16) & 0xFF);
+            int g = static_cast<int>((c >> 8) & 0xFF);
+            int b = static_cast<int>(c & 0xFF);
+            if (b >= 140 && (b - r) > 40 && (g - r) > 20) ++cyanAccentPx;
+            if (r >= 200 && g >= 115 && g <= 190 && b <= 85 && (r - b) >= 120) ++strayOrangePx;
+        }
+        if (cyanAccentPx <= 100 || strayOrangePx > 0) {
+            std::cerr << "  [VFX COLOR FAIL] " << label << " cyanPx=" << cyanAccentPx << " strayOrangePx=" << strayOrangePx << std::endl;
+        }
+        CHECK(cyanAccentPx > 100 && strayOrangePx == 0,
+              std::string(label) + " must have native VFX Cyan (#4ECCFF) accent and 0 stray FL-orange pixels");
+    };
+
+    verifyVfxCyanSlateCoherence(cWt2d,   "VFX Wavetable 2D");
+    verifyVfxCyanSlateCoherence(cWt3d,   "VFX Wavetable 3D High-DPI");
+    verifyVfxCyanSlateCoherence(cWarp,   "VFX Warp Distortion High-DPI");
+    verifyZeroGreenOrCyan(cUni,          "Fruity Unison (Legacy) High-DPI");
+    verifyVfxCyanSlateCoherence(cVfxUni, "VFX Unison High-DPI");
 }
 
 void testSubBlockKnobSweepsAndSerumUnison1to1() {
@@ -2173,6 +2194,9 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
     auto maxThemeRes = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_maximus);
     CHECK(maxThemeRes.ok, "Embedded fl_maximus theme must parse cleanly!");
     if (!maxThemeRes.ok) return;
+    auto vfxThemeRes = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_vfx);
+    CHECK(vfxThemeRes.ok, "Embedded fl_vfx theme must parse cleanly!");
+    if (!vfxThemeRes.ok) return;
 
     auto validatePluginLayout = [&](const char* label, const char* jsonText,
                                     const fwt::ui::layout::ThemeSpec& theme,
@@ -2253,18 +2277,18 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
         }
     }
 
-    // 8b. Fruity Warp Distortion (fruity_wrap)
+    // 8b. VFX Warp Distortion (fruity_wrap)
     {
         std::vector<std::string> pnames;
         for (const auto& sp : fwt::plugins::FruityWrapPlugin::paramSpecs()) pnames.emplace_back(sp.name);
         fwt::ui::layout::LayoutDoc doc;
-        if (validatePluginLayout("fruity_wrap", fwt::ui::layout::embedded::kLayout_fruity_wrap, themeRes.value, pnames, doc)) {
+        if (validatePluginLayout("fruity_wrap", fwt::ui::layout::embedded::kLayout_fruity_wrap, vfxThemeRes.value, pnames, doc)) {
             MockFruityHost h(19);
             fwt::plugins::FruityWrapPlugin a(1901, &h), b(1902, &h);
             a.setHostedInPatcherForTest(true);
             b.setHostedInPatcherForTest(true);
             a.resetToHardcodedReferenceLayout();
-            b.applyLayoutDoc(doc, themeRes.value);
+            b.applyLayoutDoc(doc, vfxThemeRes.value);
             fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
             size_t diff = 0;
             for (float sc : scales) {
@@ -2282,17 +2306,17 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
                     }
                 }
             }
-            CHECK(diff == 0, "Fruity Warp Distortion 27-frame JSON parity must have 0 differing pixels!");
+            CHECK(diff == 0, "VFX Warp Distortion 27-frame JSON parity must have 0 differing pixels!");
             auto md = doc;
             md.findWidgetMut("bend_knob")->cx += 10.0f;
-            b.applyLayoutDoc(md, themeRes.value);
+            b.applyLayoutDoc(md, vfxThemeRes.value);
             ca.resizeLogical(a.preferredWidth(), a.preferredHeight(), 1.0f);
             cb.resizeLogical(b.preferredWidth(), b.preferredHeight(), 1.0f);
             a.onRender(ca);
             b.onRender(cb);
             size_t mdDiff = countDiff(ca, cb);
-            CHECK(mdDiff > 100, "Moving bend_knob in Fruity Warp Distortion LayoutDoc must visually move it!");
-            std::cout << "  -> Fruity Warp Distortion: 27-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
+            CHECK(mdDiff > 100, "Moving bend_knob in VFX Warp Distortion LayoutDoc must visually move it!");
+            std::cout << "  -> VFX Warp Distortion: 27-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
         }
     }
 
@@ -2337,12 +2361,12 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
         }
     }
 
-    // 8d. Fruity Wavetable (fruity_wavetable) — render reference & JSON on SAME instance so slot label "WT 1" matches identically!
+    // 8d. VFX Wavetable (fruity_wavetable) — render reference & JSON on SAME instance so slot label "WT 1" matches identically!
     {
         std::vector<std::string> pnames;
         for (const auto& sp : fwt::plugins::FruityWavetablePlugin::paramSpecs()) pnames.emplace_back(sp.name);
         fwt::ui::layout::LayoutDoc doc;
-        if (validatePluginLayout("fruity_wavetable", fwt::ui::layout::embedded::kLayout_fruity_wavetable, themeRes.value, pnames, doc)) {
+        if (validatePluginLayout("fruity_wavetable", fwt::ui::layout::embedded::kLayout_fruity_wavetable, vfxThemeRes.value, pnames, doc)) {
             MockFruityHost h(21);
             fwt::plugins::FruityWavetablePlugin wt(2101, &h);
             wt.setHostedInPatcherForTest(true);
@@ -2357,13 +2381,13 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
                         wt.applyFactoryWavetablePreset(pre);
                         wt.resetToHardcodedReferenceLayout();
                         wt.onRender(ca);
-                        wt.applyLayoutDoc(doc, themeRes.value);
+                        wt.applyLayoutDoc(doc, vfxThemeRes.value);
                         wt.onRender(cb);
                         diff += countDiff(ca, cb);
                     }
                 }
             }
-            CHECK(diff == 0, "Fruity Wavetable 12-frame JSON parity must have 0 differing pixels!");
+            CHECK(diff == 0, "VFX Wavetable 12-frame JSON parity must have 0 differing pixels!");
             wt.setView3D(false);
             wt.applyFactoryWavetablePreset(0);
             ca.resizeLogical(wt.preferredWidth(), wt.preferredHeight(), 1.0f);
@@ -2372,11 +2396,11 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
             wt.onRender(ca);
             auto md = doc;
             md.findWidgetMut("wt_pos_knob")->cx += 10.0f;
-            wt.applyLayoutDoc(md, themeRes.value);
+            wt.applyLayoutDoc(md, vfxThemeRes.value);
             wt.onRender(cb);
             size_t mdDiff = countDiff(ca, cb);
-            CHECK(mdDiff > 100, "Moving wt_pos_knob in Fruity Wavetable LayoutDoc must visually move it!");
-            std::cout << "  -> Fruity Wavetable: 12-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
+            CHECK(mdDiff > 100, "Moving wt_pos_knob in VFX Wavetable LayoutDoc must visually move it!");
+            std::cout << "  -> VFX Wavetable: 12-frame diff=" << diff << " px, live-mutation diff=" << mdDiff << " px." << std::endl;
         }
     }
 }
@@ -2821,7 +2845,7 @@ void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
           "VFX Unison SaveRestoreState must round-trip all 14 parameters including Vital stacks!");
 
     auto lr = fwt::ui::layout::parseLayoutJson(fwt::ui::layout::embedded::kLayout_vfx_unison);
-    auto th = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_default);
+    auto th = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_vfx);
     CHECK(lr.ok && th.ok, "Embedded vfx_unison layout & theme must parse cleanly!");
     std::vector<std::string> paramNames;
     for (const auto& sp : fwt::plugins::VfxUnisonPlugin::paramSpecs()) paramNames.emplace_back(sp.name);
@@ -3007,8 +3031,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.39", "VersionNumber must be 0.1.39");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.39 beta", "VersionDisplay must be v0.1.39 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.40", "VersionNumber must be 0.1.40");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.40 beta", "VersionDisplay must be v0.1.40 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3094,7 +3118,7 @@ void testPhase1EngineAndLivePreview() {
 
     // 3. Pixel proofs: open_btn icon offset, wt_pos_knob label offset/anchor, crs_box parts
     {
-        auto th = parseThemeJson(embedded::kTheme_fl_default).value;
+        auto th = parseThemeJson(embedded::kTheme_fl_vfx).value;
         auto lr = parseLayoutJson(embedded::kLayout_fruity_wavetable).value;
         plugins::FruityWavetablePlugin wt(101, nullptr);
         wt.setHostedInPatcherForTest(true);
@@ -3108,18 +3132,18 @@ void testPhase1EngineAndLivePreview() {
 
         LayoutDoc dOpen = lr;
         dOpen.findWidgetMut("open_btn")->parts["icon"] = {{"offsetX", 4.0}};
-        CHECK(diffRect(base, renderWt(dOpen), lr.canvasW, {6, 33, 28, 26}) > 8,
+        CHECK(diffRect(base, renderWt(dOpen), lr.canvasW, {16, 44, 26, 26}) > 8,
               "open_btn.parts.icon.offsetX visibly shifts save icon");
 
         LayoutDoc dLbl = lr;
         dLbl.findWidgetMut("wt_pos_knob")->parts["label"] = {{"offsetY", 8.0}, {"anchor", "top"}};
-        CHECK(diffRect(base, renderWt(dLbl), lr.canvasW, {10, 275, 70, 75}) > 10,
+        CHECK(diffRect(base, renderWt(dLbl), lr.canvasW, {60, 360, 70, 68}) > 10,
               "wt_pos_knob.parts.label anchor/offsetY visibly moves knob label");
 
         LayoutDoc dCrs = lr;
         dCrs.findWidgetMut("crs_box")->parts["value"] = {{"offsetX", 3.0}};
         dCrs.findWidgetMut("crs_box")->parts["chevrons"] = {{"hidden", true}};
-        CHECK(diffRect(base, renderWt(dCrs), lr.canvasW, {470, 33, 44, 26}) > 10,
+        CHECK(diffRect(base, renderWt(dCrs), lr.canvasW, {442, 44, 42, 26}) > 10,
               "crs_box parts value offsetX + hidden chevrons visibly change readout");
     }
 
@@ -3629,10 +3653,13 @@ void testMicroFontSizesAndPerWidgetCustomization() {
     const size_t titleDiff = countDiff(cDef, cTitle);
     CHECK(titleDiff > 40, "Shrinking title_phase to 3.5 px must visibly alter rendered pixels");
 
-    // 2. Shrink wt_pos_knob label ("WT POS") to 3.5 px via labelFontSize
+    // 2. Shrink wt_pos_knob label ("WT Pos") to 3.5 px via labelFontSize (clearing explicit parts.label.fontSize)
     auto dKnob = baseDoc;
     auto* wk = dKnob.findWidgetMut("wt_pos_knob");
     CHECK(wk != nullptr, "wt_pos_knob exists in fruity_wavetable layout");
+    if (wk->parts.is_object() && wk->parts.contains("label") && wk->parts["label"].is_object()) {
+        wk->parts["label"].erase("fontSize");
+    }
     wk->props["labelFontSize"] = 3.5f;
     wt.applyLayoutDoc(dKnob, baseTheme);
     fwt::ui::VectorCanvas cKnob(wt.preferredWidth(), wt.preferredHeight());
@@ -3664,7 +3691,7 @@ void testMicroFontSizesAndPerWidgetCustomization() {
 }
 
 void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
-    std::cout << "\n[TEST 17] Verifying v0.1.39 VFX Suite (8-param WT + SVF Mod X/Y, VFX Unison PHASE/RAND Coupling, VFX Footer & Legacy Dev)..." << std::endl;
+    std::cout << "\n[TEST 17] Verifying v0.1.40 Square Native VFX Suite (500/560 square, cyan LED/curves, SVF Mod X/Y, VFX Unison PHASE/RAND & Legacy Dev)..." << std::endl;
 
     // 1. VFX Wavetable 8-param contract + v3->v4 SaveRestoreState migration
     {
@@ -3672,8 +3699,8 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
         fwt::plugins::FruityWavetablePlugin wt(1701, &hostWt);
         CHECK(wt.Info->NumParams == 8 && std::string(wt.Info->LongName) == "VFX Wavetable",
               "VFX Wavetable must expose exactly 8 params and LongName 'VFX Wavetable'");
-        CHECK(wt.preferredWidth() == 520 && wt.preferredHeight() == 416,
-              "VFX Wavetable editor size must be 520x416 (with 56 px VFX footer)");
+        CHECK(wt.preferredWidth() == 500 && wt.preferredHeight() == 500,
+              "VFX Wavetable editor size must be square 500x500 (with 56 px VFX footer)");
 
         // Native Cytomic TPT SVF Lowpass + Resonance driven by per-voice Mod X (FCut) & Mod Y (FRes)
         fwt::dsp::OscCoreParams core{}; core.level = 1.0f; core.randPhase = 0.0f;
@@ -3708,8 +3735,8 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
         MockFruityHost hostU;
         fwt::plugins::VfxUnisonPlugin vfxU(1702, &hostU);
         CHECK(vfxU.Info->NumParams == 16, "VFX Unison must expose 16 params (incl. Start Phase & Phase Scatter)");
-        CHECK(vfxU.preferredWidth() == 520 && vfxU.preferredHeight() == 378,
-              "VFX Unison editor size must be 520x378 (with 56 px VFX footer)");
+        CHECK(vfxU.preferredWidth() == 500 && vfxU.preferredHeight() == 500,
+              "VFX Unison editor size must be square 500x500 (with 56 px VFX footer)");
 
         // Default Phase Scatter must be 100% (10000) for instant wide stereo like Serum
         CHECK(vfxU.ProcessParam(fwt::plugins::kVfxUniParam_PhaseScatter, 0, REC_GetValue) == 10000,
@@ -3727,12 +3754,12 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
         CHECK(active && std::fabs(pr - 0.65f) < 1e-4f, "VFX Unison Phase Scatter update must propagate to FruityLinkHub!");
     }
 
-    // 3. VFX Footer geometry, ink baseline alignment & 0 green/cyan px check across all 3 VFX plugins
+    // 3. VFX Footer geometry, ink baseline alignment & cyan LED / 0 orange px check across all 3 VFX plugins
     {
-        fwt::ui::QuickFontStyle vfxSt{fwt::ui::QuickFontFace::Arial, 40.0f, 1.0f, 0.5f, 0.185f, 0.5f};
+        fwt::ui::QuickFontStyle vfxSt{fwt::ui::QuickFontFace::Arial, 40.0f, 1.0f, 0.5f, 0.22f, 0.5f};
         fwt::ui::QuickFontStyle ttlSt{fwt::ui::QuickFontFace::Arial, 16.0f, 1.0f, 0.0f, 0.0f, 0.5f};
-        const auto vfxInk = fwt::ui::VectorCanvas::measureQuickTextInkRect(9.0f, 360.0f, "VFX", vfxSt, fwt::ui::TextAlign::Left);
-        const auto ttlInk = fwt::ui::VectorCanvas::measureQuickTextInkRect(94.0f, 386.0f, "Wavetable", ttlSt, fwt::ui::TextAlign::Left);
+        const auto vfxInk = fwt::ui::VectorCanvas::measureQuickTextInkRect(9.0f, 444.0f, "VFX", vfxSt, fwt::ui::TextAlign::Left);
+        const auto ttlInk = fwt::ui::VectorCanvas::measureQuickTextInkRect(89.0f, 470.0f, "Wavetable", ttlSt, fwt::ui::TextAlign::Left);
         const int baselineDelta = std::abs(vfxInk.bottom() - ttlInk.bottom());
         std::cout << "  -> VFX Footer Ink Rects: VFX=[" << vfxInk.x << "," << vfxInk.y << ".." << vfxInk.right() << "," << vfxInk.bottom()
                   << "] Title=[" << ttlInk.x << "," << ttlInk.y << ".." << ttlInk.right() << "," << ttlInk.bottom()
@@ -3751,21 +3778,24 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
                   std::string(name) + " exact logical dimensions");
             fwt::ui::VectorCanvas cv(expW, expH);
             v.onRender(cv);
-            int bad = 0;
+            int badOrange = 0;
+            int cyanLedPx = 0;
             for (int y = expH - 56; y < expH; ++y) {
                 for (int x = 0; x < expW; ++x) {
                     const uint32_t c = cv.pixels()[static_cast<size_t>(y) * expW + x];
                     const int r = static_cast<int>((c >> 16) & 0xFF);
                     const int g = static_cast<int>((c >> 8) & 0xFF);
                     const int b = static_cast<int>(c & 0xFF);
-                    if ((g - r) > 20 || (b - r) > 28) ++bad;
+                    if (r >= 200 && g >= 115 && g <= 190 && b <= 85 && (r - b) >= 120) ++badOrange;
+                    if (b >= 140 && (b - r) > 40 && (g - r) > 20) ++cyanLedPx;
                 }
             }
-            CHECK(bad == 0, std::string(name) + " VFX footer must have 0 green/cyan pixels (coral-orange dome LED)");
+            CHECK(badOrange == 0 && cyanLedPx > 15,
+                  std::string(name) + " VFX footer must have cyan Enable dome LED and 0 orange pixels");
         };
-        checkFooter("VFX Wavetable", wt, 520, 416);
-        checkFooter("VFX Warp Distortion", wr, 680, 404);
-        checkFooter("VFX Unison", un, 520, 378);
+        checkFooter("VFX Wavetable", wt, 500, 500);
+        checkFooter("VFX Warp Distortion", wr, 560, 560);
+        checkFooter("VFX Unison", un, 500, 500);
     }
 
     // 4. Verify Fruity Unison (Legacy) & Fruity Unison (Legacy) Dev remain untouched in DSP & 14 params

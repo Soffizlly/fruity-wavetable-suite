@@ -126,6 +126,22 @@ inline std::vector<std::pair<std::string, KnobStyle>> BuiltinKnobStyles() {
     maximusRing.bevTop = 0xFF626C71u; maximusRing.bevBot = 0xFF50595Eu;
     maximusRing.faceTop = 0xFF363F44u; maximusRing.faceBot = 0xFF2E373Cu;
     v.emplace_back("Maximus Ring", maximusRing);
+
+    KnobStyle vfxSatin;
+    vfxSatin.startDeg = 135.0f; vfxSatin.sweepDeg = 270.0f;
+    vfxSatin.rimExtra = 3.6f; vfxSatin.railInset = 1.85f; vfxSatin.railThickness = 2.75f; vfxSatin.capScale = 0.96f;
+    vfxSatin.showRail = true; vfxSatin.gearStyle = 0; vfxSatin.capStyle = 3; vfxSatin.railStyle = 0;
+    vfxSatin.pointerStyle = 0; vfxSatin.pointerInner = 0.34f; vfxSatin.pointerOuter = 0.88f; vfxSatin.pointerWidth = 1.65f;
+    vfxSatin.tickCount = 0; vfxSatin.arcTintTop = 0.0f; vfxSatin.arcTintBot = 0.0f;
+    vfxSatin.rimShadow = 0xFF252B2Fu; vfxSatin.rim = 0xFF2A3034u;
+    vfxSatin.rail = 0xFF31383Du; vfxSatin.railDisabled = 0xFF2D3338u;
+    vfxSatin.moatShadow = 0xFF171B1E; vfxSatin.moat = 0xFF1F2428u;
+    vfxSatin.bevTop = 0xFF4E555Bu; vfxSatin.bevBot = 0xFF3C4349u;
+    vfxSatin.faceTop = 0xFF4B5258u; vfxSatin.faceBot = 0xFF2B3237u;
+    vfxSatin.capEdge = 0xFF22272Bu; vfxSatin.capHighlight = 0xFF6E757Bu;
+    vfxSatin.pointer = 0xFF4ECCFFu; vfxSatin.pointerHover = 0xFF8EE5FFu; vfxSatin.pointerDisabled = 0xFF586168u;
+    vfxSatin.tickColor = 0xFF78828Au; vfxSatin.accentOverride = 0u;
+    v.emplace_back("VFX Satin", vfxSatin);
     return v;
 }
 

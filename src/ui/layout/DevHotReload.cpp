@@ -377,7 +377,8 @@ bool DevLayoutHotReloader::poll(LayoutDoc& outDoc, ThemeSpec& outTheme, bool for
 
         const std::string themeName = layoutRes.value.theme.empty() ? "fl_default" : layoutRes.value.theme;
         const fs::path themePath = fs::path(m_devRoot) / "ui" / "themes" / (themeName + ".fui-theme.json");
-        ThemeSpec parsedTheme = (themeName == "fl_maximus") ? ThemeSpec::makeMaximusTheme() : ThemeSpec::makeDefaultFLTheme();
+        ThemeSpec parsedTheme = (themeName == "fl_maximus") ? ThemeSpec::makeMaximusTheme()
+                              : (themeName == "fl_vfx" ? ThemeSpec::makeVfxTheme() : ThemeSpec::makeDefaultFLTheme());
         int64_t newTMtime = 0;
         uint64_t newTSize = 0;
         if (statFileStamp(themePath, newTMtime, newTSize)) {
