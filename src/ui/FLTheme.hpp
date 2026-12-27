@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace fwt::ui {
@@ -193,6 +194,32 @@ struct RectI {
     int bottom() const noexcept { return y + h; }
     float centerX() const noexcept { return static_cast<float>(x) + static_cast<float>(w) * 0.5f; }
     float centerY() const noexcept { return static_cast<float>(y) + static_cast<float>(h) * 0.5f; }
+};
+
+struct RectF {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+
+    bool contains(float px, float py) const noexcept {
+        return px >= x && px <= (x + w) && py >= y && py <= (y + h);
+    }
+    float right() const noexcept { return x + w; }
+    float bottom() const noexcept { return y + h; }
+    float centerX() const noexcept { return x + w * 0.5f; }
+    float centerY() const noexcept { return y + h * 0.5f; }
+    RectI toEnclosingRectI() const noexcept {
+        const int ix0 = static_cast<int>(std::floor(x));
+        const int iy0 = static_cast<int>(std::floor(y));
+        const int ix1 = static_cast<int>(std::ceil(x + w));
+        const int iy1 = static_cast<int>(std::ceil(y + h));
+        return {ix0, iy0, std::max(1, ix1 - ix0), std::max(1, iy1 - iy0)};
+    }
+    static RectF fromRectI(const RectI& r) noexcept {
+        return {static_cast<float>(r.x), static_cast<float>(r.y),
+                static_cast<float>(r.w), static_cast<float>(r.h)};
+    }
 };
 
 enum class TextAlign {

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <unordered_set>
 
+#include "../../core/Version.hpp"
 #include "../KnobStyle.hpp"
 #include "../VectorCanvas.hpp"
 #include "WidgetParts.hpp"
@@ -62,13 +63,108 @@ inline std::string displayValueForReadout(const WidgetSpec& w) {
 
 } // namespace
 
-RectI computeSubPartBoundingRect(
+RectF computeWidgetTightRectF(
+    const LayoutDoc& doc,
+    const ThemeSpec& theme,
+    const WidgetSpec& w,
+    float renderScale,
+    TextMetricsF* outTextMetrics) noexcept
+{
+    if (outTextMetrics) *outTextMetrics = TextMetricsF{};
+    if (w.geomKind == WidgetGeometryKind::Circle) {
+        return {w.cx - w.radius, w.cy - w.radius, w.radius * 2.0f, w.radius * 2.0f};
+    }
+    if (w.geomKind == WidgetGeometryKind::Rect) {
+        return RectF::fromRectI(w.rect);
+    }
+
+    const bool isNativeBundlePlugin =
+        (doc.plugin == "fruity_wavetable" || doc.plugin == "fruity_wrap" ||
+         doc.plugin == "fruity_unison" || doc.plugin == "vfx_unison" ||
+         doc.plugin == "fruity_phat" || doc.plugin == "fruity_phase_rotator");
+
+    const TextAlign defaultAlign = (w.type == "fl.versionCorner")
+        ? TextAlign::Right
+        : ((w.type == "fl.sectionTitle" && doc.plugin == "fruity_phat") ? TextAlign::Center : TextAlign::Left);
+
+    TextMetricsF tm{};
+    if (w.type == "fl.versionCorner") {
+        const std::string txt = w.label.empty() ? std::string(core::kVersionDisplay) : w.label;
+        const QuickFontStyle defSt{QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
+        const auto ts = resolveTextWidgetStyle(w, theme, defSt, 0, defaultAlign);
+        tm = VectorCanvas::measureQuickTextMetrics(w.posX + ts.offsetX, w.posY + ts.offsetY, txt, ts.font, ts.align, renderScale);
+    } else if (w.type == "fl.sectionTitle") {
+        std::string txt = w.label.empty() ? w.id : w.label;
+        if (doc.plugin == "fruity_phase_rotator" && w.id == "band_title" && (txt == "BAND " || txt == "BAND")) {
+            txt = w.label + "1";
+        }
+        QuickFontStyle defSt{QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
+        float baseYOff = 0.0f;
+        if (doc.plugin == "fruity_phat") {
+            defSt = theme.resolveFont("sectionHdr", {QuickFontFace::Arial, 11.5f, 0.94f, 0.45f, 0.0f, 0.65f});
+        } else if (doc.plugin == "fruity_phase_rotator") {
+            defSt = theme.resolveFont("header", {QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.60f, 0.0f, 0.30f});
+        } else if (isNativeBundlePlugin) {
+            baseYOff = 1.5f;
+        }
+        const auto ts = resolveTextWidgetStyle(
+            w, theme, defSt,
+            theme.resolveColor("@textSection", FLTheme::kTextSection),
+            defaultAlign, 0, "@textSection");
+        if (isNativeBundlePlugin && doc.plugin != "fruity_phat" && doc.plugin != "fruity_phase_rotator" && ts.hasFont) {
+            baseYOff = 0.0f;
+        }
+        tm = VectorCanvas::measureQuickTextMetrics(w.posX + ts.offsetX, w.posY + ts.offsetY + baseYOff, txt, ts.font, ts.align, renderScale);
+    } else {
+        const std::string txt = w.label.empty() ? w.id : w.label;
+        if (doc.plugin == "fruity_wavetable") {
+            const float defSz = (w.id == "lbl_link") ? 12.0f : 11.5f;
+            const QuickFontStyle defSt{QuickFontFace::SegoeUI, defSz, 1.0f, 0.0f, 0.0f, 0.0f};
+            const Color defCol = theme.resolveColor("@textLabel", FLTheme::kTextLabel);
+            const auto ts = resolveTextWidgetStyle(w, theme, defSt, defCol, defaultAlign, 0, "@textLabel");
+            if (ts.overridden) {
+                tm = VectorCanvas::measureQuickTextMetrics(w.posX + ts.offsetX, w.posY + ts.offsetY, txt, ts.font, ts.align, renderScale);
+            } else {
+                tm = VectorCanvas::measureRoleTextMetrics(w.posX, w.posY, txt, defSz, FontRole::UIRegular, defaultAlign, renderScale);
+            }
+        } else if (doc.plugin == "fruity_wrap" || doc.plugin == "fruity_unison" || doc.plugin == "vfx_unison") {
+            const QuickFontStyle defSt{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
+            const auto ts = resolveTextWidgetStyle(w, theme, defSt, 0, defaultAlign);
+            tm = VectorCanvas::measureQuickTextMetrics(w.posX + (ts.overridden ? ts.offsetX : 0.0f),
+                                                       w.posY + (ts.overridden ? ts.offsetY : 0.0f),
+                                                       txt, ts.overridden ? ts.font : defSt,
+                                                       ts.overridden ? ts.align : defaultAlign, renderScale);
+        } else if (doc.plugin == "fruity_phat") {
+            const QuickFontStyle defSt = theme.resolveFont("subHdr", {QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.50f, 0.0f, 0.45f});
+            const auto ts = resolveTextWidgetStyle(w, theme, defSt, 0, defaultAlign);
+            tm = VectorCanvas::measureQuickTextMetrics(w.posX + (ts.overridden ? ts.offsetX : 0.0f),
+                                                       w.posY + (ts.overridden ? ts.offsetY : 0.0f),
+                                                       txt, ts.overridden ? ts.font : defSt,
+                                                       ts.overridden ? ts.align : defaultAlign, renderScale);
+        } else {
+            const QuickFontStyle defSt = theme.resolveFont("pill", {QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.45f, 0.0f, 0.2f});
+            const auto ts = resolveTextWidgetStyle(w, theme, defSt, 0, defaultAlign);
+            tm = VectorCanvas::measureQuickTextMetrics(w.posX + (ts.overridden ? ts.offsetX : 0.0f),
+                                                       w.posY + (ts.overridden ? ts.offsetY : 0.0f),
+                                                       txt, ts.overridden ? ts.font : defSt,
+                                                       ts.overridden ? ts.align : defaultAlign, renderScale);
+        }
+    }
+    if (outTextMetrics) *outTextMetrics = tm;
+    return tm.inkRect;
+}
+
+RectF computeSubPartTightRectF(
     const LayoutDoc& doc,
     const ThemeSpec& theme,
     const WidgetSpec& w,
     std::string_view partKey,
-    int bandIdx) noexcept
+    int bandIdx,
+    float renderScale,
+    TextMetricsF* outTextMetrics) noexcept
 {
+    if (outTextMetrics) *outTextMetrics = TextMetricsF{};
+
     // 1. Phase Rotator Band Rack (6 strips + row groups)
     if (w.id == "band_rack" || w.type == "pr.bandRack") {
         const RectI rr = w.rect;
@@ -92,18 +188,18 @@ RectI computeSubPartBoundingRect(
                     boX = (*bands)[bk].value("offsetX", 0.0f);
                 }
             }
-            return {stripX0 + bandIdx * stripW + 2 + static_cast<int>(std::lround(boX)),
-                    rr.y + 2, stripW - 4, std::max(8, rr.h - 4)};
+            return {static_cast<float>(stripX0 + bandIdx * stripW + 2) + boX,
+                    static_cast<float>(rr.y + 2), static_cast<float>(stripW - 4), static_cast<float>(std::max(8, rr.h - 4))};
         }
-        const int totalW = stripW * 6;
-        if (partKey == "numbers") return {stripX0, headerY, totalW, headerH};
-        if (partKey == "faders") return {stripX0, faderY, totalW, faderH};
-        if (partKey == "stages") return {stripX0, faderY + faderH, totalW, 14};
-        if (partKey == "freq_knobs") return {stripX0, static_cast<int>(std::lround(freqY - 11.0f)), totalW, 22};
-        if (partKey == "pinch_knobs") return {stripX0, static_cast<int>(std::lround(pinchY - 11.0f)), totalW, 22};
-        if (partKey == "topo") return {stripX0, topoY, totalW, topoH};
-        if (partKey == "order_btns") return {stripX0, orderY, totalW, orderH};
-        return rr;
+        const float totalW = static_cast<float>(stripW * 6);
+        if (partKey == "numbers") return {static_cast<float>(stripX0), static_cast<float>(headerY), totalW, static_cast<float>(headerH)};
+        if (partKey == "faders") return {static_cast<float>(stripX0), static_cast<float>(faderY), totalW, static_cast<float>(faderH)};
+        if (partKey == "stages") return {static_cast<float>(stripX0), static_cast<float>(faderY + faderH), totalW, 14.0f};
+        if (partKey == "freq_knobs") return {static_cast<float>(stripX0), freqY - 11.0f, totalW, 22.0f};
+        if (partKey == "pinch_knobs") return {static_cast<float>(stripX0), pinchY - 11.0f, totalW, 22.0f};
+        if (partKey == "topo") return {static_cast<float>(stripX0), static_cast<float>(topoY), totalW, static_cast<float>(topoH)};
+        if (partKey == "order_btns") return {static_cast<float>(stripX0), static_cast<float>(orderY), totalW, static_cast<float>(orderH)};
+        return RectF::fromRectI(rr);
     }
 
     // 2. Knobs (FL / Maximus / Native Wheel)
@@ -140,18 +236,20 @@ RectI computeSubPartBoundingRect(
             } else if (anchor == "free") {
                 ly = w.cy + ls.offsetY;
             }
-            return VectorCanvas::measureQuickTextInkRect(lx, ly, w.label.empty() ? w.id : w.label, st, al);
+            const auto tm = VectorCanvas::measureQuickTextMetrics(lx, ly, w.label.empty() ? w.id : w.label, st, al, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
         if (partKey == "polarity") {
             const float psc = ls.polarityScale;
             return {
-                static_cast<int>(std::lround(w.cx + outerR - 1.0f + ls.polarityOffsetX)),
-                static_cast<int>(std::lround(w.cy - outerR - 4.0f + ls.polarityOffsetY)),
-                std::max(8, static_cast<int>(std::lround(16.0f * psc))),
-                std::max(8, static_cast<int>(std::lround(12.0f * psc)))
+                w.cx + outerR - 1.0f + ls.polarityOffsetX,
+                w.cy - outerR - 4.0f + ls.polarityOffsetY,
+                std::max(8.0f, 16.0f * psc),
+                std::max(8.0f, 12.0f * psc)
             };
         }
-        return w.boundingRect();
+        return computeWidgetTightRectF(doc, theme, w, renderScale, outTextMetrics);
     }
 
     // 3. Burgundy & Ogun Readouts ("Oct", "Sem", "Fin", "Crs", "VOICES", "RANGE", "MIX")
@@ -170,14 +268,18 @@ RectI computeSubPartBoundingRect(
                 (rp.labelTracking > -90.0f) ? rp.labelTracking : ((rp.tracking > -90.0f) ? rp.tracking : (isOgunBelow ? 0.45f : 0.40f))
             };
             const std::string lbl = w.label.empty() ? w.id : w.label;
+            TextMetricsF tm{};
             if (isOgunBelow) {
-                return VectorCanvas::measureQuickTextInkRect(box.centerX() + rp.labelOffsetX,
-                                                             static_cast<float>(box.bottom()) + 3.0f + rp.labelOffsetY,
-                                                             lbl, ls, TextAlign::Center);
+                tm = VectorCanvas::measureQuickTextMetrics(box.centerX() + rp.labelOffsetX,
+                                                           static_cast<float>(box.bottom()) + 3.0f + rp.labelOffsetY,
+                                                           lbl, ls, TextAlign::Center, renderScale);
+            } else {
+                tm = VectorCanvas::measureQuickTextMetrics(static_cast<float>(box.x) - ((w.type == "fl.ogunReadout") ? 6.0f : 5.0f) + rp.labelOffsetX,
+                                                           static_cast<float>(box.y) + 4.0f + rp.labelOffsetY,
+                                                           lbl, ls, TextAlign::Right, renderScale);
             }
-            return VectorCanvas::measureQuickTextInkRect(static_cast<float>(box.x) - ((w.type == "fl.ogunReadout") ? 6.0f : 5.0f) + rp.labelOffsetX,
-                                                         static_cast<float>(box.y) + 4.0f + rp.labelOffsetY,
-                                                         lbl, ls, TextAlign::Right);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
         if (partKey == "value") {
             const std::string val = displayValueForReadout(w);
@@ -194,20 +296,20 @@ RectI computeSubPartBoundingRect(
             };
             const float chevSpace = rp.chevronsHidden ? 0.0f : ((w.type == "fl.ogunReadout") ? 11.0f : 10.0f);
             const float ty = static_cast<float>(box.y) + (static_cast<float>(box.h) - (vfs + 2.5f)) * 0.5f + opticalLift + rp.valueOffsetY;
-            RectI r = VectorCanvas::measureQuickTextInkRect(
+            const auto tm = VectorCanvas::measureQuickTextMetrics(
                 static_cast<float>(box.x) + (static_cast<float>(box.w) - chevSpace) * 0.5f + rp.valueOffsetX,
-                ty, val, vs, TextAlign::Center);
-            if (r.w < 12) { int cx = static_cast<int>(std::lround(r.centerX())); r.x = cx - 6; r.w = 12; }
-            if (r.h < 10) { int cy = static_cast<int>(std::lround(r.centerY())); r.y = cy - 5; r.h = 10; }
-            return r;
+                ty, val, vs, TextAlign::Center, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
         if (partKey == "chevrons") {
             const float ax = static_cast<float>(box.right()) - 5.8f + rp.chevronsOffsetX;
             const float ay = box.centerY() + rp.chevronsOffsetY;
-            return {static_cast<int>(std::lround(ax - 5.0f)), static_cast<int>(std::lround(ay - 6.0f)), 10, 12};
+            return {ax - 5.0f, ay - 6.0f, 10.0f, 12.0f};
         }
-        return {box.x + static_cast<int>(std::lround(rp.surfaceOffsetX)),
-                box.y + static_cast<int>(std::lround(rp.surfaceOffsetY)), box.w, box.h};
+        return {static_cast<float>(box.x) + rp.surfaceOffsetX,
+                static_cast<float>(box.y) + rp.surfaceOffsetY,
+                static_cast<float>(box.w), static_cast<float>(box.h)};
     }
 
     // 4. Enable LED / Checkbox
@@ -217,18 +319,19 @@ RectI computeSubPartBoundingRect(
         const float ledCyBase = w.rect.centerY();
         if (partKey == "led") {
             const float ls = cs.overridden ? cs.auxScale : 1.0f;
-            const int d = std::max(8, static_cast<int>(std::lround(14.0f * ls)));
-            return {static_cast<int>(std::lround(ledCxBase + cs.auxOffsetX - d * 0.5f)),
-                    static_cast<int>(std::lround(ledCyBase + cs.auxOffsetY - d * 0.5f)), d, d};
+            const float d = std::max(8.0f, 14.0f * ls);
+            return {ledCxBase + cs.auxOffsetX - d * 0.5f, ledCyBase + cs.auxOffsetY - d * 0.5f, d, d};
         }
         if (partKey == "label") {
             const QuickFontStyle enStyle = (cs.overridden && cs.hasFont) ? cs.font
                 : QuickFontStyle{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.52f, 0.0f, 0.35f};
             const float ey = (cs.overridden && cs.hasFont) ? (ledCyBase - enStyle.heightPx * 0.55f) : (ledCyBase - 6.5f);
-            return VectorCanvas::measureQuickTextInkRect(ledCxBase - 10.5f + cs.textOffsetX, ey + cs.textOffsetY,
-                                                         w.label.empty() ? "Enable" : w.label, enStyle, TextAlign::Right);
+            const auto tm = VectorCanvas::measureQuickTextMetrics(ledCxBase - 10.5f + cs.textOffsetX, ey + cs.textOffsetY,
+                                                                  w.label.empty() ? "Enable" : w.label, enStyle, TextAlign::Right, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
-        return w.rect;
+        return RectF::fromRectI(w.rect);
     }
 
     // 5. Maximus Checkbox / Native Checkbox
@@ -238,18 +341,19 @@ RectI computeSubPartBoundingRect(
         const float ringCyBase = w.rect.centerY();
         if (partKey == "led") {
             const float ls = cs.overridden ? cs.auxScale : 1.0f;
-            const int d = std::max(8, static_cast<int>(std::lround(14.0f * ls)));
-            return {static_cast<int>(std::lround(ringCxBase + cs.auxOffsetX - d * 0.5f)),
-                    static_cast<int>(std::lround(ringCyBase + cs.auxOffsetY - d * 0.5f)), d, d};
+            const float d = std::max(8.0f, 14.0f * ls);
+            return {ringCxBase + cs.auxOffsetX - d * 0.5f, ringCyBase + cs.auxOffsetY - d * 0.5f, d, d};
         }
         if (partKey == "label") {
             const QuickFontStyle st = (cs.overridden && cs.hasFont) ? cs.font
                 : QuickFontStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.45f};
             const float ly = (cs.overridden && cs.hasFont) ? (ringCyBase - st.heightPx * 0.58f) : (ringCyBase - 6.5f);
-            return VectorCanvas::measureQuickTextInkRect(ringCxBase + 10.0f + cs.textOffsetX, ly + cs.textOffsetY,
-                                                         w.label.empty() ? w.id : w.label, st, TextAlign::Left);
+            const auto tm = VectorCanvas::measureQuickTextMetrics(ringCxBase + 10.0f + cs.textOffsetX, ly + cs.textOffsetY,
+                                                                  w.label.empty() ? w.id : w.label, st, TextAlign::Left, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
-        return w.rect;
+        return RectF::fromRectI(w.rect);
     }
 
     // 6. Dropdowns
@@ -263,32 +367,37 @@ RectI computeSubPartBoundingRect(
                 ? (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 2.5f)) * 0.5f + cs.textOffsetY)
                 : (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - 13.5f) * 0.5f + cs.textOffsetY);
             const std::string disp = displayLabelForControl(doc, w);
-            RectI r = showArrows
-                ? VectorCanvas::measureQuickTextInkRect(w.rect.centerX() + cs.textOffsetX, ty, disp, st, TextAlign::Center)
-                : VectorCanvas::measureQuickTextInkRect(static_cast<float>(w.rect.x) + 7.0f + cs.textOffsetX, ty, disp, st, TextAlign::Left);
-            if (r.right() > w.rect.right() - 16 && cs.textOffsetX == 0.0f) {
-                r.w = std::max(8, (w.rect.right() - 16) - r.x);
+            TextMetricsF tm = showArrows
+                ? VectorCanvas::measureQuickTextMetrics(w.rect.centerX() + cs.textOffsetX, ty, disp, st, TextAlign::Center, renderScale)
+                : VectorCanvas::measureQuickTextMetrics(static_cast<float>(w.rect.x) + 7.0f + cs.textOffsetX, ty, disp, st, TextAlign::Left, renderScale);
+            if (tm.inkRect.right() > static_cast<float>(w.rect.right()) - 14.0f && cs.textOffsetX == 0.0f) {
+                tm.inkRect.w = std::max(4.0f, (static_cast<float>(w.rect.right()) - 14.0f) - tm.inkRect.x);
             }
-            return r;
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
         if (partKey == "chevrons") {
             if (showArrows) {
-                return {w.rect.x + 2 + static_cast<int>(std::lround(cs.auxOffsetX)),
-                        w.rect.y + 2 + static_cast<int>(std::lround(cs.auxOffsetY)),
-                        std::max(10, w.rect.w - 4), std::max(10, w.rect.h - 4)};
+                return {static_cast<float>(w.rect.x + 2) + cs.auxOffsetX,
+                        static_cast<float>(w.rect.y + 2) + cs.auxOffsetY,
+                        static_cast<float>(std::max(10, w.rect.w - 4)),
+                        static_cast<float>(std::max(10, w.rect.h - 4))};
             }
             const float tx = static_cast<float>(w.rect.right()) - 8.5f + cs.auxOffsetX;
             const float cy = w.rect.centerY() + cs.auxOffsetY;
-            return {static_cast<int>(std::lround(tx - 6.0f)), static_cast<int>(std::lround(cy - 6.0f)), 12, 12};
+            return {tx - 6.0f, cy - 6.0f, 12.0f, 12.0f};
         }
         if (partKey == "caption") {
             const float capY = w.propFloat("captionY", static_cast<float>(w.rect.bottom() + 20));
             const std::string cap = w.propString("caption", "TARGET");
             const QuickFontStyle valSt{QuickFontFace::OpenSansCondLight, 9.2f, 1.0f, 0.4f, 0.0f, 0.1f};
-            return VectorCanvas::measureQuickTextInkRect(w.rect.centerX(), capY, cap, valSt, TextAlign::Center);
+            const auto tm = VectorCanvas::measureQuickTextMetrics(w.rect.centerX(), capY, cap, valSt, TextAlign::Center, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
-        return {w.rect.x + static_cast<int>(std::lround(cs.surfaceOffsetX)),
-                w.rect.y + static_cast<int>(std::lround(cs.surfaceOffsetY)), w.rect.w, w.rect.h};
+        return {static_cast<float>(w.rect.x) + cs.surfaceOffsetX,
+                static_cast<float>(w.rect.y) + cs.surfaceOffsetY,
+                static_cast<float>(w.rect.w), static_cast<float>(w.rect.h)};
     }
 
     // 7. Tabs / Pills / Zoom Pill / Slot Badge / Polarity Range / DigiWheel / Panel Tabs
@@ -296,32 +405,68 @@ RectI computeSubPartBoundingRect(
         w.type == "wrap.polarityRange" || w.type == "fl.digiWheel" || w.type == "fl.native.digiwheel" ||
         w.type == "fl.panelTabs" || w.type == "mbd.bandTile")
     {
-        const QuickFontStyle defSt = (w.type == "fl.tab")
-            ? QuickFontStyle{QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, 0.55f, 0.0f, 0.45f}
-            : (w.type == "fl.slotBadge"
-                ? QuickFontStyle{QuickFontFace::Arial, 11.0f, 0.94f, 0.55f, 0.0f, 0.30f}
-                : QuickFontStyle{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.55f, 0.0f, 0.30f});
+        const bool isWtLinkPill = (doc.plugin == "fruity_wavetable" && (w.id == "wrap_pill" || w.id == "unison_pill"));
+        const bool isPhatZoom = (doc.plugin == "fruity_phat" && w.id == "zoom_pill");
+        const bool isPRPill = (doc.plugin == "fruity_phase_rotator" && w.type == "fl.pill" && w.id != "zoom_pill");
+        const bool isTabActive = (w.type == "fl.tab") && ((w.id == "tab_2d") ? true : w.propBool("active", false));
+        const bool isPillActive = w.propBool("active", false);
+
+        QuickFontStyle defSt{QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.55f, 0.0f, 0.30f};
+        if (w.type == "fl.tab") {
+            defSt = {QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, isTabActive ? 0.65f : 0.45f, 0.0f, 0.45f};
+        } else if (w.type == "fl.slotBadge") {
+            defSt = {QuickFontFace::Arial, 11.0f, 0.94f, 0.55f, 0.0f, 0.30f};
+        } else if (isWtLinkPill) {
+            defSt = {QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, isPillActive ? 0.65f : 0.45f, 0.0f, 0.40f};
+        } else if (isPhatZoom) {
+            defSt = theme.resolveFont("zoomPill", {QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.35f});
+        } else if (isPRPill) {
+            defSt = {QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.45f, 0.0f, 0.2f};
+        }
+
         const auto cs = resolveControlSurfaceStyle(w, theme, defSt, 0, false);
         if (partKey == "label" || partKey == "value") {
             const QuickFontStyle st = (cs.overridden && cs.hasFont) ? cs.font : defSt;
             const std::string disp = displayLabelForControl(doc, w);
-            const float ty = static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 2.0f)) * 0.5f + cs.textOffsetY;
-            return VectorCanvas::measureQuickTextInkRect(w.rect.centerX() + cs.textOffsetX, ty, disp, st, TextAlign::Center);
+            float tx = w.rect.centerX() + (cs.overridden ? cs.textOffsetX : 0.0f);
+            float ty = static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 2.0f)) * 0.5f + (cs.overridden ? cs.textOffsetY : 0.0f);
+            if (isWtLinkPill) {
+                ty = (cs.overridden && cs.hasFont)
+                    ? (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 2.0f)) * 0.5f + cs.textOffsetY)
+                    : (static_cast<float>(w.rect.y) + 2.5f + (cs.overridden ? cs.textOffsetY : 0.0f));
+            } else if (isPhatZoom) {
+                ty = (cs.overridden && cs.hasFont)
+                    ? (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 2.0f)) * 0.5f + cs.textOffsetY)
+                    : (static_cast<float>(w.rect.y) + 1.5f + (cs.overridden ? cs.textOffsetY : 0.0f));
+            } else if (isPRPill) {
+                tx = static_cast<float>(w.rect.x + w.rect.w / 2) + (cs.overridden ? cs.textOffsetX : 0.0f);
+                ty = (cs.overridden && cs.hasFont)
+                    ? (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 1.5f)) * 0.5f + cs.textOffsetY)
+                    : (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - 10.5f) * 0.5f + (cs.overridden ? cs.textOffsetY : 0.0f));
+            } else if (w.type == "fl.tab") {
+                ty = (cs.overridden && cs.hasFont)
+                    ? (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - (st.heightPx + 1.5f)) * 0.5f + cs.textOffsetY)
+                    : (static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - 13.5f) * 0.5f + (cs.overridden ? cs.textOffsetY : 0.0f));
+            }
+            const auto tm = VectorCanvas::measureQuickTextMetrics(tx, ty, disp, st, TextAlign::Center, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
         if (partKey == "chevrons") {
             const float ax = static_cast<float>(w.rect.right()) - 5.6f + cs.auxOffsetX;
             const float ay = w.rect.centerY() + cs.auxOffsetY;
-            return {static_cast<int>(std::lround(ax - 5.0f)), static_cast<int>(std::lround(ay - 6.0f)), 10, 12};
+            return {ax - 5.0f, ay - 6.0f, 10.0f, 12.0f};
         }
         if (partKey == "led") {
-            return {w.rect.x + 2 + static_cast<int>(std::lround(cs.auxOffsetX)),
-                    w.rect.y + 4 + static_cast<int>(std::lround(cs.auxOffsetY)), 6, std::max(8, w.rect.h - 8)};
+            return {static_cast<float>(w.rect.x + 2) + cs.auxOffsetX,
+                    static_cast<float>(w.rect.y + 4) + cs.auxOffsetY,
+                    6.0f, static_cast<float>(std::max(8, w.rect.h - 8))};
         }
         const float zsc = cs.overridden ? cs.surfaceScale : 1.0f;
-        const int sw = std::max(6, static_cast<int>(std::lround(w.rect.w * zsc)));
-        const int sh = std::max(6, static_cast<int>(std::lround(w.rect.h * zsc)));
-        return {w.rect.x + static_cast<int>(std::lround((w.rect.w - sw) * 0.5f + cs.surfaceOffsetX)),
-                w.rect.y + static_cast<int>(std::lround((w.rect.h - sh) * 0.5f + cs.surfaceOffsetY)), sw, sh};
+        const float sw = std::max(6.0f, static_cast<float>(w.rect.w) * zsc);
+        const float sh = std::max(6.0f, static_cast<float>(w.rect.h) * zsc);
+        return {static_cast<float>(w.rect.x) + (static_cast<float>(w.rect.w) - sw) * 0.5f + cs.surfaceOffsetX,
+                static_cast<float>(w.rect.y) + (static_cast<float>(w.rect.h) - sh) * 0.5f + cs.surfaceOffsetY, sw, sh};
     }
 
     // 8. Step Button / Circle Btn / Toolbar Icon Btn / Solo Tile
@@ -337,11 +482,10 @@ RectI computeSubPartBoundingRect(
                 oy = cs.auxOffsetY != 0.0f ? cs.auxOffsetY : cs.textOffsetY;
                 sz = 14.0f * cs.auxScale;
             }
-            const int d = std::max(8, static_cast<int>(std::lround(sz)));
-            return {static_cast<int>(std::lround(w.rect.centerX() + ox - d * 0.5f)),
-                    static_cast<int>(std::lround(w.rect.centerY() + oy - d * 0.5f)), d, d};
+            const float d = std::max(8.0f, sz);
+            return {w.rect.centerX() + ox - d * 0.5f, w.rect.centerY() + oy - d * 0.5f, d, d};
         }
-        return w.rect;
+        return RectF::fromRectI(w.rect);
     }
 
     // 9. Wavetable Graph ("frame_box" + "frame_number" in 3D mode)
@@ -355,22 +499,21 @@ RectI computeSubPartBoundingRect(
             inner.bottom() - 24 + static_cast<int>(std::lround(gp.frameBoxOffsetY)),
             fbW, fbH
         };
-        if (partKey == "frame_box") return frameBadge;
+        if (partKey == "frame_box") return RectF::fromRectI(frameBadge);
         if (partKey == "frame_number") {
             const float fs = (gp.frameNumFontSize >= 2.0f) ? gp.frameNumFontSize : 12.0f;
             TextAlign al = TextAlign::Right;
             float ax = static_cast<float>(frameBadge.right()) - 6.0f;
             if (gp.frameNumAlign == "center") { al = TextAlign::Center; ax = frameBadge.centerX(); }
             else if (gp.frameNumAlign == "left") { al = TextAlign::Left; ax = static_cast<float>(frameBadge.x) + 6.0f; }
-            RectI r = VectorCanvas::measureRoleTextInkRect(
+            const auto tm = VectorCanvas::measureRoleTextMetrics(
                 ax + gp.frameNumOffsetX,
                 static_cast<float>(frameBadge.y) + 1.5f + gp.frameNumOffsetY,
-                "1", fs, FontRole::UIBold, al);
-            if (r.w < 10) { r.x -= (10 - r.w) / 2; r.w = 10; }
-            if (r.h < 12) { r.y -= (12 - r.h) / 2; r.h = 12; }
-            return r;
+                "1", fs, FontRole::UIBold, al, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
-        return inner;
+        return RectF::fromRectI(inner);
     }
 
     // 10. Unison Voice Graph ("voices_label" + "detune_label")
@@ -378,53 +521,82 @@ RectI computeSubPartBoundingRect(
         const auto gp = resolveUnisonGraphParts(w, theme, 0);
         const RectI inner{w.rect.x + 1, w.rect.y + 1, std::max(1, w.rect.w - 2), std::max(1, w.rect.h - 2)};
         if (partKey == "voices_label") {
-            return VectorCanvas::measureRoleTextInkRect(
+            const auto tm = VectorCanvas::measureRoleTextMetrics(
                 static_cast<float>(inner.x) + 8.0f + gp.voicesOffsetX,
                 static_cast<float>(inner.y) + 5.0f + gp.voicesOffsetY,
                 "16 Voices  -  Classic", (gp.voicesFontSize >= 2.0f) ? gp.voicesFontSize : 11.5f,
-                FontRole::UIRegular, TextAlign::Left);
+                FontRole::UIRegular, TextAlign::Left, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
         if (partKey == "detune_label") {
-            return VectorCanvas::measureRoleTextInkRect(
+            const auto tm = VectorCanvas::measureRoleTextMetrics(
                 static_cast<float>(inner.right()) - 8.0f + gp.detuneOffsetX,
                 static_cast<float>(inner.y) + 5.0f + gp.detuneOffsetY,
                 "+/-24.0 c", (gp.detuneFontSize >= 2.0f) ? gp.detuneFontSize : 11.5f,
-                FontRole::FLCondensed, TextAlign::Right);
+                FontRole::FLCondensed, TextAlign::Right, renderScale);
+            if (outTextMetrics) *outTextMetrics = tm;
+            return tm.inkRect;
         }
-        return inner;
+        return RectF::fromRectI(inner);
     }
 
     // 11. Switch Selector
     if (w.type == "fl.switchSelector") {
         const auto cs = resolveControlSurfaceStyle(w, theme, {QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.65f, 0.0f, 0.55f}, 0, false);
         if (partKey == "surface" || partKey == "track") {
-            return {w.rect.x + static_cast<int>(std::lround(cs.surfaceOffsetX)),
-                    w.rect.y + static_cast<int>(std::lround(cs.surfaceOffsetY)), 13, w.rect.h};
+            return {static_cast<float>(w.rect.x) + cs.surfaceOffsetX,
+                    static_cast<float>(w.rect.y) + cs.surfaceOffsetY, 13.0f, static_cast<float>(w.rect.h)};
         }
         if (partKey == "thumb") {
-            return {w.rect.x + 1 + static_cast<int>(std::lround(cs.auxOffsetX)),
-                    w.rect.y + 1 + static_cast<int>(std::lround(cs.auxOffsetY)), 11, 11};
+            return {static_cast<float>(w.rect.x + 1) + cs.auxOffsetX,
+                    static_cast<float>(w.rect.y + 1) + cs.auxOffsetY, 11.0f, 11.0f};
         }
         if (partKey == "label") {
-            return {w.rect.x + 17 + static_cast<int>(std::lround(cs.textOffsetX)),
-                    w.rect.y + static_cast<int>(std::lround(cs.textOffsetY)),
-                    std::max(16, w.rect.w - 17), w.rect.h};
+            return {static_cast<float>(w.rect.x + 17) + cs.textOffsetX,
+                    static_cast<float>(w.rect.y) + cs.textOffsetY,
+                    static_cast<float>(std::max(16, w.rect.w - 17)), static_cast<float>(w.rect.h)};
         }
     }
 
-    return w.boundingRect();
+    return computeWidgetTightRectF(doc, theme, w, renderScale, outTextMetrics);
 }
+
+RectI computeSubPartBoundingRect(
+    const LayoutDoc& doc,
+    const ThemeSpec& theme,
+    const WidgetSpec& w,
+    std::string_view partKey,
+    int bandIdx) noexcept
+{
+    return computeSubPartTightRectF(doc, theme, w, partKey, bandIdx, 1.0f, nullptr).toEnclosingRectI();
+}
+
+namespace {
+
+inline RectF expandTinyHitRect(const RectF& r, float minDim = 8.0f) noexcept {
+    RectF out = r;
+    if (out.w < minDim) {
+        out.x -= (minDim - out.w) * 0.5f;
+        out.w = minDim;
+    }
+    if (out.h < minDim) {
+        out.y -= (minDim - out.h) * 0.5f;
+        out.h = minDim;
+    }
+    return out;
+}
+
+} // namespace
 
 SubPartHit hitTestEditorSubPart(
     const LayoutDoc& doc,
     const ThemeSpec& theme,
     float logicalX,
     float logicalY,
-    bool includeLocked) noexcept
+    bool includeLocked,
+    float renderScale) noexcept
 {
-    const int ix = static_cast<int>(std::lround(logicalX));
-    const int iy = static_cast<int>(std::lround(logicalY));
-
     // Pass 1: External sub-parts (e.g. "Oct"/"Sem"/"Fin"/"Crs" left labels, knob bottom labels, polarity badges)
     // Checked BEFORE main widget bodies so clicking "Crs" directly hits crs_box > label with surgical precision!
     SubPartHit bestExt{};
@@ -435,8 +607,8 @@ SubPartHit hitTestEditorSubPart(
         if (!includeLocked && doc.isWidgetEffectivelyLocked(w)) continue;
 
         auto testExt = [&](const char* key) {
-            const RectI r = computeSubPartBoundingRect(doc, theme, w, key, -1);
-            if (r.contains(ix, iy) && (bestExt.widgetIndex < 0 || w.z > bestExtZ)) {
+            const RectF r = expandTinyHitRect(computeSubPartTightRectF(doc, theme, w, key, -1, renderScale, nullptr), 8.0f);
+            if (r.contains(logicalX, logicalY) && (bestExt.widgetIndex < 0 || w.z > bestExtZ)) {
                 bestExt = {i, key, -1, true};
                 bestExtZ = w.z;
             }
@@ -459,21 +631,21 @@ SubPartHit hitTestEditorSubPart(
     if (bestExt.widgetIndex >= 0) return bestExt;
 
     // Pass 2: Standard widget hit-test, then classify exact internal sub-part under cursor!
-    const int hitIdx = hitTestEditorWidget(doc, logicalX, logicalY, includeLocked);
+    const int hitIdx = hitTestEditorWidget(doc, logicalX, logicalY, includeLocked, &theme, renderScale);
     if (hitIdx < 0) return {};
     const auto& w = doc.widgets[static_cast<size_t>(hitIdx)];
     SubPartHit out{hitIdx, "", -1, false};
 
     auto tryPart = [&](const char* key, int bandIdx = -1) -> bool {
-        const RectI r = computeSubPartBoundingRect(doc, theme, w, key, bandIdx);
-        if (r.contains(ix, iy)) { out.partKey = key; out.bandIdx = bandIdx; return true; }
+        const RectF r = expandTinyHitRect(computeSubPartTightRectF(doc, theme, w, key, bandIdx, renderScale, nullptr), 8.0f);
+        if (r.contains(logicalX, logicalY)) { out.partKey = key; out.bandIdx = bandIdx; return true; }
         return false;
     };
 
     if (w.id == "band_rack" || w.type == "pr.bandRack") {
         const RectI br = w.boundingRect();
         out.partKey = "band";
-        out.bandIdx = std::clamp(((ix - br.x) * 6) / std::max(1, br.w), 0, 5);
+        out.bandIdx = std::clamp(static_cast<int>(((logicalX - static_cast<float>(br.x)) * 6.0f) / std::max(1.0f, static_cast<float>(br.w))), 0, 5);
     } else if (w.id == "enable_hit" || w.id == "enable_led" || w.type == "fl.enableLed" ||
                w.type == "fl.checkbox" || w.type == "fl.maximusCheckbox" || w.type == "fl.native.checkbox") {
         if (!tryPart("led") && !tryPart("label")) out.partKey = "label";
@@ -497,9 +669,16 @@ SubPartHit hitTestEditorSubPart(
     return out;
 }
 
-int hitTestEditorWidget(const LayoutDoc& doc, float logicalX, float logicalY, bool includeLocked) noexcept {
-    const int ix = static_cast<int>(std::lround(logicalX));
-    const int iy = static_cast<int>(std::lround(logicalY));
+int hitTestEditorWidget(
+    const LayoutDoc& doc,
+    float logicalX,
+    float logicalY,
+    bool includeLocked,
+    const ThemeSpec* optTheme,
+    float renderScale) noexcept
+{
+    const ThemeSpec defaultTheme = optTheme ? ThemeSpec{} : ThemeSpec::makeDefaultFLTheme();
+    const ThemeSpec& theme = optTheme ? *optTheme : defaultTheme;
     int bestIdx = -1;
     int bestZ = -1000000;
     for (int i = static_cast<int>(doc.widgets.size()) - 1; i >= 0; --i) {
@@ -514,19 +693,19 @@ int hitTestEditorWidget(const LayoutDoc& doc, float logicalX, float logicalY, bo
             const float r = std::max(w.radius + 4.0f, 10.0f);
             hit = (dx * dx + dy * dy) <= r * r;
             if (!hit && !w.label.empty()) {
-                const RectI lr = computeSubPartBoundingRect(doc, ThemeSpec::makeDefaultFLTheme(), w, "label", -1);
-                hit = lr.contains(ix, iy);
+                const RectF lr = expandTinyHitRect(computeSubPartTightRectF(doc, theme, w, "label", -1, renderScale, nullptr), 8.0f);
+                hit = lr.contains(logicalX, logicalY);
             }
             if (!hit && isPolarizableWrapKnobId(doc, w)) {
-                const RectI pr = computeSubPartBoundingRect(doc, ThemeSpec::makeDefaultFLTheme(), w, "polarity", -1);
-                hit = pr.contains(ix, iy);
+                const RectF pr = expandTinyHitRect(computeSubPartTightRectF(doc, theme, w, "polarity", -1, renderScale, nullptr), 8.0f);
+                hit = pr.contains(logicalX, logicalY);
             }
         } else {
-            const RectI b = w.boundingRect();
-            hit = b.contains(ix, iy);
+            const RectF b = expandTinyHitRect(computeWidgetTightRectF(doc, theme, w, renderScale, nullptr), 8.0f);
+            hit = b.contains(logicalX, logicalY);
             if (!hit && (w.type == "fl.burgundyReadout" || w.type == "fl.ogunReadout") && !w.label.empty()) {
-                const RectI lr = computeSubPartBoundingRect(doc, ThemeSpec::makeDefaultFLTheme(), w, "label", -1);
-                hit = lr.contains(ix, iy);
+                const RectF lr = expandTinyHitRect(computeSubPartTightRectF(doc, theme, w, "label", -1, renderScale, nullptr), 8.0f);
+                hit = lr.contains(logicalX, logicalY);
             }
         }
 

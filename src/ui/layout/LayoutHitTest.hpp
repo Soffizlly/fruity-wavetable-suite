@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "../VectorCanvas.hpp"
 #include "LayoutModel.hpp"
 
 namespace fwt::ui::layout {
@@ -36,6 +37,24 @@ struct SubPartHit {
     bool isExternalPart = false; // true when part lies outside w.boundingRect() (e.g. "Oct"/"Sem"/"Fin"/"Crs", knob "label", "polarity")
 };
 
+// Exact float logical tight bounds (and optional typographic em-box + baseline when widget/sub-part is text)
+// matching each plugin's real renderer at renderScale (0.75x..4.0x).
+RectF computeWidgetTightRectF(
+    const LayoutDoc& doc,
+    const ThemeSpec& theme,
+    const WidgetSpec& w,
+    float renderScale = 1.0f,
+    TextMetricsF* outTextMetrics = nullptr) noexcept;
+
+RectF computeSubPartTightRectF(
+    const LayoutDoc& doc,
+    const ThemeSpec& theme,
+    const WidgetSpec& w,
+    std::string_view partKey,
+    int bandIdx = -1,
+    float renderScale = 1.0f,
+    TextMetricsF* outTextMetrics = nullptr) noexcept;
+
 // Returns exact logical bounding rect for a sub-part of a compound widget.
 RectI computeSubPartBoundingRect(
     const LayoutDoc& doc,
@@ -50,10 +69,17 @@ SubPartHit hitTestEditorSubPart(
     const ThemeSpec& theme,
     float logicalX,
     float logicalY,
-    bool includeLocked = true) noexcept;
+    bool includeLocked = true,
+    float renderScale = 1.0f) noexcept;
 
 // Returns index into doc.widgets (or -1 if none). Prioritizes highest z, then latest in array.
-int hitTestEditorWidget(const LayoutDoc& doc, float logicalX, float logicalY, bool includeLocked = true) noexcept;
+int hitTestEditorWidget(
+    const LayoutDoc& doc,
+    float logicalX,
+    float logicalY,
+    bool includeLocked = true,
+    const ThemeSpec* optTheme = nullptr,
+    float renderScale = 1.0f) noexcept;
 
 // Runtime cursor lookup for a logical coordinate
 CursorKind queryLayoutCursor(const LayoutDoc& doc, float logicalX, float logicalY) noexcept;

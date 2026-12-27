@@ -120,6 +120,22 @@ public:
         return static_cast<float>(ascent) * scale;
     }
 
+    void getRoleVMetrics(float pixelHeight, FontRole role, float& outAscent, float& outDescent) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        int slot = resolveSlot(role);
+        if (slot < 0 || !m_loaded[slot]) {
+            outAscent = pixelHeight * 0.8f;
+            outDescent = -pixelHeight * 0.2f;
+            return;
+        }
+        const stbtt_fontinfo& info = m_infos[slot];
+        float scale = stbtt_ScaleForPixelHeight(&info, pixelHeight);
+        int ascent = 0, descent = 0, lineGap = 0;
+        stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
+        outAscent = static_cast<float>(ascent) * scale;
+        outDescent = static_cast<float>(descent) * scale;
+    }
+
     float getQuickBaselineOffset(const QuickFontStyle& style, float renderScale) {
         std::lock_guard<std::mutex> lock(m_mutex);
         int slot = resolveQuickSlot(style.face);
@@ -130,6 +146,23 @@ public:
         int ascent = 0, descent = 0, lineGap = 0;
         stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
         return static_cast<float>(ascent) * scale;
+    }
+
+    void getQuickVMetrics(const QuickFontStyle& style, float renderScale, float& outAscent, float& outDescent) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        int slot = resolveQuickSlot(style.face);
+        if (slot < 0 || !m_loaded[slot]) {
+            outAscent = style.heightPx * renderScale * 0.85f;
+            outDescent = -style.heightPx * renderScale * 0.20f;
+            return;
+        }
+        const stbtt_fontinfo& info = m_infos[slot];
+        float effPx = computeEffectiveStbHeight(slot, style.heightPx * renderScale);
+        float scale = stbtt_ScaleForPixelHeight(&info, effPx);
+        int ascent = 0, descent = 0, lineGap = 0;
+        stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
+        outAscent = static_cast<float>(ascent) * scale;
+        outDescent = static_cast<float>(descent) * scale;
     }
 
 private:
@@ -1234,188 +1267,280 @@ bool VectorCanvas::hasQuickFontFace(QuickFontFace face) noexcept {
     return fe.hasSlot(slot);
 }
 
-RectI VectorCanvas::measureQuickTextInkRect(
+TextMetricsF VectorCanvas::measureQuickTextMetrics(
     float x, float y, const std::string& utf8Text,
-    const QuickFontStyle& style, TextAlign align) noexcept
+    const QuickFontStyle& style, TextAlign align, float renderScale) noexcept
 {
-    const float fallbackH = std::max(8.0f, style.heightPx);
-    if (utf8Text.empty()) {
-        const int h = std::max(8, static_cast<int>(std::ceil(fallbackH)));
-        int rx = static_cast<int>(std::lround(x));
-        if (align == TextAlign::Center) rx -= 6;
-        else if (align == TextAlign::Right) rx -= 12;
-        return {rx, static_cast<int>(std::lround(y)), 12, h};
-    }
+    TextMetricsF tm{};
+    const float s = std::clamp(renderScale, 0.5f, 8.0f);
     auto& fe = FontEngine::Instance();
-    const float s = 1.0f;
-    float totalW = 0.0f;
+    float ascentPhys = 0.0f, descentPhys = 0.0f;
+    fe.getQuickVMetrics(style, s, ascentPhys, descentPhys);
+    const float baselinePhys = y * s + ascentPhys;
+    const float emH = std::max(1.0f / s, (ascentPhys - descentPhys) / s);
+    tm.baselineY = baselinePhys / s;
+    tm.hasText = true;
+
+    if (utf8Text.empty()) {
+        const float fbW = 12.0f;
+        float ex = x;
+        if (align == TextAlign::Center) ex -= fbW * 0.5f;
+        else if (align == TextAlign::Right) ex -= fbW;
+        tm.emRect = {ex, y, fbW, emH};
+        tm.inkRect = tm.emRect;
+        return tm;
+    }
+
+    float totalPhys = 0.0f;
     int count = 0;
     {
         size_t i = 0;
         while (i < utf8Text.size()) {
             uint32_t cp = nextUtf8(utf8Text, i);
             const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
-            if (g) totalW += g->advance;
-            else totalW += style.heightPx * 0.5f * style.aspect;
+            if (g) totalPhys += g->advance;
+            else totalPhys += style.heightPx * s * 0.5f * style.aspect;
             ++count;
         }
-        if (count > 1) totalW += static_cast<float>(count - 1) * style.xSpacing;
+        if (count > 1) totalPhys += static_cast<float>(count - 1) * (style.xSpacing * s);
     }
 
-    float cursorX = x;
-    if (align == TextAlign::Center) cursorX -= totalW * 0.5f;
-    else if (align == TextAlign::Right) cursorX -= totalW;
+    float startCursorX = x * s;
+    if (align == TextAlign::Center) startCursorX -= totalPhys * 0.5f;
+    else if (align == TextAlign::Right) startCursorX -= totalPhys;
 
-    const float baselineY = y + fe.getQuickBaselineOffset(style, s);
+    tm.emRect = {
+        startCursorX / s,
+        y,
+        std::max(1.0f / s, totalPhys / s),
+        emH
+    };
+
     const float shear = style.italic;
-    const float spacing = style.xSpacing;
+    const float spacingPhys = style.xSpacing * s;
+    const int baseRow = static_cast<int>(std::lround(baselinePhys));
 
-    bool hasInk = false;
-    float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+    constexpr uint8_t kVisInkThresh = 28u; // ~11% opacity: hugs visible painted ink, skips invisible 1-4% AA dust
+    bool hasVis = false, hasAny = false;
+    int visMinX = 0, visMinY = 0, visMaxX = 0, visMaxY = 0;
+    int anyMinX = 0, anyMinY = 0, anyMaxX = 0, anyMaxY = 0;
+
+    auto recordPx = [&](int px, int py, uint8_t alpha) {
+        if (alpha == 0u) return;
+        if (!hasAny) {
+            anyMinX = anyMaxX = px;
+            anyMinY = anyMaxY = py;
+            hasAny = true;
+        } else {
+            if (px < anyMinX) anyMinX = px;
+            if (px > anyMaxX) anyMaxX = px;
+            if (py < anyMinY) anyMinY = py;
+            if (py > anyMaxY) anyMaxY = py;
+        }
+        if (alpha >= kVisInkThresh) {
+            if (!hasVis) {
+                visMinX = visMaxX = px;
+                visMinY = visMaxY = py;
+                hasVis = true;
+            } else {
+                if (px < visMinX) visMinX = px;
+                if (px > visMaxX) visMaxX = px;
+                if (py < visMinY) visMinY = py;
+                if (py > visMaxY) visMaxY = py;
+            }
+        }
+    };
+
+    float cursorX = startCursorX;
     size_t i = 0;
     while (i < utf8Text.size()) {
         uint32_t cp = nextUtf8(utf8Text, i);
         const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
         if (!g) {
-            cursorX += style.heightPx * 0.5f + spacing;
+            cursorX += style.heightPx * s * 0.5f + spacingPhys;
             continue;
         }
-        if (g->width > 0 && g->height > 0 && !g->alpha.empty()) {
-            int gMinC = g->width, gMaxC = -1, gMinR = g->height, gMaxR = -1;
-            for (int r = 0; r < g->height; ++r) {
-                for (int col = 0; col < g->width; ++col) {
-                    if (g->alpha[static_cast<size_t>(r) * g->width + col] > 12u) {
-                        if (col < gMinC) gMinC = col;
-                        if (col > gMaxC) gMaxC = col;
-                        if (r < gMinR) gMinR = r;
-                        if (r > gMaxR) gMaxR = r;
-                    }
-                }
-            }
-            if (gMaxC >= gMinC && gMaxR >= gMinR) {
-                const float gxBase = cursorX + static_cast<float>(g->xoff);
-                const float gy0 = std::round(baselineY) + static_cast<float>(g->yoff);
-                const float sTop = static_cast<float>(-g->yoff - gMinR) * shear;
-                const float sBot = static_cast<float>(-g->yoff - gMaxR) * shear;
-                const float x0 = gxBase + static_cast<float>(gMinC) + std::min(sTop, sBot);
-                const float x1 = gxBase + static_cast<float>(gMaxC + 1) + std::max(sTop, sBot);
-                const float y0 = gy0 + static_cast<float>(gMinR);
-                const float y1 = gy0 + static_cast<float>(gMaxR + 1);
-                if (!hasInk) {
-                    minX = x0; maxX = x1; minY = y0; maxY = y1;
-                    hasInk = true;
+        const float gxBase = cursorX + static_cast<float>(g->xoff);
+        const int gy0 = baseRow + g->yoff;
+        for (int row = 0; row < g->height; ++row) {
+            const float distAboveBase = static_cast<float>(-g->yoff - row);
+            const float exactX = gxBase + distAboveBase * shear;
+            const int ixBase = static_cast<int>(std::floor(exactX));
+            const float subFrac = exactX - static_cast<float>(ixBase);
+            const bool doSub = (std::fabs(shear) > 0.005f || subFrac > 0.02f);
+            for (int col = 0; col < g->width; ++col) {
+                const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                if (ga == 0u) continue;
+                if (doSub) {
+                    const uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
+                    const uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
+                    recordPx(ixBase + col, gy0 + row, a0);
+                    recordPx(ixBase + col + 1, gy0 + row, a1);
                 } else {
-                    if (x0 < minX) minX = x0;
-                    if (x1 > maxX) maxX = x1;
-                    if (y0 < minY) minY = y0;
-                    if (y1 > maxY) maxY = y1;
+                    recordPx(ixBase + col, gy0 + row, ga);
                 }
             }
         }
-        cursorX += g->advance + spacing;
+        cursorX += g->advance + spacingPhys;
     }
 
-    if (!hasInk) {
-        const int h = std::max(8, static_cast<int>(std::ceil(fallbackH)));
-        int rx = static_cast<int>(std::lround(x));
-        if (align == TextAlign::Center) rx -= static_cast<int>(std::lround(totalW * 0.5f));
-        else if (align == TextAlign::Right) rx -= static_cast<int>(std::lround(totalW));
-        return {rx - 1, static_cast<int>(std::lround(y)) - 1, std::max(8, static_cast<int>(std::ceil(totalW))) + 2, h + 2};
+    if (!hasAny) {
+        tm.inkRect = tm.emRect;
+        return tm;
     }
-
-    const int ix0 = static_cast<int>(std::floor(minX)) - 1;
-    const int iy0 = static_cast<int>(std::floor(minY)) - 1;
-    const int ix1 = static_cast<int>(std::ceil(maxX)) + 1;
-    const int iy1 = static_cast<int>(std::ceil(maxY)) + 1;
-    return {ix0, iy0, std::max(4, ix1 - ix0), std::max(4, iy1 - iy0)};
+    const int pMinX = hasVis ? visMinX : anyMinX;
+    const int pMinY = hasVis ? visMinY : anyMinY;
+    const int pMaxX = hasVis ? visMaxX : anyMaxX;
+    const int pMaxY = hasVis ? visMaxY : anyMaxY;
+    tm.inkRect = {
+        static_cast<float>(pMinX) / s,
+        static_cast<float>(pMinY) / s,
+        static_cast<float>(pMaxX + 1 - pMinX) / s,
+        static_cast<float>(pMaxY + 1 - pMinY) / s
+    };
+    return tm;
 }
 
-RectI VectorCanvas::measureRoleTextInkRect(
+TextMetricsF VectorCanvas::measureRoleTextMetrics(
     float x, float y, const std::string& text,
-    float fontSizePx, FontRole role, TextAlign align) noexcept
+    float fontSizePx, FontRole role, TextAlign align, float renderScale) noexcept
 {
-    const float physPxH = std::max(8.0f, fontSizePx);
-    if (text.empty()) {
-        const int h = std::max(8, static_cast<int>(std::ceil(physPxH)));
-        int rx = static_cast<int>(std::lround(x));
-        if (align == TextAlign::Center) rx -= 6;
-        else if (align == TextAlign::Right) rx -= 12;
-        return {rx, static_cast<int>(std::lround(y)), 12, h};
-    }
+    TextMetricsF tm{};
+    const float s = std::clamp(renderScale, 0.5f, 8.0f);
+    const float physPxH = std::max(8.0f, fontSizePx * s);
     auto& fe = FontEngine::Instance();
-    float totalW = 0.0f;
+    float ascentPhys = 0.0f, descentPhys = 0.0f;
+    fe.getRoleVMetrics(physPxH, role, ascentPhys, descentPhys);
+    const float baselinePhys = y * s + ascentPhys;
+    const float emH = std::max(1.0f / s, (ascentPhys - descentPhys) / s);
+    tm.baselineY = baselinePhys / s;
+    tm.hasText = true;
+
+    if (text.empty()) {
+        const float fbW = 12.0f;
+        float ex = x;
+        if (align == TextAlign::Center) ex -= fbW * 0.5f;
+        else if (align == TextAlign::Right) ex -= fbW;
+        tm.emRect = {ex, y, fbW, emH};
+        tm.inkRect = tm.emRect;
+        return tm;
+    }
+
+    float totalPhys = 0.0f;
     {
         size_t i = 0;
         while (i < text.size()) {
             uint32_t cp = nextUtf8(text, i);
             const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
-            if (g) totalW += g->advance;
-            else totalW += physPxH * 0.5f;
+            if (g) totalPhys += g->advance;
+            else totalPhys += physPxH * 0.5f;
         }
     }
 
-    float cursorX = x;
-    if (align == TextAlign::Center) cursorX -= totalW * 0.5f;
-    else if (align == TextAlign::Right) cursorX -= totalW;
+    float startCursorX = x * s;
+    if (align == TextAlign::Center) startCursorX -= totalPhys * 0.5f;
+    else if (align == TextAlign::Right) startCursorX -= totalPhys;
 
-    const float baselineY = y + fe.getBaselineOffset(physPxH, role);
-    const float shear = (role == FontRole::FLSectionSlant) ? 0.08f : 0.0f;
+    tm.emRect = {
+        startCursorX / s,
+        y,
+        std::max(1.0f / s, totalPhys / s),
+        emH
+    };
 
-    bool hasInk = false;
-    float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+    const float slantShear = (role == FontRole::FLSectionSlant) ? 0.08f : 0.0f;
+    const int baseRow = static_cast<int>(std::lround(baselinePhys));
+
+    constexpr uint8_t kVisInkThresh = 28u;
+    bool hasVis = false, hasAny = false;
+    int visMinX = 0, visMinY = 0, visMaxX = 0, visMaxY = 0;
+    int anyMinX = 0, anyMinY = 0, anyMaxX = 0, anyMaxY = 0;
+
+    auto recordPx = [&](int px, int py, uint8_t alpha) {
+        if (alpha == 0u) return;
+        if (!hasAny) {
+            anyMinX = anyMaxX = px;
+            anyMinY = anyMaxY = py;
+            hasAny = true;
+        } else {
+            if (px < anyMinX) anyMinX = px;
+            if (px > anyMaxX) anyMaxX = px;
+            if (py < anyMinY) anyMinY = py;
+            if (py > anyMaxY) anyMaxY = py;
+        }
+        if (alpha >= kVisInkThresh) {
+            if (!hasVis) {
+                visMinX = visMaxX = px;
+                visMinY = visMaxY = py;
+                hasVis = true;
+            } else {
+                if (px < visMinX) visMinX = px;
+                if (px > visMaxX) visMaxX = px;
+                if (py < visMinY) visMinY = py;
+                if (py > visMaxY) visMaxY = py;
+            }
+        }
+    };
+
+    float cursorX = startCursorX;
     size_t i = 0;
     while (i < text.size()) {
         uint32_t cp = nextUtf8(text, i);
         const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
         if (!g) continue;
-        if (g->width > 0 && g->height > 0 && !g->alpha.empty()) {
-            int gMinC = g->width, gMaxC = -1, gMinR = g->height, gMaxR = -1;
-            for (int r = 0; r < g->height; ++r) {
-                for (int col = 0; col < g->width; ++col) {
-                    if (g->alpha[static_cast<size_t>(r) * g->width + col] > 12u) {
-                        if (col < gMinC) gMinC = col;
-                        if (col > gMaxC) gMaxC = col;
-                        if (r < gMinR) gMinR = r;
-                        if (r > gMaxR) gMaxR = r;
-                    }
-                }
-            }
-            if (gMaxC >= gMinC && gMaxR >= gMinR) {
-                const float gxBase = cursorX + static_cast<float>(g->xoff);
-                const float gy0 = std::round(baselineY) + static_cast<float>(g->yoff);
-                const float sTop = static_cast<float>(-g->yoff - gMinR) * shear;
-                const float sBot = static_cast<float>(-g->yoff - gMaxR) * shear;
-                const float x0 = gxBase + static_cast<float>(gMinC) + std::min(sTop, sBot);
-                const float x1 = gxBase + static_cast<float>(gMaxC + 1) + std::max(sTop, sBot);
-                const float y0 = gy0 + static_cast<float>(gMinR);
-                const float y1 = gy0 + static_cast<float>(gMaxR + 1);
-                if (!hasInk) {
-                    minX = x0; maxX = x1; minY = y0; maxY = y1;
-                    hasInk = true;
+        const float gxBase = cursorX + static_cast<float>(g->xoff);
+        const int gy0 = baseRow + g->yoff;
+        for (int row = 0; row < g->height; ++row) {
+            const float distAboveBase = static_cast<float>(-g->yoff - row);
+            const float exactX = gxBase + distAboveBase * slantShear;
+            const int ixBase = static_cast<int>(std::floor(exactX));
+            const float subFrac = exactX - static_cast<float>(ixBase);
+            const bool doSub = (slantShear > 0.01f || subFrac > 0.02f);
+            for (int col = 0; col < g->width; ++col) {
+                const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                if (ga == 0u) continue;
+                if (doSub) {
+                    const uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
+                    const uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
+                    recordPx(ixBase + col, gy0 + row, a0);
+                    recordPx(ixBase + col + 1, gy0 + row, a1);
                 } else {
-                    if (x0 < minX) minX = x0;
-                    if (x1 > maxX) maxX = x1;
-                    if (y0 < minY) minY = y0;
-                    if (y1 > maxY) maxY = y1;
+                    recordPx(ixBase + col, gy0 + row, ga);
                 }
             }
         }
         cursorX += g->advance;
     }
 
-    if (!hasInk) {
-        const int h = std::max(8, static_cast<int>(std::ceil(physPxH)));
-        int rx = static_cast<int>(std::lround(x));
-        if (align == TextAlign::Center) rx -= static_cast<int>(std::lround(totalW * 0.5f));
-        else if (align == TextAlign::Right) rx -= static_cast<int>(std::lround(totalW));
-        return {rx - 1, static_cast<int>(std::lround(y)) - 1, std::max(8, static_cast<int>(std::ceil(totalW))) + 2, h + 2};
+    if (!hasAny) {
+        tm.inkRect = tm.emRect;
+        return tm;
     }
+    const int pMinX = hasVis ? visMinX : anyMinX;
+    const int pMinY = hasVis ? visMinY : anyMinY;
+    const int pMaxX = hasVis ? visMaxX : anyMaxX;
+    const int pMaxY = hasVis ? visMaxY : anyMaxY;
+    tm.inkRect = {
+        static_cast<float>(pMinX) / s,
+        static_cast<float>(pMinY) / s,
+        static_cast<float>(pMaxX + 1 - pMinX) / s,
+        static_cast<float>(pMaxY + 1 - pMinY) / s
+    };
+    return tm;
+}
 
-    const int ix0 = static_cast<int>(std::floor(minX)) - 1;
-    const int iy0 = static_cast<int>(std::floor(minY)) - 1;
-    const int ix1 = static_cast<int>(std::ceil(maxX)) + 1;
-    const int iy1 = static_cast<int>(std::ceil(maxY)) + 1;
-    return {ix0, iy0, std::max(4, ix1 - ix0), std::max(4, iy1 - iy0)};
+RectI VectorCanvas::measureQuickTextInkRect(
+    float x, float y, const std::string& utf8Text,
+    const QuickFontStyle& style, TextAlign align) noexcept
+{
+    return measureQuickTextMetrics(x, y, utf8Text, style, align, 1.0f).inkRect.toEnclosingRectI();
+}
+
+RectI VectorCanvas::measureRoleTextInkRect(
+    float x, float y, const std::string& text,
+    float fontSizePx, FontRole role, TextAlign align) noexcept
+{
+    return measureRoleTextMetrics(x, y, text, fontSizePx, role, align, 1.0f).inkRect.toEnclosingRectI();
 }
 
 float VectorCanvas::measureQuickText(const std::string& utf8Text, const QuickFontStyle& style) noexcept {

@@ -292,12 +292,13 @@ RectI WidgetSpec::boundingRect() const noexcept {
              props.contains("fontWeight") || props.contains("italic") ||
              props.contains("letterSpacing") || props.contains("aspect") ||
              props.contains("QuickFont.Height"));
+        const float defRoleSz = (id == "lbl_link") ? 12.0f : 11.5f;
         if (hasQuickProps) {
-            QuickFontStyle st{QuickFontFace::OpenSansCondLight, propFloat("fontSize", 11.5f), 1.0f, 0.50f, 0.0f, 0.35f};
+            QuickFontStyle st{QuickFontFace::OpenSansCondLight, propFloat("fontSize", defRoleSz), 1.0f, 0.50f, 0.0f, 0.35f};
             applyQuickOverrides(st);
             return VectorCanvas::measureQuickTextInkRect(posX + ox, posY + oy, txt, st, align);
         }
-        return VectorCanvas::measureRoleTextInkRect(posX + ox, posY + oy, txt, propFloat("fontSize", 11.5f), FontRole::UIRegular, align);
+        return VectorCanvas::measureRoleTextInkRect(posX + ox, posY + oy, txt, propFloat("fontSize", defRoleSz), FontRole::UIRegular, align);
     }
     return rect;
 }

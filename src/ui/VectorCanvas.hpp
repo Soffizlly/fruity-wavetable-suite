@@ -13,6 +13,13 @@ struct PointF {
     float y = 0.0f;
 };
 
+struct TextMetricsF {
+    RectF inkRect{};      // Exact visible painted ink bounds in logical coords at renderScale (0 px artificial padding!)
+    RectF emRect{};       // Original typographic cell ([startX .. startX + advance] x [y .. baseline - descent])
+    float baselineY = 0.0f;
+    bool hasText = false;
+};
+
 class VectorCanvas {
 public:
     VectorCanvas(int width = 1, int height = 1);
@@ -91,6 +98,16 @@ public:
 
     // Image-Line QuickFontCache-accurate FreeType-style renderer (OpenSans-CondLight, Arial, ILGlyphsEx.ilfont, ILLogos.ilfont)
     static bool hasQuickFontFace(QuickFontFace face) noexcept;
+    static TextMetricsF measureQuickTextMetrics(
+        float x, float y, const std::string& utf8Text,
+        const QuickFontStyle& style,
+        TextAlign align = TextAlign::Left,
+        float renderScale = 1.0f) noexcept;
+    static TextMetricsF measureRoleTextMetrics(
+        float x, float y, const std::string& text,
+        float fontSizePx, FontRole role,
+        TextAlign align = TextAlign::Left,
+        float renderScale = 1.0f) noexcept;
     static RectI measureQuickTextInkRect(float x, float y, const std::string& utf8Text,
                                          const QuickFontStyle& style,
                                          TextAlign align = TextAlign::Left) noexcept;
