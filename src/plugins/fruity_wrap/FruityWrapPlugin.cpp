@@ -274,21 +274,36 @@ void FruityWrapPlugin::applyResponsiveViewport() noexcept {
     m_rl.resetBtn.x += dW;
     m_rl.zoomPill.x += dW;
 
-    // Keep Phase / FM / AM / RM panels crisp 1:1 left-anchored; expand Distortion Scope massively in W & H!
+    // Top row: Phase Warp panel stays fixed-width left & centers knobs vertically; Distortion scope expands massively in W & H!
     m_rl.phasePanel.h += dH;
-    m_rl.fmPanel.y += dH; m_rl.titleFmY += fDH;
-    m_rl.amPanel.y += dH; m_rl.titleAmY += fDH;
-    m_rl.rmPanel.y += dH; m_rl.titleRmY += fDH;
     for (int p = kWrapParam_Sync; p <= kWrapParam_Quantize; ++p) m_rl.knobY[p] += fDH * 0.5f;
-    for (int p = kWrapParam_FmFrom; p <= kWrapParam_RmSelf; ++p) m_rl.knobY[p] += fDH;
-
-    // Distortion panel & transfer scope absorb full +dW & +dH
-    m_rl.distPanel.w += dW; m_rl.distPanel.h += dH;
     m_rl.distModeDrop.x += dW;
-    m_rl.distScope.w += dW; m_rl.distScope.h += dH;
+    m_rl.distScope.w += dW;
+    m_rl.distScope.h += dH;
+
+    // Middle row: FM / AM / RM split +dW cleanly into 3 equal symmetrical cards!
+    const int w1 = dW / 3;
+    const int w2 = dW / 3;
+    const int w3 = dW - w1 - w2;
+    const float fw1 = static_cast<float>(w1);
+    const float fw2 = static_cast<float>(w2);
+    const float fw3 = static_cast<float>(w3);
+    m_rl.fmPanel.y += dH; m_rl.fmPanel.w += w1; m_rl.titleFmY += fDH;
+    m_rl.amPanel.x += w1; m_rl.amPanel.y += dH; m_rl.amPanel.w += w2; m_rl.titleAmX += fw1; m_rl.titleAmY += fDH;
+    m_rl.rmPanel.x += w1 + w2; m_rl.rmPanel.y += dH; m_rl.rmPanel.w += w3; m_rl.titleRmX += fw1 + fw2; m_rl.titleRmY += fDH;
+    m_rl.knobX[kWrapParam_FmFrom] += fw1 * 0.25f; m_rl.knobY[kWrapParam_FmFrom] += fDH;
+    m_rl.knobX[kWrapParam_FmSelf] += fw1 * 0.75f; m_rl.knobY[kWrapParam_FmSelf] += fDH;
+    m_rl.knobX[kWrapParam_AmFrom] += fw1 + fw2 * 0.25f; m_rl.knobY[kWrapParam_AmFrom] += fDH;
+    m_rl.knobX[kWrapParam_AmSelf] += fw1 + fw2 * 0.75f; m_rl.knobY[kWrapParam_AmSelf] += fDH;
+    m_rl.knobX[kWrapParam_RmFrom] += fw1 + fw2 + fw3 * 0.25f; m_rl.knobY[kWrapParam_RmFrom] += fDH;
+    m_rl.knobX[kWrapParam_RmSelf] += fw1 + fw2 + fw3 * 0.75f; m_rl.knobY[kWrapParam_RmSelf] += fDH;
+
+    // Bottom Distortion card stretches full width; 8 knobs distribute symmetrically across it!
+    m_rl.distPanel.y += dH;
+    m_rl.distPanel.w += dW;
     for (int k = 0; k < 8; ++k) {
         const int pid = WrapLayout::kDistGridParams[k];
-        m_rl.knobX[pid] += fDW * 0.5f;
+        m_rl.knobX[pid] = m_baseRl.knobX[pid] + fDW * ((static_cast<float>(k) + 0.5f) / 8.0f);
         m_rl.knobY[pid] += fDH;
     }
 
@@ -2039,10 +2054,33 @@ void FruityWrapPlugin::onMouseLeave() {
 ui::CursorKind FruityWrapPlugin::onQueryCursor(int x, int y) const noexcept {
     if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
     if (hitTestPolarityBadge(x, y) >= 0) return ui::CursorKind::Hand;
-    const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
-    if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
-        const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
-        if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
+    if (m_viewportW == m_canvasW && m_viewportH == m_canvasH) {
+        const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
+        if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
+            const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
+            if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
+        }
+        return ui::CursorKind::Arrow;
+    }
+    auto hitCircle = [&](float cx, float cy, float r) noexcept {
+        const float dx = static_cast<float>(x) - cx;
+        const float dy = static_cast<float>(y) - cy;
+        return (dx * dx + dy * dy) <= (r + 4.0f) * (r + 4.0f);
+    };
+    for (int pid = 0; pid < kWrapParam_Count; ++pid) {
+        if (pid == kWrapParam_Enabled || pid == kWrapParam_DistMode) continue;
+        if (!m_rl.knobHidden[pid] && hitCircle(m_rl.knobX[pid], m_rl.knobY[pid], m_rl.knobR[pid])) {
+            return ui::CursorKind::SizeNS;
+        }
+    }
+    if ((!m_rl.topHidden[0] && m_rl.targetDrop.contains(x, y)) ||
+        (!m_rl.topHidden[1] && m_rl.fromDrop.contains(x, y)) ||
+        (!m_rl.topHidden[2] && m_rl.globalPolarityBox.contains(x, y)) ||
+        (!m_rl.topHidden[3] && m_rl.resetBtn.contains(x, y)) ||
+        (!m_rl.topHidden[4] && m_rl.zoomPill.contains(x, y)) ||
+        (!m_rl.topHidden[5] && m_rl.enableHit.contains(x, y)) ||
+        (!m_rl.distModeHidden && m_rl.distModeDrop.contains(x, y))) {
+        return ui::CursorKind::Hand;
     }
     return ui::CursorKind::Arrow;
 }

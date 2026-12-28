@@ -111,5 +111,16 @@ ctest --test-dir build_mac --output-on-failure -V
   - Synced to `v0.1.42-beta` embedded layouts/themes + added horizontal `mbd.speedSlider` support in `LayoutRenderer.cpp`.
   - Passed `fui_studio_tests` 100% (including 0-px parity on all active plugins) and deployed `/Applications/Fruity UI Studio.app` (`0.0.37`, `x86_64 arm64`).
 
+---
+
+## 8. Suite `v0.1.43-beta` (Bundle-Wide Symmetry, VFX Responsive Polish & Auto-Release Workflow) + Studio `v0.0.38`
+- **Full responsive symmetry & cursors across all 3 VFX plugins:**
+  - `VFX Wavetable`: exact `1/4` / `3/4` `Output` knob symmetry, fixed `enable_hit` & `toolbar_strip` footer/body anchors, responsive `onQueryCursor`.
+  - `VFX Warp Distortion`: `FM / AM / RM` split `dW` into 3 equal symmetrical cards, bottom `dist_panel` distributes all 8 knobs evenly, `distScope` expands freely in W & H, polarity badges & `onQueryCursor` track resized layout cleanly.
+  - `VFX Unison`: exact `1/4` / `3/4` knob symmetry inside both `Phase & Stereo` and `Motion & Filter`, responsive `onQueryCursor`.
+  - `Fruity Unison (Legacy)` remains frozen (`supportsResponsiveLayout() == false`).
+- **GitHub refresh & installers:** Fresh 2x Retina screenshots in `docs/screenshots/`, clean friendly `README.md`s with Windows CMD + macOS Terminal one-liners (GUI installer planned for `v1.0.0`), all 4 installers bumped to `v0.1.43-beta`, and automated tag-release packaging added to `.github/workflows/build_release.yml`.
+
+
 
 

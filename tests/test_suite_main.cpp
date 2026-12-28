@@ -3021,8 +3021,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.42", "VersionNumber must be 0.1.42");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.42 beta", "VersionDisplay must be v0.1.42 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.43", "VersionNumber must be 0.1.43");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.43 beta", "VersionDisplay must be v0.1.43 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -4102,24 +4102,83 @@ void testResponsiveVectorialResizingV0142() {
     }
     CHECK(restoreDiff == 0, "MBD returning from 1280x720 to 740x400 must match base render pixel-for-pixel!");
 
-    // 2. Verify VFX plugins render cleanly at maximized sizes without crashing or shrinking
-    wt.setHostedInPatcherForTest(true);
-    wt.onViewportResized(960, 680);
-    cMax.resizeLogical(960, 680, 2.0f);
-    wt.onRender(cMax);
+    // 2. Render BOTH default & maximized 2x Retina previews for ALL 3 VFX plugins + check resized cursors & 0-px restore parity!
     const std::filesystem::path scratchDir = "/Users/kels/.gemini/antigravity/brain/3d942aa8-f911-44dc-97f8-0565f55bcf0c/scratch";
     std::filesystem::create_directories(scratchDir);
+
+    auto checkRestoreParity = [&](const char* name, auto& plug, int bw, int bh, int mw, int mh) {
+        fwt::ui::VectorCanvas cb, cr;
+        cb.resizeLogical(bw, bh, 1.0f);
+        plug.onRender(cb);
+        plug.onViewportResized(mw, mh);
+        plug.onViewportResized(bw, bh);
+        cr.resizeLogical(bw, bh, 1.0f);
+        plug.onRender(cr);
+        int diff = 0;
+        const int n = cb.physWidth() * cb.physHeight();
+        for (int i = 0; i < n; ++i) if (cb.pixels()[i] != cr.pixels()[i]) ++diff;
+        CHECK(diff == 0, std::string(name) + " must restore 0-px identical after resizing back to base!");
+    };
+
+    // VFX Wavetable (500x500 -> 960x680)
+    wt.setHostedInPatcherForTest(true);
+    wt.ProcessParam(fwt::plugins::kWTParam_WtPos, 2800, REC_UpdateValue);
+    checkRestoreParity("VFX Wavetable", wt, 500, 500, 960, 680);
+    {
+        fwt::ui::VectorCanvas cWtDef;
+        cWtDef.resizeLogical(500, 500, 2.0f);
+        wt.onRender(cWtDef);
+        CHECK(cWtDef.saveToBmp((scratchDir / "vfx_wt_default_2x.bmp").string()), "Save VFX WT default 2x BMP");
+
+        wt.setView3D(true);
+        fwt::ui::VectorCanvas cWt3dDef;
+        cWt3dDef.resizeLogical(500, 500, 2.0f);
+        wt.onRender(cWt3dDef);
+        CHECK(cWt3dDef.saveToBmp((scratchDir / "vfx_wt_3d_2x.bmp").string()), "Save VFX WT 3D 2x BMP");
+        wt.setView3D(false);
+    }
+    wt.onViewportResized(960, 680);
+    CHECK(wt.onQueryCursor(406 + 345, 390 + 180) == fwt::ui::CursorKind::SizeNS, "Maximized VFX WT Level knob (3/4 symmetry) must show SizeNS");
+    CHECK(wt.onQueryCursor(424 + 460 + 20, 464 + 180 + 8) == fwt::ui::CursorKind::Hand, "Maximized VFX WT Enable footer checkbox must show Hand");
+    cMax.resizeLogical(960, 680, 2.0f);
+    wt.onRender(cMax);
     CHECK(cMax.saveToBmp((scratchDir / "vfx_wt_maximized_2x.bmp").string()), "Save VFX WT maximized 2x BMP");
 
+    // VFX Warp Distortion (560x560 -> 960x720)
+    warp.setHostedInPatcherForTest(true);
+    warp.ProcessParam(fwt::plugins::kWrapParam_DistMode, static_cast<int>(fwt::dsp::WarpDistortionMode::SineFold), REC_UpdateValue);
+    warp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 4600, REC_UpdateValue);
+    warp.ProcessParam(fwt::plugins::kWrapParam_DistShape, 5600, REC_UpdateValue);
+    checkRestoreParity("VFX Warp Distortion", warp, 560, 560, 960, 720);
+    {
+        fwt::ui::VectorCanvas cWarpDef;
+        cWarpDef.resizeLogical(560, 560, 2.0f);
+        warp.onRender(cWarpDef);
+        CHECK(cWarpDef.saveToBmp((scratchDir / "vfx_warp_default_2x.bmp").string()), "Save VFX Warp default 2x BMP");
+    }
     warp.onViewportResized(960, 720);
+    CHECK(warp.onQueryCursor(484 + 400 + 20, 524 + 160 + 8) == fwt::ui::CursorKind::Hand, "Maximized VFX Warp Enable footer checkbox must show Hand");
     fwt::ui::VectorCanvas cWarpMax;
-    cWarpMax.resizeLogical(960, 720, 1.5f);
+    cWarpMax.resizeLogical(960, 720, 2.0f);
     warp.onRender(cWarpMax);
+    CHECK(cWarpMax.saveToBmp((scratchDir / "vfx_warp_maximized_2x.bmp").string()), "Save VFX Warp maximized 2x BMP");
 
+    // VFX Unison (500x500 -> 960x680)
+    vfxUni.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 16, REC_UpdateValue);
+    vfxUni.ProcessParam(fwt::plugins::kVfxUniParam_Detune, 3500, REC_UpdateValue);
+    checkRestoreParity("VFX Unison", vfxUni, 500, 500, 960, 680);
+    {
+        fwt::ui::VectorCanvas cUniDef;
+        cUniDef.resizeLogical(500, 500, 2.0f);
+        vfxUni.onRender(cUniDef);
+        CHECK(cUniDef.saveToBmp((scratchDir / "vfx_unison_default_2x.bmp").string()), "Save VFX Unison default 2x BMP");
+    }
     vfxUni.onViewportResized(960, 680);
+    CHECK(vfxUni.onQueryCursor(424 + 460 + 20, 464 + 180 + 8) == fwt::ui::CursorKind::Hand, "Maximized VFX Unison Enable footer checkbox must show Hand");
     fwt::ui::VectorCanvas cUniMax;
-    cUniMax.resizeLogical(960, 680, 1.5f);
+    cUniMax.resizeLogical(960, 680, 2.0f);
     vfxUni.onRender(cUniMax);
+    CHECK(cUniMax.saveToBmp((scratchDir / "vfx_unison_maximized_2x.bmp").string()), "Save VFX Unison maximized 2x BMP");
 
     // 3. Render 2x Retina previews of Multiband Dynamics:
     //    (a) Default silence (740x400 @ 2x)

@@ -223,9 +223,9 @@ void FruityWavetablePlugin::applyResponsiveViewport() noexcept {
     m_rl.knobY[0]     += fDH;
     m_rl.knobY[1]     += fDH;
     m_rl.knobY[2]     += fDH;
-    // Distribute PAN & LEVEL cleanly inside expanded OUTPUT panel
-    m_rl.knobX[1]     += fDW * 0.33f;
-    m_rl.knobX[2]     += fDW * 0.72f;
+    // Distribute PAN & LEVEL cleanly at exact 1/4 and 3/4 symmetry inside expanded OUTPUT panel
+    m_rl.knobX[1]     += fDW * 0.25f;
+    m_rl.knobX[2]     += fDW * 0.75f;
     m_rl.versionX     += fDW;
     m_rl.versionY     += fDH;
 }
@@ -1813,10 +1813,40 @@ ui::CursorKind FruityWavetablePlugin::onQueryCursor(int x, int y) const noexcept
     if (m_draggingParam >= 0 || m_scrubbingViewer) {
         return ui::CursorKind::SizeNS;
     }
-    const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
-    if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
-        const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
-        if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
+    if (m_viewportW == m_canvasW && m_viewportH == m_canvasH) {
+        const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
+        if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
+            const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
+            if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
+        }
+    } else {
+        auto hitCircle = [&](float cx, float cy, float r) noexcept {
+            const float dx = static_cast<float>(x) - cx;
+            const float dy = static_cast<float>(y) - cy;
+            return (dx * dx + dy * dy) <= (r + 4.0f) * (r + 4.0f);
+        };
+        for (int i = 0; i < 3; ++i) {
+            if (!m_rl.knobHidden[i] && hitCircle(m_rl.knobX[i], m_rl.knobY[i], m_rl.knobR[i]))
+                return ui::CursorKind::SizeNS;
+        }
+        if (!m_rl.graphHidden && m_rl.graph.contains(x, y)) return ui::CursorKind::SizeNS;
+        const ui::RectI* pBoxes[4] = {&m_rl.octBox, &m_rl.semBox, &m_rl.finBox, &m_rl.crsBox};
+        for (int i = 0; i < 4; ++i) {
+            if (!m_rl.barHidden[4 + i] && pBoxes[i]->contains(x, y)) return ui::CursorKind::SizeNS;
+        }
+        if ((!m_rl.topHidden[0] && m_rl.slotBadge.contains(x, y)) ||
+            (!m_rl.topHidden[1] && m_rl.wrapPill.contains(x, y)) ||
+            (!m_rl.topHidden[2] && m_rl.unisonPill.contains(x, y)) ||
+            (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) ||
+            (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) ||
+            (!m_rl.topHidden[5] && m_rl.tab2D.contains(x, y)) ||
+            (!m_rl.topHidden[6] && m_rl.tab3D.contains(x, y)) ||
+            (!m_rl.barHidden[0] && m_rl.openBtn.contains(x, y)) ||
+            (!m_rl.barHidden[1] && m_rl.wtDropdown.contains(x, y)) ||
+            (!m_rl.barHidden[2] && m_rl.prevBtn.contains(x, y)) ||
+            (!m_rl.barHidden[3] && m_rl.nextBtn.contains(x, y))) {
+            return ui::CursorKind::Hand;
+        }
     }
     // Left text labels ("Oct", "Sem", "Fin", "Crs") belong to their adjacent pitch DigiWheel.
     const ui::RectI* pBoxes[4] = {&m_rl.octBox, &m_rl.semBox, &m_rl.finBox, &m_rl.crsBox};

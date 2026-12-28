@@ -208,7 +208,7 @@ void VfxUnisonPlugin::applyResponsiveViewport() noexcept {
     m_rl.detuneY     += fDH * 0.5f;
     m_rl.blendY      += fDH * 0.5f;
 
-    // Bottom stereo & motion panels anchor cleanly to bottom & split extra width symmetrically
+    // Bottom stereo & motion panels split extra width symmetrically; knobs stay at exact 1/4 & 3/4!
     m_rl.stereoPanel.y += dH;
     m_rl.stereoPanel.w += halfW;
     m_rl.titleStereoY  += fDH;
@@ -217,12 +217,15 @@ void VfxUnisonPlugin::applyResponsiveViewport() noexcept {
     m_rl.motionPanel.w += (dW - halfW);
     m_rl.titleMotionX  += fHalfW;
     m_rl.titleMotionY  += fDH;
+    const float fRightW = fDW - fHalfW;
     for (int i = 0; i < 4; ++i) {
-        m_rl.bottomKnobX[i] += fHalfW * 0.5f;
+        const float colFrac = (i % 2 == 0) ? 0.25f : 0.75f;
+        m_rl.bottomKnobX[i] += fHalfW * colFrac;
         m_rl.bottomKnobY[i] += fDH;
     }
     for (int i = 4; i < 8; ++i) {
-        m_rl.bottomKnobX[i] += fHalfW + (fDW - fHalfW) * 0.5f;
+        const float colFrac = (i % 2 == 0) ? 0.25f : 0.75f;
+        m_rl.bottomKnobX[i] += fHalfW + fRightW * colFrac;
         m_rl.bottomKnobY[i] += fDH;
     }
 
@@ -1607,10 +1610,39 @@ void VfxUnisonPlugin::onMouseLeave() {
 
 ui::CursorKind VfxUnisonPlugin::onQueryCursor(int x, int y) const noexcept {
     if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
-    const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
-    if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
-        const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
-        if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
+    if (m_viewportW == m_canvasW && m_viewportH == m_canvasH) {
+        const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);
+        if (hitIdx >= 0 && hitIdx < static_cast<int>(m_layoutDoc.widgets.size())) {
+            const auto& w = m_layoutDoc.widgets[static_cast<size_t>(hitIdx)];
+            if (w.isInteractive() || w.cursor != ui::CursorKind::Arrow) return w.cursor;
+        }
+        return ui::CursorKind::Arrow;
+    }
+    auto hitCircle = [&](float cx, float cy, float r) noexcept {
+        const float dx = static_cast<float>(x) - cx;
+        const float dy = static_cast<float>(y) - cy;
+        return (dx * dx + dy * dy) <= (r + 4.0f) * (r + 4.0f);
+    };
+    if ((!m_rl.detuneHidden && hitCircle(m_rl.detuneX, m_rl.detuneY, m_rl.detuneR)) ||
+        (!m_rl.blendHidden  && hitCircle(m_rl.blendX,  m_rl.blendY,  m_rl.blendR))) {
+        return ui::CursorKind::SizeNS;
+    }
+    for (int i = 0; i < 8; ++i) {
+        if (!m_rl.bottomKnobHidden[i] && hitCircle(m_rl.bottomKnobX[i], m_rl.bottomKnobY[i], m_rl.bottomKnobR[i])) {
+            return ui::CursorKind::SizeNS;
+        }
+    }
+    if ((!m_rl.boxHidden[0] && m_rl.voicesBox.contains(x, y)) ||
+        (!m_rl.boxHidden[1] && m_rl.rangeBox.contains(x, y)) ||
+        (!m_rl.boxHidden[2] && m_rl.mixBox.contains(x, y))) {
+        return ui::CursorKind::SizeNS;
+    }
+    if ((!m_rl.topHidden[0] && m_rl.targetDrop.contains(x, y)) ||
+        (!m_rl.topHidden[1] && m_rl.stackDrop.contains(x, y)) ||
+        (!m_rl.topHidden[2] && m_rl.modeDrop.contains(x, y)) ||
+        (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) ||
+        (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y))) {
+        return ui::CursorKind::Hand;
     }
     return ui::CursorKind::Arrow;
 }
