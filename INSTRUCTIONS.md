@@ -128,6 +128,11 @@ ctest --test-dir build_mac --output-on-failure -V
 - **Fix:** Added `bool m_configured = false;` guard in `PhatThreeBandCrossover` so the first `configure()` always computes valid Linkwitz-Riley coefficients (and FIR kernels when linear phase is enabled), even when defaults match 44.1 kHz / 88.3 Hz / 2.50 kHz.
 - **Regression test:** Added `testCrossover44kColdInitAllThreeBandsV0144()` covering both default cold-init (no `setSampleRate`/`FPD_SetSampleRate`) and explicit 44.1 kHz with a 3-tone signal (`55 Hz + 500 Hz + 6000 Hz`).
 
+---
+
+## 10. Suite `v0.1.45-beta` (Multiband Dynamics Thick Rectangular Gain Bars) + Studio `v0.0.40`
+- **Visual tweak (`FLWidgets.cpp`):** Replaced the 5px rounded upward/downward gain action pills in `DrawFLPhatOttMatrix` with thicker, sharp-cornered integer-aligned `fillRect` bars (`clamp((box.h * 36) / 100, 10, max(10, box.h - 8))`), giving crisp 1x/2x edges and proportional scaling when resized.
+
 
 
 

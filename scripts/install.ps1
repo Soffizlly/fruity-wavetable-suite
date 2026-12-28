@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.44 beta) - Local Build Windows Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.45 beta) - Local Build Windows Installer
 param(
     [string]$BuildDir = (Join-Path $PSScriptRoot "..\build"),
     [switch]$IncludeDev = $true
@@ -87,7 +87,7 @@ try {
             throw "Elevated copy failed (exit code $($proc.ExitCode)). Make sure FL Studio is closed."
         }
     }
-    Write-Host "[OK] Installed v0.1.44 beta DLLs into $TargetFL" -ForegroundColor Green
+    Write-Host "[OK] Installed v0.1.45 beta DLLs into $TargetFL" -ForegroundColor Green
     $sharedData = (Get-ItemProperty -Path "HKCU:\Software\Image-Line\Shared\Paths" -ErrorAction SilentlyContinue).'Shared data'
     if (-not $sharedData) { $sharedData = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Image-Line" }
     $dbRoot = Join-Path $sharedData "FL Studio\Presets\Plugin database"

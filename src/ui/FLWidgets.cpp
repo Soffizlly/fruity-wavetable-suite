@@ -2599,21 +2599,20 @@ void DrawFLPhatOttMatrix(
             if (!muted) c.fillRect(xAbove + 1, box.y + 2, 1, box.h - 4, 0x60FFE0EC);
         }
 
-        // Clean Non-Colliding Live Bidirectional Gain Action Bar (5px centered) + Live Level Needle
+        // Clean Non-Colliding Live Bidirectional Gain Action Bar (thick sharp rectangle) + Live Level Needle
         if (bp.state == dsp::PhatBandState::On && params.enabled) {
             float netDb = meters.bandNetDynDb[b];
-            const float barMidY = static_cast<float>(box.y) + static_cast<float>(box.h) * 0.5f - 2.5f;
+            const int barH = std::clamp((box.h * 36) / 100, 10, std::max(10, box.h - 8));
+            const int barY = box.y + (box.h - barH) / 2;
             if (netDb > 0.15f) {
                 int maxRightSpan = std::max(1, (box.right() - 2) - xBelow);
                 int boostPx = std::clamp(static_cast<int>(std::lround((netDb / 48.0f) * static_cast<float>(gm.barW))), 1, maxRightSpan);
-                c.fillRoundedRect(static_cast<float>(xBelow + 1), barMidY,
-                                  static_cast<float>(boostPx), 5.0f, 1.5f, ms.gainBarColor);
+                c.fillRect(xBelow + 1, barY, boostPx, barH, ms.gainBarColor);
             } else if (netDb < -0.15f) {
                 int leftFloor = (xAbove > xBelow + 4) ? (xBelow + 2) : (box.x + 2);
                 int maxLeftSpan = std::max(1, xAbove - leftFloor);
                 int attenPx = std::clamp(static_cast<int>(std::lround((-netDb / 48.0f) * static_cast<float>(gm.barW))), 1, maxLeftSpan);
-                c.fillRoundedRect(static_cast<float>(xAbove - attenPx), barMidY,
-                                  static_cast<float>(attenPx), 5.0f, 1.5f, WithAlpha(ms.downwardColor, 0xE6));
+                c.fillRect(xAbove - attenPx, barY, attenPx, barH, WithAlpha(ms.downwardColor, 0xE6));
             }
 
             if (meters.bandDetDb[b] > -79.5f) {

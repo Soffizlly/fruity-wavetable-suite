@@ -3021,8 +3021,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.44", "VersionNumber must be 0.1.44");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.44 beta", "VersionDisplay must be v0.1.44 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.45", "VersionNumber must be 0.1.45");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.45 beta", "VersionDisplay must be v0.1.45 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
