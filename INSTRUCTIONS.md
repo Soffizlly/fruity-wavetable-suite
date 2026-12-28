@@ -61,3 +61,19 @@ ctest --test-dir build_mac --output-on-failure -V
 - `docs_and_studies\` — `implementation_plan_v019.md`, `walkthrough_v019.md`, `maximus_limiter_ui_study.md`, `fl_studio_plugins_ui_architecture.md`, glyph contact sheets, and `ui_study` / `ui_study_8` reverse-engineered FL Studio widget specs.
 - `tools_and_mac_bridge\` — `Mac_M1_Tailscale_Bridge.command`, `mac_bridge_token.txt`, and Python FL Studio DFM/QuickFont analysis scripts.
 - `releases\v0.1.9-beta\` — Packaged `FruityWavetableSuite-Win64.zip`, `FruityWavetableSuite-MacUniversal.zip`, `install.ps1`, and `install_mac.sh`.
+
+---
+
+## 5. Fruity UI Studio `v0.0.35` (macOS Trackpad & Apple Silicon Optimization)
+- **Native Trackpad Gestures (`src/platform/MacPlatform.mm`, `CanvasView`, `PatcherMapView`):**
+  - Cursor-anchored pinch-to-zoom via single-source `SDL_EVENT_PINCH_BEGIN/UPDATE/END` (`25%..12800%` Surface, `0.28x..2.60x` Patcher Graph, `0.35x..4.0x` X-Ray) with `100%` detent haptic and **140 ms post-pinch scroll-drift guard**.
+  - Two-finger smooth 2D pan with native macOS momentum/inertia (`SDL_HINT_MAC_SCROLL_MOMENTUM=1` + Cocoa `NSEvent` `hasPreciseScrollingDeltas` monitor), distinguishing trackpad precise deltas from external mouse wheels.
+  - `Cmd`/`Ctrl` + two-finger vertical scroll smooth cursor-anchored zoom; `Cmd`-drag bypasses guide snap on macOS.
+  - Two-finger double-tap Smart Zoom (`NSEventMaskSmartMagnify`) with zero-latency `SDL_EVENT_USER` wake from idle sleep (`Fit -> 100% -> 200% -> Fit` on Surface, fit/reset on Patcher Map & X-Ray).
+  - Force Touch Taptic Engine haptics (`NSHapticFeedbackManager`) for edge-triggered guide/center snap alignment and `100%` zoom detent (throttled `>= 55 ms`).
+- **Apple Silicon / macOS Optimizations:**
+  - `StudioDocument::renderRevision()` + `CanvasView` GPU texture dirty-cache: `0` redundant CPU rasterizations and `0` Metal uploads during pinch, pan, hover, and idle.
+  - Adaptive event-driven frame pacing (`SDL_WaitEventTimeout`: `50 ms` focused / `120 ms` unfocused when idle; full VSync/ProMotion rate during input, gestures, momentum, drags, live visualizer, or debounce), toggleable via `UserSettings::idlePowerSaving`.
+  - `SDL_HINT_RENDER_DRIVER=metal`, `SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH=1`, macOS live-resize redraw (`SDL_AddEventWatch`), Dark Aqua titlebar, `representedFilename` + native `documentEdited` dirty dot, Space/Fullscreen-auxiliary `Always on Top`, `Cmd+Q`, `Cmd+Ctrl+F` fullscreen toggle, platform-aware `Cmd+` / `Cmd+Opt+` menu shortcut labels, and `Info.plist` `NSSupportsAutomaticGraphicsSwitching=true`.
+- **Verification:** Universal2 (`arm64;x86_64`) build clean, `fui_studio_tests` 100% pass (`685` ES/EN keys, `6/6` plugins 0-px parity, `testMacTrackpadGesturesAndTextureCacheV035` green), installed & ad-hoc signed `/Applications/Fruity UI Studio.app` (`0.0.35`).
+
