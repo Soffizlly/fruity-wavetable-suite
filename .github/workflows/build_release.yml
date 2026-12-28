@@ -91,5 +91,5 @@ jobs:
             gh release create "$TAG" release_assets/*.zip scripts/install_remote.ps1 scripts/install_mac.sh \
               --title "Fruity Wavetable & Dynamics Suite $TAG" \
               --notes "Native FL Studio plugins for Windows x64 and macOS Universal2 (Apple Silicon + Intel). See README for one-command install. A GUI installer is planned for v1.0.0." \
-              --prerelease
+              --latest
           fi

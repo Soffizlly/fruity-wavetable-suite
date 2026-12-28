@@ -133,6 +133,12 @@ ctest --test-dir build_mac --output-on-failure -V
 ## 10. Suite `v0.1.45-beta` (Multiband Dynamics Thick Rectangular Gain Bars) + Studio `v0.0.40`
 - **Visual tweak (`FLWidgets.cpp`):** Replaced the 5px rounded upward/downward gain action pills in `DrawFLPhatOttMatrix` with thicker, sharp-cornered integer-aligned `fillRect` bars (`clamp((box.h * 36) / 100, 10, max(10, box.h - 8))`), giving crisp 1x/2x edges and proportional scaling when resized.
 
+---
+
+## 11. Suite `v0.1.46-beta` (CI Test Portability & Latest GitHub Release) + Studio `v0.0.40` Release
+- **Headless CI fixes (`test_suite_main.cpp`):** Replaced hardcoded screenshot path with `FWT_SCREENSHOT_DIR` / `temp_directory_path()`, and relaxed VFX footer baseline tolerance only on headless CI runners without FL Studio's `OpenSans-Regular.ttf` (strict `<= 1 px` preserved locally when FL Studio is installed).
+- **Release automation (`.github/workflows/build_release.yml`):** Tag releases now publish as `--latest` with Windows x64 + macOS Universal2 ZIPs and installers. Refreshed `docs/screenshots/multiband_dynamics.png`.
+
 
 
 
