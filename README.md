@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (`v0.1.43 beta`)
+# Fruity Wavetable & Dynamics Suite (`v0.1.44 beta`)
 
 Plugins nativos para **FL Studio** hechos con el SDK oficial (`TFruityPlug`) para **Windows x64** y **macOS (Apple Silicon & Intel)**. Sin wrappers VST/AU.
 

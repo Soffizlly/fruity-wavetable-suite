@@ -3021,8 +3021,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.43", "VersionNumber must be 0.1.43");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.43 beta", "VersionDisplay must be v0.1.43 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.44", "VersionNumber must be 0.1.44");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.44 beta", "VersionDisplay must be v0.1.44 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -4222,6 +4222,91 @@ void testResponsiveVectorialResizingV0142() {
     CHECK(cMbdMax.saveToBmp((scratchDir / "mbd_maximized_active_2x.bmp").string()), "Save MBD maximized active 2x BMP");
 }
 
+void testCrossover44kColdInitAllThreeBandsV0144() {
+    std::cout << "[TEST] v0.1.44: 44.1 kHz cold-init 3-band crossover & OTT dynamics..." << std::endl;
+
+    auto runEngineCheck = [](bool explicit44100, const char* label) {
+        fwt::dsp::PhatDynamicsEngine eng;
+        if (explicit44100) eng.setSampleRate(44100.0);
+
+        fwt::dsp::PhatEngineParams ep{};
+        ep.lowSplitHz = 88.3f;
+        ep.highSplitHz = 2500.0f;
+        ep.slope = fwt::dsp::CrossoverSlope::LR4_24dB;
+        ep.linearPhase = false;
+        ep.amount = 1.0f;
+        ep.upwardMacro = 1.0f;
+        ep.downwardMacro = 1.0f;
+        ep.lmhMix = 1.0f;
+        ep.bands[0].belowThresDb = -40.8f; ep.bands[0].aboveThresDb = -33.8f; ep.bands[0].belowSlope = 0.760f; ep.bands[0].aboveSlope = 0.985f; ep.bands[0].inGainDb = 5.2f; ep.bands[0].outGainDb = 10.3f;
+        ep.bands[1].belowThresDb = -41.8f; ep.bands[1].aboveThresDb = -30.2f; ep.bands[1].belowSlope = 0.760f; ep.bands[1].aboveSlope = 0.985f; ep.bands[1].inGainDb = 5.2f; ep.bands[1].outGainDb = 5.7f;
+        ep.bands[2].belowThresDb = -40.8f; ep.bands[2].aboveThresDb = -35.5f; ep.bands[2].belowSlope = 0.760f; ep.bands[2].aboveSlope = 1.000f; ep.bands[2].inGainDb = 5.2f; ep.bands[2].outGainDb = 10.3f;
+
+        constexpr int kBlk = 256;
+        float buf[kBlk][2]{};
+        double pLow = 0.0, pMid = 0.0, pHigh = 0.0;
+        constexpr double kTwoPi = 2.0 * 3.14159265358979323846;
+        for (int blk = 0; blk < 60; ++blk) {
+            for (int i = 0; i < kBlk; ++i) {
+                const float s = static_cast<float>(
+                    0.25 * std::sin(pLow) +
+                    0.25 * std::sin(pMid) +
+                    0.25 * std::sin(pHigh));
+                buf[i][0] = s;
+                buf[i][1] = s;
+                pLow  += kTwoPi * 55.0   / 44100.0;
+                pMid  += kTwoPi * 500.0  / 44100.0;
+                pHigh += kTwoPi * 6000.0 / 44100.0;
+            }
+            eng.processBlock(buf, nullptr, buf, kBlk, ep, 4, false);
+        }
+
+        const auto m = eng.readMeters();
+        for (int b = 0; b < 3; ++b) {
+            CHECK(m.bandDetDb[b] > -25.0f,
+                  std::string(label) + " band " + std::to_string(b) + " detector must see audio at 44.1 kHz (got " + std::to_string(m.bandDetDb[b]) + " dB)");
+            CHECK(m.bandOutDb[b] > -40.0f,
+                  std::string(label) + " band " + std::to_string(b) + " output must be active at 44.1 kHz (got " + std::to_string(m.bandOutDb[b]) + " dB)");
+            CHECK(std::fabs(m.bandNetDynDb[b]) > 0.5f,
+                  std::string(label) + " band " + std::to_string(b) + " net dynamics must move at 44.1 kHz (got " + std::to_string(m.bandNetDynDb[b]) + " dB)");
+        }
+    };
+
+    runEngineCheck(false, "PhatDynamicsEngine cold-init (default 44.1 kHz)");
+    runEngineCheck(true,  "PhatDynamicsEngine explicit 44.1 kHz");
+
+    // Also verify FruityPhatPlugin itself passes pure 55 Hz (LOW) and 500 Hz (MID) tones at 44.1 kHz!
+    for (int mode = 0; mode < 2; ++mode) {
+        for (double toneHz : {55.0, 500.0, 6000.0}) {
+            fwt::plugins::FruityPhatPlugin plug(0, nullptr);
+            if (mode == 1) plug.Dispatcher(FPD_SetSampleRate, 0, 44100);
+            plug.applyFactoryPreset(0);
+            constexpr int kBlk = 256;
+            float buf[kBlk][2]{};
+            double phase = 0.0;
+            constexpr double kTwoPi = 2.0 * 3.14159265358979323846;
+            float peakOut = 0.0f;
+            for (int blk = 0; blk < 20; ++blk) {
+                for (int i = 0; i < kBlk; ++i) {
+                    const float s = 0.25f * static_cast<float>(std::sin(phase));
+                    buf[i][0] = s;
+                    buf[i][1] = s;
+                    phase += kTwoPi * toneHz / 44100.0;
+                }
+                plug.Eff_Render(buf, buf, kBlk);
+                if (blk >= 10) {
+                    for (int i = 0; i < kBlk; ++i) {
+                        peakOut = std::max(peakOut, std::fabs(buf[i][0]));
+                    }
+                }
+            }
+            CHECK(peakOut > 0.02f,
+                  "FruityPhatPlugin mode=" + std::to_string(mode) + " tone=" + std::to_string(static_cast<int>(toneHz)) +
+                  "Hz must produce non-silent output at 44.1 kHz (peak=" + std::to_string(peakOut) + ")");
+        }
+    }
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -4242,6 +4327,7 @@ int main() {
     testVfxSuiteFooterSvfAndPhaseCouplingV0139();
     testDspOptimizationParityAndCpuBenchV0141();
     testResponsiveVectorialResizingV0142();
+    testCrossover44kColdInitAllThreeBandsV0144();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {

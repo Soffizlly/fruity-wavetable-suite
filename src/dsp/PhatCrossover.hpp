@@ -211,12 +211,14 @@ public:
         lowFreqHz  = std::clamp(lowFreqHz, 20.0, std::min(4000.0, sampleRate * 0.42));
         highFreqHz = std::clamp(highFreqHz, std::max(lowFreqHz + 40.0, 200.0), sampleRate * 0.46);
 
-        const bool modeChanged = (linearPhase != m_linearPhase || slope != m_slope);
+        const bool modeChanged = (!m_configured || linearPhase != m_linearPhase || slope != m_slope);
         const bool paramsChanged = modeChanged ||
                                    std::fabs(sampleRate - m_sampleRate) > 0.5 ||
                                    std::fabs(lowFreqHz - m_lowFreqHz) > 0.05 ||
                                    std::fabs(highFreqHz - m_highFreqHz) > 0.2;
         if (!paramsChanged) return;
+
+        m_configured  = true;
 
         m_sampleRate  = sampleRate;
         m_lowFreqHz   = lowFreqHz;
@@ -378,6 +380,7 @@ public:
     }
 
 private:
+    bool m_configured = false;
     double m_sampleRate = 44100.0;
     double m_lowFreqHz = 88.3;
     double m_highFreqHz = 2500.0;

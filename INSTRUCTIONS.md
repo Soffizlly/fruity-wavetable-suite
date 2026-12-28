@@ -121,6 +121,13 @@ ctest --test-dir build_mac --output-on-failure -V
   - `Fruity Unison (Legacy)` remains frozen (`supportsResponsiveLayout() == false`).
 - **GitHub refresh & installers:** Fresh 2x Retina screenshots in `docs/screenshots/`, clean friendly `README.md`s with Windows CMD + macOS Terminal one-liners (GUI installer planned for `v1.0.0`), all 4 installers bumped to `v0.1.43-beta`, and automated tag-release packaging added to `.github/workflows/build_release.yml`.
 
+---
+
+## 9. Suite `v0.1.44-beta` (Hotfix: 44.1 kHz Cold-Init 3-Band Crossover) + Studio `v0.0.39`
+- **Root cause (`PhatCrossover.hpp`):** `PhatThreeBandCrossover` default-initialized `m_sampleRate = 44100.0`, `m_lowFreqHz = 88.3`, `m_highFreqHz = 2500.0`, `m_slope = LR4_24dB`, `m_linearPhase = false`, while `m_cbLow`/`m_cbHigh` stayed zero-initialized. At FL Studio's default 44.1 kHz with the OTT preset, `configure()` exited early on `!paramsChanged`, leaving `LOW` and `MID` at 0.0 and routing 100% of the signal to `HIGH`.
+- **Fix:** Added `bool m_configured = false;` guard in `PhatThreeBandCrossover` so the first `configure()` always computes valid Linkwitz-Riley coefficients (and FIR kernels when linear phase is enabled), even when defaults match 44.1 kHz / 88.3 Hz / 2.50 kHz.
+- **Regression test:** Added `testCrossover44kColdInitAllThreeBandsV0144()` covering both default cold-init (no `setSampleRate`/`FPD_SetSampleRate`) and explicit 44.1 kHz with a 3-tone signal (`55 Hz + 500 Hz + 6000 Hz`).
+
 
 
 
