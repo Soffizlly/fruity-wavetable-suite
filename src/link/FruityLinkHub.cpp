@@ -139,34 +139,32 @@ void SharedWavetableBlob::release() noexcept {
     }
 }
 
-float SharedWavetableBlob::sampleBandlimited(float wtPos, float phase, float normalizedFreq) const noexcept {
+float SharedWavetableBlob::sampleBandlimitedFixedMip(float wtPos, float phase, const dsp::BandlimitedMipSelector& sel) const noexcept {
     const size_t floatsPerMip = static_cast<size_t>(numFrames) * dsp::kFrameSize;
     const float* allMips = mipData();
 
-    float cyclesPerTable = std::max(1.0f, std::fabs(normalizedFreq) * static_cast<float>(dsp::kFrameSize));
-    float mipFloat = std::clamp(std::log2(cyclesPerTable), 0.0f, static_cast<float>(dsp::kNumMipLevels - 1));
-    int mip0 = static_cast<int>(mipFloat);
-    int mip1 = std::min(mip0 + 1, dsp::kNumMipLevels - 1);
-    float mipFrac = mipFloat - static_cast<float>(mip0);
-
-    float clampedPos = std::clamp(wtPos, 0.0f, 1.0f);
-    float frameFloat = clampedPos * static_cast<float>(numFrames - 1);
-    int f0 = static_cast<int>(frameFloat);
-    int f1 = std::min(f0 + 1, numFrames - 1);
-    float fFrac = frameFloat - static_cast<float>(f0);
+    const float clampedPos = std::clamp(wtPos, 0.0f, 1.0f);
+    const float frameFloat = clampedPos * static_cast<float>(numFrames - 1);
+    const int f0 = static_cast<int>(frameFloat);
+    const int f1 = std::min(f0 + 1, numFrames - 1);
+    const float fFrac = frameFloat - static_cast<float>(f0);
 
     auto evalMip = [&](int mip) noexcept {
         const float* mipBase = allMips + static_cast<size_t>(mip) * floatsPerMip;
-        float s0 = sampleBlobFrameCubic(mipBase, f0, phase);
+        const float s0 = sampleBlobFrameCubic(mipBase, f0, phase);
         if (f0 == f1 || fFrac < 1e-6f) return s0;
-        float s1 = sampleBlobFrameCubic(mipBase, f1, phase);
+        const float s1 = sampleBlobFrameCubic(mipBase, f1, phase);
         return s0 + (s1 - s0) * fFrac;
     };
 
-    float v0 = evalMip(mip0);
-    if (mip0 == mip1 || mipFrac < 1e-5f) return v0;
-    float v1 = evalMip(mip1);
-    return v0 + (v1 - v0) * mipFrac;
+    const float v0 = evalMip(sel.mip0);
+    if (sel.mip0 == sel.mip1 || sel.mipFrac < 1e-5f) return v0;
+    const float v1 = evalMip(sel.mip1);
+    return v0 + (v1 - v0) * sel.mipFrac;
+}
+
+float SharedWavetableBlob::sampleBandlimited(float wtPos, float phase, float normalizedFreq) const noexcept {
+    return sampleBandlimitedFixedMip(wtPos, phase, dsp::BandlimitedMipSelector::FromNormalizedFreq(normalizedFreq));
 }
 
 FruityLinkHub& FruityLinkHub::Instance() {

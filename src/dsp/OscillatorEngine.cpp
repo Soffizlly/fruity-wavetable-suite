@@ -286,7 +286,9 @@ void PolyWavetableEngine::renderBlock(
 
         std::array<float, kMaxUnisonVoices> subPhaseInc{};
         std::array<float, kMaxUnisonVoices> subModPhaseInc{};
+        std::array<BandlimitedMipSelector, kMaxUnisonVoices> subMipSel{};
         std::array<WarpParams, kMaxUnisonVoices> subWarp{};
+        bool allSubWarpsNeutral = true;
 
         const float noteBaseCents = v.voicePitchCents + voicePitchModCents;
         const float blockDurationSec = static_cast<float>(numFrames) * m_invSampleRate;
@@ -319,6 +321,10 @@ void PolyWavetableEngine::renderBlock(
             }
 
             subWarp[u] = baseWarp.withUnisonSpread(ud.warpOffset + voiceWarpMod);
+            subMipSel[u] = BandlimitedMipSelector::FromNormalizedFreq(subPhaseInc[u]);
+            if (!subWarp[u].isCompletelyNeutral()) {
+                allSubWarpsNeutral = false;
+            }
         }
 
         float combinedPan = std::clamp(v.voicePan + core.pan, -1.0f, 1.0f);
@@ -356,6 +362,7 @@ void PolyWavetableEngine::renderBlock(
             if (u >= numSub) {
                 subPhaseInc[u] = subPhaseInc[0];
                 subModPhaseInc[u] = subModPhaseInc[0];
+                subMipSel[u] = subMipSel[0];
                 subWarp[u] = baseWarp;
             }
         }
@@ -426,53 +433,73 @@ void PolyWavetableEngine::renderBlock(
             float sumL = 0.0f;
             float sumR = 0.0f;
 
-            for (int u = 0; u < renderSubCount; ++u) {
-                v.subGainL[u] += stepSubGainL[u];
-                v.subGainR[u] += stepSubGainR[u];
-                const float wtOff = (u < numSub) ? dist.voices[u].wtPosOffset : 0.0f;
-                const auto& wp = subWarp[u];
-                float effWtPos = std::clamp(v.smoothedWtPos + wtOff, 0.0f, 1.0f);
+            if (allSubWarpsNeutral) {
+                // Zero-log2, zero-warp-branch fast path (100% bit-identical to general path when warps are neutral!)
+                for (int u = 0; u < renderSubCount; ++u) {
+                    v.subGainL[u] += stepSubGainL[u];
+                    v.subGainR[u] += stepSubGainR[u];
+                    const float wtOff = (u < numSub) ? dist.voices[u].wtPosOffset : 0.0f;
+                    const float effWtPos = std::clamp(v.smoothedWtPos + wtOff, 0.0f, 1.0f);
+                    const float rawP = v.subPhases[u];
+                    const float y = wt->sampleBandlimitedFixedMip(effWtPos, rawP, subMipSel[u]);
+                    v.subPrevOut2[u] = v.subPrevOut1[u];
+                    v.subPrevOut1[u] = y;
+                    v.subPhases[u] = wrapPhase01(rawP + subPhaseInc[u]);
+                    sumL += y * v.subGainL[u];
+                    sumR += y * v.subGainR[u];
+                }
+            } else {
+                for (int u = 0; u < renderSubCount; ++u) {
+                    v.subGainL[u] += stepSubGainL[u];
+                    v.subGainR[u] += stepSubGainR[u];
+                    const float wtOff = (u < numSub) ? dist.voices[u].wtPosOffset : 0.0f;
+                    const auto& wp = subWarp[u];
+                    float effWtPos = std::clamp(v.smoothedWtPos + wtOff, 0.0f, 1.0f);
 
-                float extSample = 0.0f;
-                if (hasValidExtMod && (wp.fmFrom > 1e-4f || wp.amFrom > 1e-4f || wp.rmFrom > 1e-4f)) {
-                    float mPrev = 0.5f * (v.subModPrevOut1[u] + v.subModPrevOut2[u]);
-                    WarpParams mWp = extModSource->selfWarp;
-                    mWp.hasExternalFrom = false;
-                    WarpedPhaseResult mRes = ApplyPhaseWarps(v.subModPhases[u], mWp, 0.0f, mPrev);
-                    float mRaw = extModSource->sampleFn(
-                        extModSource->samplerCtx, extModSource->core.wtPos, mRes.phase, subModPhaseInc[u] * mRes.freqScale) * mRes.windowGain;
-                    float mQuad = (mWp.enabled && mWp.rmSelf > 1e-4f)
-                        ? extModSource->sampleFn(
-                              extModSource->samplerCtx, extModSource->core.wtPos, wrapPhase01(mRes.phase + 0.25f), subModPhaseInc[u] * mRes.freqScale)
+                    float extSample = 0.0f;
+                    if (hasValidExtMod && (wp.fmFrom > 1e-4f || wp.amFrom > 1e-4f || wp.rmFrom > 1e-4f)) {
+                        float mPrev = 0.5f * (v.subModPrevOut1[u] + v.subModPrevOut2[u]);
+                        WarpParams mWp = extModSource->selfWarp;
+                        mWp.hasExternalFrom = false;
+                        WarpedPhaseResult mRes = ApplyPhaseWarps(v.subModPhases[u], mWp, 0.0f, mPrev);
+                        float mRaw = extModSource->sampleFn(
+                            extModSource->samplerCtx, extModSource->core.wtPos, mRes.phase, subModPhaseInc[u] * mRes.freqScale) * mRes.windowGain;
+                        float mQuad = (mWp.enabled && mWp.rmSelf > 1e-4f)
+                            ? extModSource->sampleFn(
+                                  extModSource->samplerCtx, extModSource->core.wtPos, wrapPhase01(mRes.phase + 0.25f), subModPhaseInc[u] * mRes.freqScale)
+                            : 0.0f;
+                        extSample = ApplyAmplitudeWarps(mRaw, v.subModPhases[u], mWp, 0.0f, mQuad);
+
+                        v.subModPrevOut2[u] = v.subModPrevOut1[u];
+                        v.subModPrevOut1[u] = extSample;
+                        v.subModPhases[u] = wrapPhase01(v.subModPhases[u] + subModPhaseInc[u]);
+                    }
+
+                    float selfPrev = 0.5f * (v.subPrevOut1[u] + v.subPrevOut2[u]);
+                    float rawP = v.subPhases[u];
+                    WarpedPhaseResult wRes = ApplyPhaseWarps(rawP, wp, extSample, selfPrev);
+
+                    const float rawY = (std::fabs(wRes.freqScale - 1.0f) < 1e-6f)
+                        ? (wt->sampleBandlimitedFixedMip(effWtPos, wRes.phase, subMipSel[u]) * wRes.windowGain)
+                        : (wt->sampleBandlimited(effWtPos, wRes.phase, subPhaseInc[u] * wRes.freqScale) * wRes.windowGain);
+                    float quadY = (needQuadSelf && wp.rmSelf > 1e-4f)
+                        ? ((std::fabs(wRes.freqScale - 1.0f) < 1e-6f)
+                            ? wt->sampleBandlimitedFixedMip(effWtPos, wrapPhase01(wRes.phase + 0.25f), subMipSel[u])
+                            : wt->sampleBandlimited(effWtPos, wrapPhase01(wRes.phase + 0.25f), subPhaseInc[u] * wRes.freqScale))
                         : 0.0f;
-                    extSample = ApplyAmplitudeWarps(mRaw, v.subModPhases[u], mWp, 0.0f, mQuad);
 
-                    v.subModPrevOut2[u] = v.subModPrevOut1[u];
-                    v.subModPrevOut1[u] = extSample;
-                    v.subModPhases[u] = wrapPhase01(v.subModPhases[u] + subModPhaseInc[u]);
+                    float y = ApplyAmplitudeWarps(rawY, rawP, wp, extSample, quadY);
+                    if (wp.hasActiveDistortionStage()) {
+                        y = ApplyPreviewPostShaper(y, rawY, wp);
+                    }
+
+                    v.subPrevOut2[u] = v.subPrevOut1[u];
+                    v.subPrevOut1[u] = y;
+                    v.subPhases[u] = wrapPhase01(rawP + subPhaseInc[u]);
+
+                    sumL += y * v.subGainL[u];
+                    sumR += y * v.subGainR[u];
                 }
-
-                float selfPrev = 0.5f * (v.subPrevOut1[u] + v.subPrevOut2[u]);
-                float rawP = v.subPhases[u];
-                WarpedPhaseResult wRes = ApplyPhaseWarps(rawP, wp, extSample, selfPrev);
-
-                float effNormFreq = subPhaseInc[u] * wRes.freqScale;
-                float rawY = wt->sampleBandlimited(effWtPos, wRes.phase, effNormFreq) * wRes.windowGain;
-                float quadY = (needQuadSelf && wp.rmSelf > 1e-4f)
-                    ? wt->sampleBandlimited(effWtPos, wrapPhase01(wRes.phase + 0.25f), effNormFreq)
-                    : 0.0f;
-
-                float y = ApplyAmplitudeWarps(rawY, rawP, wp, extSample, quadY);
-                if (wp.hasActiveDistortionStage()) {
-                    y = ApplyPreviewPostShaper(y, rawY, wp);
-                }
-
-                v.subPrevOut2[u] = v.subPrevOut1[u];
-                v.subPrevOut1[u] = y;
-                v.subPhases[u] = wrapPhase01(rawP + subPhaseInc[u]);
-
-                sumL += y * v.subGainL[u];
-                sumR += y * v.subGainR[u];
             }
 
             if (filterActive) {

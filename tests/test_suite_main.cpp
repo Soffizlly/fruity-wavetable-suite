@@ -936,14 +936,13 @@ void testAllSharedLibrariesAndCrossModule() {
 
     const std::filesystem::path buildDir = getExecutableDir();
 
-    ScopedPlugModule modWt, modWarp, modUniLeg, modVfxUni, modPhat, modPr;
+    ScopedPlugModule modWt, modWarp, modUniLeg, modVfxUni, modPhat;
     CHECK(modWt.open(buildDir, "VFX Wavetable"),              "VFX Wavetable_x64 binary must load");
     CHECK(modWarp.open(buildDir, "VFX Warp Distortion"),      "VFX Warp Distortion_x64 binary must load");
     CHECK(modUniLeg.open(buildDir, "Fruity Unison (Legacy)"), "Fruity Unison (Legacy)_x64 binary must load");
     CHECK(modVfxUni.open(buildDir, "VFX Unison"),             "VFX Unison_x64 binary must load");
     CHECK(modPhat.open(buildDir, "Multiband Dynamics"),       "Multiband Dynamics_x64 binary must load");
-    CHECK(modPr.open(buildDir, "Fruity Phase Rotator"),       "Fruity Phase Rotator_x64 binary must load");
-    if (!modWt.handle || !modWarp.handle || !modUniLeg.handle || !modVfxUni.handle || !modPhat.handle || !modPr.handle) return;
+    if (!modWt.handle || !modWarp.handle || !modUniLeg.handle || !modVfxUni.handle || !modPhat.handle) return;
 
     using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
     auto cWt     = reinterpret_cast<CreateFn>(modWt.sym("CreatePlugInstance"));
@@ -951,16 +950,14 @@ void testAllSharedLibrariesAndCrossModule() {
     auto cUniLeg = reinterpret_cast<CreateFn>(modUniLeg.sym("CreatePlugInstance"));
     auto cVfxUni = reinterpret_cast<CreateFn>(modVfxUni.sym("CreatePlugInstance"));
     auto cPhat   = reinterpret_cast<CreateFn>(modPhat.sym("CreatePlugInstance"));
-    auto cPr     = reinterpret_cast<CreateFn>(modPr.sym("CreatePlugInstance"));
-    CHECK(cWt && cWarp && cUniLeg && cVfxUni && cPhat && cPr, "All 6 native FL Studio binaries must export CreatePlugInstance");
+    CHECK(cWt && cWarp && cUniLeg && cVfxUni && cPhat, "All 5 active native FL Studio binaries must export CreatePlugInstance");
 
-    MockFruityHost hostWt, hostWarp, hostUniLeg, hostVfxUni, hostPhat, hostPr;
+    MockFruityHost hostWt, hostWarp, hostUniLeg, hostVfxUni, hostPhat;
     TFruityPlug* wt     = cWt(&hostWt, 10);
     TFruityPlug* warp   = cWarp(&hostWarp, 11);
     TFruityPlug* uniLeg = cUniLeg(&hostUniLeg, 14);
     TFruityPlug* vfxUni = cVfxUni(&hostVfxUni, 15);
     TFruityPlug* phat   = cPhat(&hostPhat, 13);
-    TFruityPlug* pr     = cPr(&hostPr, 16);
 
     CHECK(std::string(wt->Info->LongName) == "VFX Wavetable",
           "Renamed plugin LongName must be exact 'VFX Wavetable'");
@@ -976,8 +973,6 @@ void testAllSharedLibrariesAndCrossModule() {
           "VFX Unison must declare FPF_VFX and NumOutVoices == 1");
     CHECK(std::string(phat->Info->LongName) == "Multiband Dynamics",
           "Multiband plugin LongName must be exact 'Multiband Dynamics'");
-    CHECK(std::string(pr->Info->LongName) == "Fruity Phase Rotator",
-          "Phase Rotator plugin LongName must be exact 'Fruity Phase Rotator'");
 
     CHECK(wt->Dispatcher(FPD_PreferredNumIO, 1, 0) == 0,
           "VFX Wavetable must activate Patcher generator audio pin on FPD_PreferredNumIO");
@@ -993,7 +988,7 @@ void testAllSharedLibrariesAndCrossModule() {
     // Verify FPD_WindowMinMax resizability across all plugins!
     struct TestRectI { int32_t l, t, r, b; };
     struct TestPtI   { int32_t x, y; };
-    for (TFruityPlug* p : {wt, warp, uniLeg, vfxUni, phat, pr}) {
+    for (TFruityPlug* p : {wt, warp, uniLeg, vfxUni, phat}) {
         TestRectI mm{};
         TestPtI   sp{};
         intptr_t ok = p->Dispatcher(FPD_WindowMinMax, reinterpret_cast<intptr_t>(&mm), reinterpret_cast<intptr_t>(&sp));
@@ -1026,13 +1021,12 @@ void testAllSharedLibrariesAndCrossModule() {
     CHECK(std::fabs(bufWt[0].ch[0]) < 1e-5f, "Cross-binary sample 0 must be click-free (0.0000)");
 
     wt->Voice_Release(vh);
-    pr->DestroyObject();
     phat->DestroyObject();
     vfxUni->DestroyObject();
     uniLeg->DestroyObject();
     warp->DestroyObject();
     wt->DestroyObject();
-    std::cout << "  -> All 6 native binaries (VFX suite + Legacy + Dynamics + Phase Rotator) loaded, resized, and processed cleanly!" << std::endl;
+    std::cout << "  -> All 5 active native binaries (VFX suite + Legacy + Dynamics) loaded, resized, and processed cleanly!" << std::endl;
 }
 
 void testMultibandDynamicsColdStartClickFixAndZeroOttText() {
@@ -2030,16 +2024,8 @@ void testFruityPhaseRotator() {
                   << ", scEnv=" << eng.meters().envValue.load() << ")." << std::endl;
     }
 
-    // 5. Plugin DLL Load, State Round-Trip (FPR1) & High-DPI 1.5x UI Render Benchmark
+    // 5. State Round-Trip (FPR1) & High-DPI 1.5x UI Render Benchmark (retired binary skipped in v0.1.41)
     {
-        auto exeDir = getExecutableDir();
-        ScopedPlugModule mod;
-        CHECK(mod.open(exeDir, "Fruity Phase Rotator"), "Fruity Phase Rotator shared library must load!");
-        if (mod.handle) {
-            auto createFn = reinterpret_cast<TFruityPlug* (_stdcall*)(TFruityPlugHost*, TPluginTag)>(mod.sym("CreatePlugInstance"));
-            CHECK(createFn != nullptr, "Fruity Phase Rotator must export CreatePlugInstance!");
-        }
-
         MockFruityHost host(16);
         fwt::plugins::FruityPhaseRotatorPlugin plug(1601, &host);
         plug.Dispatcher(FPD_SetSampleRate, 0, 48000);
@@ -2496,18 +2482,17 @@ void testDevHotReloaderAndDevBinaries() {
 #endif
     fs::remove_all(tmpRoot, ec);
 
-    // Verify all 6 compiled * Dev binaries exist and expose ' Dev' in LongName
+    // Verify all 5 active compiled * Dev binaries exist and expose ' Dev' in LongName (Phase Rotator retired in v0.1.41)
     const fs::path exeDir = getExecutableDir();
-    static const char* const kDevNames[6] = {
+    static const char* const kDevNames[5] = {
         "VFX Wavetable Dev",
         "VFX Warp Distortion Dev",
         "VFX Unison Dev",
         "Fruity Unison (Legacy) Dev",
-        "Multiband Dynamics Dev",
-        "Fruity Phase Rotator Dev"
+        "Multiband Dynamics Dev"
     };
     MockFruityHost dh(44);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 5; ++i) {
 #ifdef __APPLE__
         const fs::path binPath = exeDir / (std::string(kDevNames[i]) + "_x64.dylib");
         CHECK(fs::exists(binPath), std::string("Missing Dev dylib: ") + binPath.string());
@@ -2546,7 +2531,7 @@ void testDevHotReloaderAndDevBinaries() {
         if (mod) FreeLibrary(mod);
 #endif
     }
-    std::cout << "  -> DevLayoutHotReloader diff=" << diffPx << " px, theme reload OK, 6/6 '* Dev' binaries verified!" << std::endl;
+    std::cout << "  -> DevLayoutHotReloader diff=" << diffPx << " px, theme reload OK, 5/5 active '* Dev' binaries verified!" << std::endl;
 }
 
 void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
@@ -3031,8 +3016,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.40", "VersionNumber must be 0.1.40");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.40 beta", "VersionDisplay must be v0.1.40 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.41", "VersionNumber must be 0.1.41");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.41 beta", "VersionDisplay must be v0.1.41 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3887,6 +3872,191 @@ void testFrozenUnisonLegacyImmutability() {
               << ", sideRms=" << sideRms << ", cableAutoLinked=true!" << std::endl;
 }
 
+void testDspOptimizationParityAndCpuBenchV0141() {
+    std::cout << "\n[TEST 18] v0.1.41 DSP Null-Tests (0 Sound Change) & Real-Time CPU Benchmarks..." << std::endl;
+
+    // 1. VFX Wavetable fixed-mip vs general sampleBandlimited null-test (< 1e-6)
+    {
+        auto wt = fwt::dsp::WavetableData::CreateDefaultBasicShapes();
+        float maxDiff = 0.0f;
+        for (int i = 0; i < 2000; ++i) {
+            const float wtPos = static_cast<float>(i % 100) / 99.0f;
+            const float ph = static_cast<float>((i * 37) % 1024) / 1024.0f;
+            const float nf = 0.002f + 0.04f * (static_cast<float>(i % 20) / 19.0f);
+            const auto sel = fwt::dsp::BandlimitedMipSelector::FromNormalizedFreq(nf);
+            const float a = wt->sampleBandlimited(wtPos, ph, nf);
+            const float b = wt->sampleBandlimitedFixedMip(wtPos, ph, sel);
+            maxDiff = std::max(maxDiff, std::fabs(a - b));
+        }
+        CHECK(maxDiff < 1e-6f, "Fixed-mip lookup must match general sampleBandlimited (< 1e-6)!");
+        std::cout << "  -> Wavetable fixed-mip null maxDiff=" << maxDiff << std::endl;
+    }
+
+    // 2. VFX Warp Distortion WarpPrecomp fast vs original null-test across ALL 10 modes + phase warps
+    {
+        float maxPhaseDiff = 0.0f;
+        float maxWinDiff = 0.0f;
+        float maxFreqRelDiff = 0.0f;
+        float maxShaperDiff = 0.0f;
+        for (int m = 0; m < static_cast<int>(fwt::dsp::WarpDistortionMode::Count); ++m) {
+            fwt::dsp::WarpParams wp;
+            wp.enabled = true;
+            wp.distMode = static_cast<fwt::dsp::WarpDistortionMode>(m);
+            wp.distDrive = 0.65f;
+            wp.distShape = 0.42f;
+            wp.distBias  = -0.28f;
+            wp.crush = 0.25f;
+            wp.asym = 0.35f;
+            wp.bend = (m % 2 == 0) ? 0.45f : -0.45f;
+            wp.pwm = 0.22f;
+            wp.mirror = 0.30f;
+            wp.formant = -0.35f;
+            wp.sync = 0.40f;
+            wp.quantize = 0.18f;
+            wp.hasExternalFrom = true;
+            wp.fmFrom = 0.30f;
+            wp.fmSelf = 0.20f;
+            const auto pc = fwt::dsp::WarpPrecomp::Build(wp);
+            for (int i = 0; i < 256; ++i) {
+                const float x = -1.2f + 2.4f * (static_cast<float>(i) / 255.0f);
+                const float sRef = fwt::dsp::EvaluateDistortionWaveshaper(x, wp);
+                const float sFast = fwt::dsp::EvaluateDistortionWaveshaperFast(x, wp, pc);
+                maxShaperDiff = std::max(maxShaperDiff, std::fabs(sRef - sFast));
+
+                const float ph = static_cast<float>(i) / 256.0f;
+                const auto pRef = fwt::dsp::ApplyPhaseWarps(ph, wp, 0.25f, -0.15f);
+                const auto pFast = fwt::dsp::ApplyPhaseWarpsFast(ph, wp, pc, 0.25f, -0.15f);
+                maxPhaseDiff = std::max(maxPhaseDiff, std::fabs(pRef.phase - pFast.phase));
+                maxWinDiff = std::max(maxWinDiff, std::fabs(pRef.windowGain - pFast.windowGain));
+                maxFreqRelDiff = std::max(maxFreqRelDiff,
+                                          std::fabs(pRef.freqScale - pFast.freqScale) / std::max(1.0f, std::fabs(pRef.freqScale)));
+            }
+        }
+        CHECK(maxShaperDiff < 1e-5f, "WarpPrecomp waveshaper fast must match original (< 1e-5)!");
+        CHECK(maxPhaseDiff < 1e-5f && maxWinDiff < 1e-6f && maxFreqRelDiff < 1e-5f,
+              "WarpPrecomp phase warps fast must match original (phase/win/freqScale rel < 1e-5)!");
+        std::cout << "  -> WarpDistortion precomp null maxShaperDiff=" << maxShaperDiff
+                  << ", maxPhaseDiff=" << maxPhaseDiff
+                  << ", maxWinDiff=" << maxWinDiff
+                  << ", maxFreqRelDiff=" << maxFreqRelDiff << std::endl;
+    }
+
+    // 3. Multiband Dynamics NEON/SSE2 Linear-Phase FIR reconstruction & sustained-silence sleep check
+    {
+        fwt::dsp::PhatThreeBandCrossover xover;
+        xover.configure(48000.0, 88.3, 2500.0, fwt::dsp::CrossoverSlope::LR4_24dB, true);
+        std::vector<float> inL(1024), inR(1024);
+        for (size_t i = 0; i < inL.size(); ++i) {
+            const float t = static_cast<float>(i) / 48000.0f;
+            inL[i] = 0.5f * std::sin(6.2831853f * 110.0f * t) + 0.3f * std::sin(6.2831853f * 4200.0f * t);
+            inR[i] = 0.4f * std::cos(6.2831853f * 330.0f * t) + 0.25f * std::sin(6.2831853f * 7100.0f * t);
+        }
+        float maxReconErr = 0.0f;
+        for (size_t i = 0; i < inL.size(); ++i) {
+            float bL[3]{}, bR[3]{}, dL = 0.0f, dR = 0.0f;
+            xover.processStereo(inL[i], inR[i], bL, bR, dL, dR);
+            maxReconErr = std::max({maxReconErr,
+                                    std::fabs((bL[0] + bL[1] + bL[2]) - dL),
+                                    std::fabs((bR[0] + bR[1] + bR[2]) - dR)});
+            if (i >= static_cast<size_t>(fwt::dsp::PhatThreeBandCrossover::kLinearFirLatency)) {
+                const size_t srcI = i - static_cast<size_t>(fwt::dsp::PhatThreeBandCrossover::kLinearFirLatency);
+                maxReconErr = std::max({maxReconErr, std::fabs(dL - inL[srcI]), std::fabs(dR - inR[srcI])});
+            }
+        }
+        CHECK(maxReconErr < 1e-5f, "SIMD Linear-Phase FIR must reconstruct Low+Mid+High == delayed Input (< 1e-5)!");
+
+        fwt::dsp::PhatDynamicsEngine mbd;
+        mbd.setSampleRate(48000.0);
+        const auto presets = fwt::dsp::GetPhatFactoryPresets();
+        float sil[256][2]{}, out[256][2]{}, tone[256][2]{};
+        for (int i = 0; i < 256; ++i) {
+            tone[i][0] = tone[i][1] = 0.3f * std::sin(6.2831853f * 220.0f * i / 48000.0f);
+        }
+        mbd.processBlock(tone, nullptr, out, 256, presets[0].params);
+        for (int b = 0; b < 40; ++b) {
+            mbd.processBlock(sil, nullptr, out, 256, presets[0].params);
+        }
+        float silMax = 0.0f;
+        for (int i = 0; i < 256; ++i) silMax = std::max({silMax, std::fabs(out[i][0]), std::fabs(out[i][1])});
+        CHECK(silMax < 1e-5f, "Multiband Dynamics silence-sleep fast-path must emit exact silence!");
+        std::cout << "  -> Multiband SIMD LIN reconErr=" << maxReconErr << ", silenceMax=" << silMax << std::endl;
+    }
+
+    // 4. Real-Time CPU Benchmark (48 kHz, 256-sample blocks, 2.0 s of audio)
+    {
+        constexpr int kBlock = 256;
+        constexpr int kBlocks = (48000 * 2) / kBlock; // 375 blocks = 2000 ms real time
+        constexpr double kBudgetMs = 2000.0;
+
+        // 4a. VFX Wavetable (6-note chord x 1 voice clean fast-path vs 16-voice)
+        fwt::dsp::PolyWavetableEngine osc;
+        osc.setSampleRate(48000.0f);
+        fwt::dsp::OscCoreParams core{};
+        fwt::dsp::WarpParams neutralWarp{};
+        fwt::dsp::UnisonParams uni16{};
+        uni16.enabled = true;
+        uni16.voices = 16;
+        uni16.detune = 0.35f;
+        for (int n = 0; n < 6; ++n) {
+            osc.triggerVoice(n, nullptr, static_cast<float>((n - 2) * 400), 0.7f, 0.0f, 0.0f, 0.0f, core, uni16);
+        }
+        float buf[kBlock][2]{};
+        int fin = 0;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < kBlocks; ++b) {
+            std::memset(buf, 0, sizeof(buf));
+            osc.renderBlock(buf, kBlock, core, neutralWarp, uni16, nullptr, nullptr, fin, nullptr);
+        }
+        const double wtMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(wtMs < kBudgetMs * 0.35, "VFX Wavetable 96-osc chord must stay well under 35% real-time!");
+
+        // 4b. VFX Warp Distortion (TubeSat + Bend + Sync 2x OS)
+        fwt::dsp::WarpDistortionEngine warp;
+        warp.setSampleRate(48000.0f);
+        fwt::dsp::WarpParams wp{};
+        wp.enabled = true;
+        wp.distMode = fwt::dsp::WarpDistortionMode::TubeSat;
+        wp.distDrive = 0.65f;
+        wp.bend = 0.45f;
+        wp.sync = 0.35f;
+        float src[kBlock][2]{};
+        for (int i = 0; i < kBlock; ++i) {
+            src[i][0] = src[i][1] = 0.5f * std::sin(6.2831853f * 110.0f * i / 48000.0f);
+        }
+        t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < kBlocks; ++b) {
+            warp.processBlock(src, buf, kBlock, wp);
+        }
+        const double warpMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(warpMs < kBudgetMs * 0.25, "VFX Warp Distortion 2x OS must stay well under 25% real-time!");
+
+        // 4c. Multiband Dynamics (LR4 24 dB & LIN 257-tap SIMD)
+        fwt::dsp::PhatDynamicsEngine mbd;
+        mbd.setSampleRate(48000.0);
+        auto ep = fwt::dsp::GetPhatFactoryPresets()[0].params;
+        ep.linearPhase = false;
+        t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < kBlocks; ++b) {
+            mbd.processBlock(src, nullptr, buf, kBlock, ep);
+        }
+        const double mbdLr4Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ep.linearPhase = true;
+        t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < kBlocks; ++b) {
+            mbd.processBlock(src, nullptr, buf, kBlock, ep);
+        }
+        const double mbdLinMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(mbdLr4Ms < kBudgetMs * 0.15 && mbdLinMs < kBudgetMs * 0.35, "Multiband Dynamics LR4 & SIMD LIN must stay well inside real-time budget!");
+
+        std::cout << "  -> CPU Bench (2.0s @ 48kHz/256): "
+                  << "WT(96osc)=" << wtMs << "ms (" << (wtMs * 100.0 / kBudgetMs) << "%), "
+                  << "Warp(2xOS)=" << warpMs << "ms (" << (warpMs * 100.0 / kBudgetMs) << "%), "
+                  << "MBD(LR4)=" << mbdLr4Ms << "ms (" << (mbdLr4Ms * 100.0 / kBudgetMs) << "%), "
+                  << "MBD(LIN)=" << mbdLinMs << "ms (" << (mbdLinMs * 100.0 / kBudgetMs) << "%)"
+                  << std::endl;
+    }
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -3905,6 +4075,7 @@ int main() {
     testFrozenUnisonLegacyImmutability();
     testVfxUnisonUniversalVoiceMultiplierAndVitalStacks();
     testVfxSuiteFooterSvfAndPhaseCouplingV0139();
+    testDspOptimizationParityAndCpuBenchV0141();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {

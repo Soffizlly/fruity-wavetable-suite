@@ -42,6 +42,7 @@ struct SharedWavetableBlob {
     void release() noexcept;
 
     float sampleBandlimited(float wtPos, float phase, float normalizedFreq) const noexcept;
+    float sampleBandlimitedFixedMip(float wtPos, float phase, const dsp::BandlimitedMipSelector& sel) const noexcept;
 };
 
 struct WavetableSlotInfo {

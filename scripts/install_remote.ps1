@@ -1,4 +1,4 @@
-# Fruity Wavetable & Dynamics Suite (v0.1.40 beta) - One-Command Windows Terminal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.41 beta) - One-Command Windows Terminal Installer
 # Usage:
 #   irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
 # Optional * Dev live hot-reload plugins:
@@ -31,7 +31,7 @@ function Invoke-FruityWavetableInstall {
     $installDev = ($env:FWT_DEV -eq "1")
 
     Write-Host ""
-    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.40 beta - One-Command Installer ===" -ForegroundColor Cyan
+    Write-Host "=== Fruity Wavetable & Dynamics Suite v0.1.41 beta - One-Command Installer ===" -ForegroundColor Cyan
     Write-Host "Detected FL Studio: $TargetFL" -ForegroundColor Gray
     if ($installDev) {
         Write-Host "Mode: Production + * Dev Live Hot-Reload plugins (FWT_DEV=1)" -ForegroundColor Yellow
@@ -40,25 +40,25 @@ function Invoke-FruityWavetableInstall {
     $flProc = Get-Process -Name "FL64" -ErrorAction SilentlyContinue
     if ($flProc) {
         Write-Host "[WARNING] FL Studio (FL64.exe) is currently open!" -ForegroundColor Yellow
-        Write-Host "          Close FL Studio before installing (or restart FL Studio afterward so the new v0.1.39 DLLs reload)." -ForegroundColor Yellow
+        Write-Host "          Close FL Studio before installing (or restart FL Studio afterward so the new v0.1.41 DLLs reload)." -ForegroundColor Yellow
     }
 
     $StagingDir = Join-Path $env:TEMP ("FruityWavetableSuite_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
     New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 
     try {
-        $zipUrl  = "https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.40-beta/FruityWavetableSuite-Win64.zip"
+        $zipUrl  = "https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.41-beta/FruityWavetableSuite-Win64.zip"
         $zipPath = Join-Path $StagingDir "FruityWavetableSuite-Win64.zip"
         $extract = Join-Path $StagingDir "bin"
 
-        Write-Host "Downloading v0.1.40 beta native x64 binaries..." -ForegroundColor Yellow
+        Write-Host "Downloading v0.1.41 beta native x64 binaries..." -ForegroundColor Yellow
         Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing
         Expand-Archive -Path $zipPath -DestinationPath $extract -Force
 
         if ($installDev) {
-            $devZipUrl  = "https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.40-beta/FruityWavetableSuite-Dev-Win64.zip"
+            $devZipUrl  = "https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.41-beta/FruityWavetableSuite-Dev-Win64.zip"
             $devZipPath = Join-Path $StagingDir "FruityWavetableSuite-Dev-Win64.zip"
-            Write-Host "Downloading v0.1.40 beta * Dev Hot-Reload binaries..." -ForegroundColor Yellow
+            Write-Host "Downloading v0.1.41 beta * Dev Hot-Reload binaries..." -ForegroundColor Yellow
             Invoke-WebRequest -Uri $devZipUrl -OutFile $devZipPath -UseBasicParsing
             Expand-Archive -Path $devZipPath -DestinationPath $extract -Force
         }
@@ -72,7 +72,7 @@ function Invoke-FruityWavetableInstall {
             ('  $TargetFL = "' + $TargetFL + '"'),
             ('  $ExtractDir = "' + $extract + '"'),
             ('  $InstallDev = ' + $devFlagStr),
-            '  foreach ($legacySub in @("Plugins\Fruity\Effects\VIMH", "Plugins\Fruity\Effects\Fruity Phat", "Plugins\Fruity\Effects\Phat", "Plugins\Fruity\Effects\Fruity Wrap", "Plugins\Fruity\Generators\Fruity Wavetable", "Plugins\Fruity\Generators\Fruity Wavetable Dev", "Plugins\Fruity\Effects\Fruity Warp Distortion", "Plugins\Fruity\Effects\Fruity Warp Distortion Dev", "Plugins\Fruity\Effects\Fruity Unison", "Plugins\Fruity\Effects\Fruity Unison Dev")) {',
+            '  foreach ($legacySub in @("Plugins\Fruity\Effects\VIMH", "Plugins\Fruity\Effects\Fruity Phat", "Plugins\Fruity\Effects\Phat", "Plugins\Fruity\Effects\Fruity Wrap", "Plugins\Fruity\Generators\Fruity Wavetable", "Plugins\Fruity\Generators\Fruity Wavetable Dev", "Plugins\Fruity\Effects\Fruity Warp Distortion", "Plugins\Fruity\Effects\Fruity Warp Distortion Dev", "Plugins\Fruity\Effects\Fruity Unison", "Plugins\Fruity\Effects\Fruity Unison Dev", "Plugins\Fruity\Effects\Fruity Phase Rotator", "Plugins\Fruity\Effects\Fruity Phase Rotator Dev")) {',
             '    $legacyDir = Join-Path $TargetFL $legacySub',
             '    if (Test-Path $legacyDir) { try { Remove-Item -Recurse -Force $legacyDir -ErrorAction Stop } catch { } }',
             '  }',
@@ -81,8 +81,7 @@ function Invoke-FruityWavetableInstall {
             '    @{ Dll = "VFX Warp Distortion_x64.dll";    Sub = "Plugins\Fruity\Effects\VFX Warp Distortion";       Name = "VFX Warp Distortion" },',
             '    @{ Dll = "VFX Unison_x64.dll";             Sub = "Plugins\Fruity\Effects\VFX Unison";                Name = "VFX Unison" },',
             '    @{ Dll = "Fruity Unison (Legacy)_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)" },',
-            '    @{ Dll = "Multiband Dynamics_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics" },',
-            '    @{ Dll = "Fruity Phase Rotator_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator" }',
+            '    @{ Dll = "Multiband Dynamics_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics" }',
             '  )',
             '  if ($InstallDev) {',
             '    $Items += @(',
@@ -90,8 +89,7 @@ function Invoke-FruityWavetableInstall {
             '      @{ Dll = "VFX Warp Distortion Dev_x64.dll";    Sub = "Plugins\Fruity\Effects\VFX Warp Distortion Dev";    Name = "VFX Warp Distortion Dev" },',
             '      @{ Dll = "VFX Unison Dev_x64.dll";             Sub = "Plugins\Fruity\Effects\VFX Unison Dev";             Name = "VFX Unison Dev" },',
             '      @{ Dll = "Fruity Unison (Legacy) Dev_x64.dll"; Sub = "Plugins\Fruity\Effects\Fruity Unison (Legacy) Dev"; Name = "Fruity Unison (Legacy) Dev" },',
-            '      @{ Dll = "Multiband Dynamics Dev_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics Dev";     Name = "Multiband Dynamics Dev" },',
-            '      @{ Dll = "Fruity Phase Rotator Dev_x64.dll";   Sub = "Plugins\Fruity\Effects\Fruity Phase Rotator Dev";   Name = "Fruity Phase Rotator Dev" }',
+            '      @{ Dll = "Multiband Dynamics Dev_x64.dll";     Sub = "Plugins\Fruity\Effects\Multiband Dynamics Dev";     Name = "Multiband Dynamics Dev" }',
             '    )',
             '  }',
             '  foreach ($it in $Items) {',
@@ -138,7 +136,7 @@ function Invoke-FruityWavetableInstall {
         if (-not $sharedData) { $sharedData = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Image-Line" }
         $dbRoot = Join-Path $sharedData "FL Studio\Presets\Plugin database"
         if (Test-Path $dbRoot) {
-            foreach ($stalePat in @("Fruity Phat.*", "VIMH.*", "Fruity Wrap.*", "Fruity Wavetable.*", "Fruity Wavetable Dev.*", "Fruity Warp Distortion.*", "Fruity Warp Distortion Dev.*", "Fruity Unison.*", "Fruity Unison Dev.*")) {
+            foreach ($stalePat in @("Fruity Phat.*", "VIMH.*", "Fruity Wrap.*", "Fruity Wavetable.*", "Fruity Wavetable Dev.*", "Fruity Warp Distortion.*", "Fruity Warp Distortion Dev.*", "Fruity Unison.*", "Fruity Unison Dev.*", "Fruity Phase Rotator.*", "Fruity Phase Rotator Dev.*")) {
                 Get-ChildItem -Path $dbRoot -Recurse -Force -Filter $stalePat -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
             }
             function New-NativeFruityFstBytes([string]$Name, [bool]$IsGen) {
@@ -199,8 +197,7 @@ function Invoke-FruityWavetableInstall {
                 @{ Name = "VFX Warp Distortion";    Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Warp Distortion\VFX Warp Distortion_x64.dll"; Vfx = $true  },
                 @{ Name = "VFX Unison";             Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Unison\VFX Unison_x64.dll";                   Vfx = $true  },
                 @{ Name = "Fruity Unison (Legacy)"; Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Unison (Legacy)\Fruity Unison (Legacy)_x64.dll"; Vfx = $false },
-                @{ Name = "Multiband Dynamics";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics\Multiband Dynamics_x64.dll";   Vfx = $false },
-                @{ Name = "Fruity Phase Rotator";   Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Phase Rotator\Fruity Phase Rotator_x64.dll"; Vfx = $false }
+                @{ Name = "Multiband Dynamics";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics\Multiband Dynamics_x64.dll";   Vfx = $false }
             )
             if ($installDev) {
                 $regItems += @(
@@ -208,8 +205,7 @@ function Invoke-FruityWavetableInstall {
                     @{ Name = "VFX Warp Distortion Dev";    Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Warp Distortion Dev\VFX Warp Distortion Dev_x64.dll"; Vfx = $true  },
                     @{ Name = "VFX Unison Dev";             Gen = $false; Rel = "Plugins\Fruity\Effects\VFX Unison Dev\VFX Unison Dev_x64.dll";                   Vfx = $true  },
                     @{ Name = "Fruity Unison (Legacy) Dev"; Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Unison (Legacy) Dev\Fruity Unison (Legacy) Dev_x64.dll"; Vfx = $false },
-                    @{ Name = "Multiband Dynamics Dev";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics Dev\Multiband Dynamics Dev_x64.dll";   Vfx = $false },
-                    @{ Name = "Fruity Phase Rotator Dev";   Gen = $false; Rel = "Plugins\Fruity\Effects\Fruity Phase Rotator Dev\Fruity Phase Rotator Dev_x64.dll"; Vfx = $false }
+                    @{ Name = "Multiband Dynamics Dev";     Gen = $false; Rel = "Plugins\Fruity\Effects\Multiband Dynamics Dev\Multiband Dynamics Dev_x64.dll";   Vfx = $false }
                 )
             }
             foreach ($r in $regItems) {
@@ -239,12 +235,12 @@ function Invoke-FruityWavetableInstall {
 
         Write-Host ""
         if ($installDev) {
-            Write-Host "[OK] Verified SHA256 & Installed v0.1.40 beta (6 standard + 6 * Dev plugins) into:" -ForegroundColor Green
+            Write-Host "[OK] Verified SHA256 & Installed v0.1.41 beta (5 standard + 5 * Dev plugins) into:" -ForegroundColor Green
         } else {
-            Write-Host "[OK] Verified SHA256 & Installed v0.1.40 beta (6 standard plugins) into:" -ForegroundColor Green
+            Write-Host "[OK] Verified SHA256 & Installed v0.1.41 beta (5 standard plugins) into:" -ForegroundColor Green
         }
         Write-Host "     $TargetFL" -ForegroundColor Green
-        Write-Host "Restart FL Studio completely so the new v0.1.40 beta DLLs load (0 scan time)!" -ForegroundColor Cyan
+        Write-Host "Restart FL Studio completely so the new v0.1.41 beta DLLs load (0 scan time)!" -ForegroundColor Cyan
     } finally {
         Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
     }

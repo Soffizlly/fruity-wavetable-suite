@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.40 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 0.1.41 LANGUAGES CXX)
 
 option(FWT_BUILD_PLUGINS "Build native FL Studio shared plugin libraries" ON)
 option(FWT_BUILD_DEV_PLUGINS "Build * Dev live hot-reload FL Studio plugins" ON)
@@ -66,7 +66,7 @@ elseif(APPLE)
     set_source_files_properties(src/ui/PlatformWindow_Mac.mm PROPERTIES
         COMPILE_FLAGS "-fobjc-arc -fno-char8_t -std=gnu++20"
     )
-    target_compile_options(fwt_core PUBLIC -fno-char8_t PRIVATE -O3 -fvisibility=hidden -Wno-deprecated-declarations)
+    target_compile_options(fwt_core PUBLIC -fno-char8_t PRIVATE -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast -fvisibility=hidden -Wno-deprecated-declarations)
     target_link_libraries(fwt_core PUBLIC "-framework Cocoa" "-framework CoreGraphics" dl)
 endif()
 
@@ -155,7 +155,7 @@ function(add_fl_native_plugin TARGET_ID OUTPUT_NAME SRC_CPP DEF_FILE)
             CXX_STANDARD_REQUIRED ON
         )
         if(APPLE)
-            target_compile_options(${TARGET_ID} PRIVATE -O3 -fvisibility=hidden -Wno-deprecated-declarations)
+            target_compile_options(${TARGET_ID} PRIVATE -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast -fvisibility=hidden -Wno-deprecated-declarations)
         endif()
     endif()
     target_link_libraries(${TARGET_ID} PRIVATE fwt_layout fwt_core)
@@ -185,11 +185,6 @@ if(FWT_BUILD_PLUGINS)
     add_fl_native_plugin(fruity_phat "Multiband Dynamics"
         src/plugins/fruity_phat/FruityPhatPlugin.cpp
         src/plugins/fruity_phat/FruityPhat.def
-    )
-
-    add_fl_native_plugin(fruity_phase_rotator "Fruity Phase Rotator"
-        src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
-        src/plugins/fruity_phase_rotator/FruityPhaseRotator.def
     )
 
     if(FWT_BUILD_DEV_PLUGINS)
@@ -222,12 +217,6 @@ if(FWT_BUILD_PLUGINS)
             src/plugins/fruity_phat/FruityPhat.def
         )
         target_compile_definitions(fruity_phat_dev PRIVATE FWT_DEV_HOT_RELOAD=1)
-
-        add_fl_native_plugin(fruity_phase_rotator_dev "Fruity Phase Rotator Dev"
-            src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.cpp
-            src/plugins/fruity_phase_rotator/FruityPhaseRotator.def
-        )
-        target_compile_definitions(fruity_phase_rotator_dev PRIVATE FWT_DEV_HOT_RELOAD=1)
     endif()
 endif()
 
@@ -246,9 +235,9 @@ if(FWT_BUILD_TESTS)
     target_link_libraries(fwt_test_suite PRIVATE fwt_layout fwt_core)
     target_compile_definitions(fwt_test_suite PRIVATE FWT_STATIC_TEST_BUILD)
     if(FWT_BUILD_PLUGINS)
-        add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison_legacy vfx_unison fruity_phat fruity_phase_rotator)
+        add_dependencies(fwt_test_suite fruity_wavetable fruity_wrap fruity_unison_legacy vfx_unison fruity_phat)
         if(FWT_BUILD_DEV_PLUGINS)
-            add_dependencies(fwt_test_suite fruity_wavetable_dev fruity_wrap_dev fruity_unison_legacy_dev vfx_unison_dev fruity_phat_dev fruity_phase_rotator_dev)
+            add_dependencies(fwt_test_suite fruity_wavetable_dev fruity_wrap_dev fruity_unison_legacy_dev vfx_unison_dev fruity_phat_dev)
         endif()
     endif()
     set_target_properties(fwt_test_suite PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)

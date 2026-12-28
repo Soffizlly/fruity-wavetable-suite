@@ -77,3 +77,20 @@ ctest --test-dir build_mac --output-on-failure -V
   - `SDL_HINT_RENDER_DRIVER=metal`, `SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH=1`, macOS live-resize redraw (`SDL_AddEventWatch`), Dark Aqua titlebar, `representedFilename` + native `documentEdited` dirty dot, Space/Fullscreen-auxiliary `Always on Top`, `Cmd+Q`, `Cmd+Ctrl+F` fullscreen toggle, platform-aware `Cmd+` / `Cmd+Opt+` menu shortcut labels, and `Info.plist` `NSSupportsAutomaticGraphicsSwitching=true`.
 - **Verification:** Universal2 (`arm64;x86_64`) build clean, `fui_studio_tests` 100% pass (`685` ES/EN keys, `6/6` plugins 0-px parity, `testMacTrackpadGesturesAndTextureCacheV035` green), installed & ad-hoc signed `/Applications/Fruity UI Studio.app` (`0.0.35`).
 
+---
+
+## 6. Suite `v0.1.41-beta` (Zero-Sound-Change DSP/UI Optimization & Phase Rotator Retirement) + Studio `v0.0.36` (New App Icon)
+- **`fruity-wavetable-suite v0.1.41-beta`:**
+  - **Retired `Fruity Phase Rotator` & `Fruity Phase Rotator Dev`** from CMake build targets, installers (`install_mac.sh`, `install.ps1`, `install_remote.ps1`, `install_to_fl2026.ps1`), and FL Studio 2026 / Plugin Database (source archived on disk for future redesign). Active bundle: **5 Release + 5 Dev = 10 plugins**.
+  - **Hardware FTZ/DAZ + Compiler Flags:** `src/dsp/DspFastMath.hpp` RAII `ScopedFlushDenormals` (`FPCR.FZ` on ARM64, `MXCSR FTZ|DAZ` on x86_64) in `Gen_Render`/`Eff_Render` of active non-frozen plugins; `-fno-math-errno -fno-trapping-math -ffp-contract=fast` on macOS.
+  - **`VFX Wavetable`:** `BandlimitedMipSelector` + `sampleBandlimitedFixedMip()` on `WavetableData` & `SharedWavetableBlob` (`0.0` null diff), plus neutral-warp fast path in `OscillatorEngine`.
+  - **`VFX Warp Distortion`:** Block-precomputed `WarpPrecomp` + `EvaluateDistortionWaveshaperFast` / `ApplyPhaseWarpsFast` (`maxShaperDiff=1.19e-7`, `maxPhaseDiff=5.96e-8`, `maxFreqRelDiff=9.87e-7`), skip delay/YIN in direct oscillator mode, skip 8-pole Hilbert when `rmSelf == 0`.
+  - **`Multiband Dynamics`:** Double-written contiguous Linear-Phase FIR ring + **ARM64 NEON / x86_64 SSE2** 128-tap symmetric SIMD dot product (`reconErr=5.96e-8`), hoisted `log2` detector calls outside sample loop, and sustained-silence fast-path (`silenceMax=3.60e-19`).
+  - **macOS Plugin UI:** Cached `CGColorSpaceCreateDeviceRGB()`, `kCGInterpolationNone` at exact 1:1 Retina, and 60 Hz idle visualizer repaint cap (`FruityPhatPlugin` & `FruityWrapPlugin`).
+  - **Apple Silicon M1 Real-Time CPU Bench (2.0 s @ 48 kHz / 256):** `WT(96osc) = 4.51%`, `Warp(2xOS) = 0.95%`, `MBD(LR4) = 0.69%`, `MBD(LIN SIMD) = 0.74%`.
+  - **Frozen rule respected:** `FrozenUnisonDsp.hpp` & `FrozenLayoutEmbed.hpp` untouched.
+- **`fruity-ui-studio v0.0.36`:**
+  - Added official custom app icon across all platforms: `assets/icons/FruityUIStudio.icns` (macOS bundle `CFBundleIconFile`), `assets/icons/FruityUIStudio.ico` + `cmake/app_icon.rc` (Windows), and runtime `SDL_SetWindowIcon` from `assets/icons/FruityUIStudio.png`.
+  - Removed retired `fruity_phase_rotator` from `Project::openSuiteDirectory()` and `ActionRegistry`.
+
+

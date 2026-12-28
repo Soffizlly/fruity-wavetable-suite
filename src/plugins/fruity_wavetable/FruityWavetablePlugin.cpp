@@ -1,4 +1,5 @@
 #include "FruityWavetablePlugin.hpp"
+#include "../../dsp/DspFastMath.hpp"
 #include "../../ui/layout/LayoutJson.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
@@ -774,6 +775,7 @@ void _stdcall FruityWavetablePlugin::Eff_Render(PWAV32FS, PWAV32FS, int) {}
 
 void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length) {
     if (!DestBuffer || Length <= 0) return;
+    dsp::ScopedFlushDenormals ftzGuard;
     if (m_host && !m_inPatcher) {
         Length = 0;
         return;

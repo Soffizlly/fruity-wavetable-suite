@@ -167,6 +167,331 @@ inline float wrapPhase01(float p) noexcept {
     return (p >= 1.0f) ? 0.0f : ((p < 0.0f) ? 0.0f : p);
 }
 
+// Precomputed block-invariant coefficients for zero-pow / zero-constant-tanh inner loops.
+struct WarpPrecomp {
+    // Phase warp precomputations
+    float asymPivot = 0.5f, asymInvPivot = 2.0f, asymInvRem = 2.0f;
+    float bendExp = 1.0f, bendHalfExp = 0.5f, bendN0 = 0.0f, bendInvNorm = 1.0f;
+    float pwmActiveW = 1.0f, pwmInvActiveW = 1.0f;
+    float mirrorSplit = 1.0f, mirrorInvSplit = 1.0f, mirrorInvRem = 1.0f;
+    float formantScale = 1.0f, formantWinAmt = 0.0f;
+    float syncRatio = 1.0f, syncWinAmt = 0.0f;
+    float quantS0 = 2.0f, quantS1 = 3.0f, quantFrac = 0.0f, quantInvS0 = 0.5f, quantInvS1 = 1.0f / 3.0f;
+    float fmFromIdx = 0.0f, fmSelfIdx = 0.0f;
+
+    // Waveshaper precomputations
+    float drive = 0.0f, shape = 0.5f, bias = 0.0f, preGain = 1.0f;
+    float tubePosMul = 1.0f, tubeNegMul = 1.0f, tubeDc = 0.0f, tubeComp = 1.0f;
+    float hardCeil = 1.0f, hardInvCeil = 1.0f, hardDcScaled = 0.0f;
+    float sinePhaseMul = 1.0f, sineDcScaled = 0.0f, sineWet = 0.0f;
+    float linFoldGain = 1.0f, linDcScaled = 0.0f;
+    float diodeFwdMul = 1.0f, diodeRevCeil = 0.72f, diodeInvRevCeil = 1.0f / 0.72f, diodeDcOffset = 0.0f;
+    float rectAmt = 0.25f, rectDriveGain = 1.0f;
+    float chebDriveGain = 1.0f, chebBias = 0.0f, chebDcOffset = 0.0f;
+    float dispSoftGain = 1.0f, dispSoftDc = 0.0f;
+    float crushLevels = 128.0f, crushInvLevels = 1.0f / 128.0f;
+
+    bool hasDistStage = false;
+
+    static float triFoldScalar(float v) noexcept {
+        float t = (v + 1.0f) * 0.25f;
+        t -= std::floor(t);
+        return (t < 0.5f) ? (4.0f * t - 1.0f) : (3.0f - 4.0f * t);
+    }
+
+    static WarpPrecomp Build(const WarpParams& wp) noexcept {
+        constexpr float kPi = 3.14159265358979323846f;
+        constexpr float kEps = 1e-4f;
+        WarpPrecomp pc;
+        if (!wp.enabled) return pc;
+
+        if (std::fabs(wp.asym) > kEps) {
+            pc.asymPivot = std::clamp(0.5f - 0.46f * wp.asym, 0.03f, 0.97f);
+            pc.asymInvPivot = 0.5f / pc.asymPivot;
+            pc.asymInvRem = 0.5f / (1.0f - pc.asymPivot);
+        }
+        if (std::fabs(wp.bend) > kEps) {
+            pc.bendExp = std::pow(3.5f, wp.bend);
+            if (pc.bendExp < 1.0f) {
+                constexpr float kReg2 = 0.0036f;
+                pc.bendHalfExp = 0.5f * pc.bendExp;
+                pc.bendN0 = std::pow(kReg2, pc.bendHalfExp);
+                const float n1 = std::pow(1.0f + kReg2, pc.bendHalfExp);
+                pc.bendInvNorm = 1.0f / std::max(1e-5f, n1 - pc.bendN0);
+            }
+        }
+        if (wp.pwm > kEps) {
+            pc.pwmActiveW = std::max(0.03f, 1.0f - 0.96f * wp.pwm);
+            pc.pwmInvActiveW = 1.0f / pc.pwmActiveW;
+        }
+        if (wp.mirror > kEps) {
+            pc.mirrorSplit = 1.0f - 0.5f * std::clamp(wp.mirror, 0.0f, 1.0f);
+            pc.mirrorInvSplit = 1.0f / pc.mirrorSplit;
+            pc.mirrorInvRem = 1.0f / std::max(1e-3f, 1.0f - pc.mirrorSplit);
+        }
+        if (std::fabs(wp.formant) > kEps) {
+            pc.formantScale = std::pow(2.0f, 2.2f * wp.formant);
+            pc.formantWinAmt = std::min(1.0f, std::fabs(wp.formant) * 40.0f);
+        }
+        if (wp.sync > kEps) {
+            pc.syncRatio = 1.0f + 15.0f * (wp.sync * wp.sync);
+            pc.syncWinAmt = std::min(1.0f, wp.sync * 25.0f);
+        }
+        if (wp.quantize > kEps) {
+            const float inv = 1.0f - wp.quantize;
+            const float rawSteps = std::max(2.0f, 2.0f + 62.0f * inv * inv * inv);
+            pc.quantS0 = std::floor(rawSteps);
+            pc.quantS1 = pc.quantS0 + 1.0f;
+            pc.quantFrac = rawSteps - pc.quantS0;
+            pc.quantInvS0 = 1.0f / pc.quantS0;
+            pc.quantInvS1 = 1.0f / pc.quantS1;
+        }
+        if (wp.hasExternalFrom && wp.fmFrom > kEps) {
+            pc.fmFromIdx = 2.2f * wp.fmFrom * wp.fmFrom;
+        }
+        if (wp.fmSelf > kEps) {
+            pc.fmSelfIdx = 0.62f * wp.fmSelf * wp.fmSelf;
+        }
+
+        pc.hasDistStage = wp.hasActiveDistortionStage();
+        if (wp.distMode != WarpDistortionMode::Off) {
+            const float drive = std::clamp(wp.distDrive, 0.0f, 1.0f);
+            const float shape = std::clamp(wp.distShape, 0.0f, 1.0f);
+            const float bias  = std::clamp(wp.distBias, -1.0f, 1.0f) * 0.65f;
+            const float preGain = 1.0f + 23.0f * (drive * drive * 0.78f + drive * 0.22f);
+            pc.drive = drive;
+            pc.shape = shape;
+            pc.bias = bias;
+            pc.preGain = preGain;
+
+            const float asymK = 0.18f + 0.42f * shape;
+            pc.tubePosMul = 1.0f + asymK * 0.35f;
+            pc.tubeNegMul = 1.0f - asymK * 0.25f;
+            pc.tubeDc = std::tanh(bias * ((bias >= 0.0f) ? pc.tubePosMul : pc.tubeNegMul));
+            const float comp = 1.0f / std::max(0.55f, std::tanh(preGain * 0.65f));
+            pc.tubeComp = std::min(1.35f, comp * 0.92f);
+
+            pc.hardCeil = std::max(0.18f, 1.0f - 0.55f * shape);
+            pc.hardInvCeil = 1.0f / pc.hardCeil;
+            pc.hardDcScaled = (std::clamp(bias, -pc.hardCeil, pc.hardCeil) * pc.hardInvCeil) * 0.85f;
+
+            const float foldMult = 1.0f + (1.5f + 5.5f * shape) * drive;
+            pc.sinePhaseMul = (0.5f * kPi) * (foldMult / std::max(1.0f, preGain * 0.42f));
+            pc.sineDcScaled = std::sin(bias * (0.5f * kPi)) * 0.7f;
+            pc.sineWet = std::min(1.0f, drive * 2.5f);
+
+            pc.linFoldGain = 1.0f + (2.0f + 9.0f * shape) * drive * drive + 1.5f * drive;
+            pc.linDcScaled = triFoldScalar(bias) * 0.75f;
+
+            pc.diodeFwdMul = 1.15f + 0.6f * shape;
+            pc.diodeRevCeil = std::max(0.22f, 0.72f - 0.48f * shape);
+            pc.diodeInvRevCeil = 1.0f / pc.diodeRevCeil;
+            pc.diodeDcOffset = 0.22f * drive * shape;
+
+            pc.rectAmt = std::clamp(0.25f + 0.75f * std::max(drive, shape), 0.0f, 1.0f);
+            pc.rectDriveGain = 1.0f + 5.0f * drive;
+
+            pc.chebDriveGain = 1.0f + 2.2f * drive;
+            pc.chebBias = bias * 0.4f;
+            pc.chebDcOffset = -0.45f * (1.0f - shape) + 0.45f * shape;
+
+            pc.dispSoftGain = 1.0f + 10.0f * drive;
+            pc.dispSoftDc = std::tanh(bias) * 0.8f;
+        }
+        if (wp.crush > kEps) {
+            const float inv = 1.0f - std::clamp(wp.crush, 0.0f, 1.0f);
+            pc.crushLevels = 1.5f + 126.5f * inv * inv * inv;
+            pc.crushInvLevels = 1.0f / pc.crushLevels;
+        }
+        return pc;
+    }
+};
+
+// Fast block-precomputed equivalent of EvaluateDistortionWaveshaper (zero pow / constant tanh in inner loop).
+inline float EvaluateDistortionWaveshaperFast(float x, const WarpParams& wp, const WarpPrecomp& pc) noexcept {
+    if (!wp.enabled) return x;
+    float y = x;
+
+    if (wp.distMode != WarpDistortionMode::Off) {
+        const float u = y * pc.preGain + pc.bias;
+        switch (wp.distMode) {
+            case WarpDistortionMode::TubeSat: {
+                const float sat = (u >= 0.0f) ? std::tanh(u * pc.tubePosMul) : std::tanh(u * pc.tubeNegMul);
+                y = (sat - pc.tubeDc) * pc.tubeComp;
+                break;
+            }
+            case WarpDistortionMode::HardClip: {
+                const float clipped = std::clamp(u, -pc.hardCeil, pc.hardCeil) * pc.hardInvCeil;
+                y = clipped - pc.hardDcScaled;
+                break;
+            }
+            case WarpDistortionMode::SineFold: {
+                const float folded = std::sin(u * pc.sinePhaseMul);
+                y = (1.0f - pc.sineWet) * x + pc.sineWet * (folded - pc.sineDcScaled);
+                break;
+            }
+            case WarpDistortionMode::LinearFold: {
+                y = WarpPrecomp::triFoldScalar(y * pc.linFoldGain + pc.bias) - pc.linDcScaled;
+                break;
+            }
+            case WarpDistortionMode::AsymDiode: {
+                const float raw = (u >= 0.0f)
+                    ? std::tanh(u * pc.diodeFwdMul)
+                    : (pc.diodeRevCeil * std::tanh(u * pc.diodeInvRevCeil));
+                y = raw - pc.diodeDcOffset;
+                break;
+            }
+            case WarpDistortionMode::FullRectify: {
+                const float driven = std::tanh(y * pc.rectDriveGain + pc.bias);
+                const float rect = 2.0f * std::fabs(driven) - 0.85f;
+                y = (1.0f - pc.rectAmt) * driven + pc.rectAmt * rect;
+                break;
+            }
+            case WarpDistortionMode::Chebyshev: {
+                const float c = std::clamp(y * pc.chebDriveGain + pc.chebBias, -1.0f, 1.0f);
+                const float c2 = c * c;
+                const float t2 = 2.0f * c2 - 1.0f;
+                const float t3 = c * (4.0f * c2 - 3.0f);
+                const float t4 = 8.0f * c2 * c2 - 8.0f * c2 + 1.0f;
+                const float t5 = c * (16.0f * c2 * c2 - 20.0f * c2 + 5.0f);
+                const float oddMix  = (1.0f - pc.shape) * t3 + pc.shape * t5;
+                const float evenMix = ((1.0f - pc.shape) * t2 + pc.shape * t4) * 0.45f;
+                const float wet = 0.72f * oddMix + 0.28f * (evenMix - pc.chebDcOffset);
+                y = (1.0f - pc.drive) * y + pc.drive * std::clamp(wet, -1.2f, 1.2f);
+                break;
+            }
+            case WarpDistortionMode::Dispersive:
+            case WarpDistortionMode::ScreamBP: {
+                y = std::tanh(y * pc.dispSoftGain + pc.bias) - pc.dispSoftDc;
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    if (wp.crush > 1e-4f) {
+        y = std::round(y * pc.crushLevels) * pc.crushInvLevels;
+    }
+
+    return std::clamp(y, -1.45f, 1.45f);
+}
+
+// Fast block-precomputed equivalent of ApplyPhaseWarps (eliminates per-sample pow() on BEND & FORMANT).
+inline WarpedPhaseResult ApplyPhaseWarpsFast(
+    float rawPhase,
+    const WarpParams& wp,
+    const WarpPrecomp& pc,
+    float extModSample,
+    float selfPrevFilteredSample) noexcept
+{
+    WarpedPhaseResult res;
+    float p = wrapPhase01(rawPhase);
+    float window = 1.0f;
+    float slope = 1.0f;
+
+    if (!wp.enabled) {
+        res.phase = p;
+        return res;
+    }
+
+    constexpr float kEps = 1e-4f;
+    constexpr float kPi = 3.14159265358979323846f;
+
+    if (std::fabs(wp.asym) > kEps) {
+        if (p < pc.asymPivot) {
+            p *= pc.asymInvPivot;
+            slope *= pc.asymInvPivot;
+        } else {
+            p = 0.5f + (p - pc.asymPivot) * pc.asymInvRem;
+            slope *= pc.asymInvRem;
+        }
+    }
+
+    if (std::fabs(wp.bend) > kEps) {
+        const bool firstHalf = (p < 0.5f);
+        const float u = firstHalf ? (1.0f - 2.0f * p) : (2.0f * p - 1.0f);
+        float shaped = u;
+        float localSlope = 1.0f;
+        if (pc.bendExp >= 1.0f) {
+            shaped = std::pow(u, pc.bendExp);
+            localSlope = pc.bendExp * std::pow(std::max(1e-3f, u), pc.bendExp - 1.0f);
+        } else {
+            constexpr float kReg2 = 0.0036f;
+            const float u2 = u * u + kReg2;
+            shaped = (std::pow(u2, pc.bendHalfExp) - pc.bendN0) * pc.bendInvNorm;
+            localSlope = (pc.bendExp * u * std::pow(u2, pc.bendHalfExp - 1.0f)) * pc.bendInvNorm;
+        }
+        p = firstHalf ? (0.5f * (1.0f - shaped)) : (0.5f * (1.0f + shaped));
+        slope *= std::max(1.0f, localSlope);
+    }
+
+    if (wp.pwm > kEps) {
+        if (p < pc.pwmActiveW) {
+            p *= pc.pwmInvActiveW;
+            slope *= pc.pwmInvActiveW;
+        } else {
+            p = 0.9995f;
+        }
+    }
+
+    if (wp.mirror > kEps) {
+        if (p < pc.mirrorSplit) {
+            p *= pc.mirrorInvSplit;
+            slope *= pc.mirrorInvSplit;
+        } else {
+            p = (1.0f - p) * pc.mirrorInvRem;
+            slope *= pc.mirrorInvRem;
+        }
+    }
+
+    if (std::fabs(wp.formant) > kEps) {
+        const float centered = (p - 0.5f) * pc.formantScale + 0.5f;
+        const float edgeDist = std::min(rawPhase, 1.0f - rawPhase);
+        const float tukey = (edgeDist < 0.12f)
+            ? (0.5f - 0.5f * std::cos(kPi * (edgeDist * (1.0f / 0.12f))))
+            : 1.0f;
+        window *= (1.0f - pc.formantWinAmt) + pc.formantWinAmt * tukey;
+        p = centered;
+        slope *= std::max(1.0f, pc.formantScale);
+    }
+
+    if (wp.sync > kEps) {
+        float syncTukey = 1.0f;
+        if (rawPhase < 0.06f) {
+            syncTukey = 0.5f - 0.5f * std::cos(kPi * (rawPhase * (1.0f / 0.06f)));
+        } else if (rawPhase > 0.90f) {
+            syncTukey = 0.5f + 0.5f * std::cos(kPi * ((rawPhase - 0.90f) * 10.0f));
+        }
+        window *= (1.0f - pc.syncWinAmt) + pc.syncWinAmt * syncTukey;
+        p *= pc.syncRatio;
+        slope *= pc.syncRatio;
+    }
+
+    p = wrapPhase01(p);
+
+    if (wp.quantize > kEps) {
+        const float p0 = std::floor(p * pc.quantS0) * pc.quantInvS0;
+        const float p1 = std::floor(p * pc.quantS1) * pc.quantInvS1;
+        p = p0 + (p1 - p0) * pc.quantFrac;
+    }
+
+    if (wp.hasExternalFrom && wp.fmFrom > kEps) {
+        p = wrapPhase01(p + pc.fmFromIdx * extModSample);
+        slope *= (1.0f + 3.0f * pc.fmFromIdx);
+    }
+
+    if (wp.fmSelf > kEps) {
+        p = wrapPhase01(p + pc.fmSelfIdx * selfPrevFilteredSample);
+        slope *= (1.0f + 2.5f * pc.fmSelfIdx);
+    }
+
+    res.phase = p;
+    res.windowGain = window;
+    res.freqScale = std::min(slope, 32.0f);
+    return res;
+}
+
 // Pure stateless nonlinear waveshaper & bitcrusher kernel (shared by 2x-oversampled real-time DSP AND live 2D/3D UI waveform preview!)
 inline float EvaluateDistortionWaveshaper(float x, const WarpParams& wp) noexcept {
     if (!wp.enabled) return x;

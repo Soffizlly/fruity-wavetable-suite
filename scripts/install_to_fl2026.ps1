@@ -16,13 +16,11 @@ $Plugins = @(
     @{ Dll = "VFX Unison_x64.dll";                 Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Unison";                Name = "VFX Unison";                 Optional = $false },
     @{ Dll = "Fruity Unison (Legacy)_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)";     Optional = $false },
     @{ Dll = "Multiband Dynamics_x64.dll";         Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";         Optional = $false },
-    @{ Dll = "Fruity Phase Rotator_x64.dll";       Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Phase Rotator";      Name = "Fruity Phase Rotator";       Optional = $false },
     @{ Dll = "VFX Wavetable Dev_x64.dll";          Dest = Join-Path $FLRoot "Plugins\Fruity\Generators\VFX Wavetable Dev";      Name = "VFX Wavetable Dev";          Optional = $true  },
     @{ Dll = "VFX Warp Distortion Dev_x64.dll";    Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Warp Distortion Dev";   Name = "VFX Warp Distortion Dev";    Optional = $true  },
     @{ Dll = "VFX Unison Dev_x64.dll";             Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Unison Dev";            Name = "VFX Unison Dev";             Optional = $true  },
     @{ Dll = "Fruity Unison (Legacy) Dev_x64.dll"; Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison (Legacy) Dev";Name = "Fruity Unison (Legacy) Dev"; Optional = $true  },
-    @{ Dll = "Multiband Dynamics Dev_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics Dev";    Name = "Multiband Dynamics Dev";     Optional = $true  },
-    @{ Dll = "Fruity Phase Rotator Dev_x64.dll";   Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Phase Rotator Dev";  Name = "Fruity Phase Rotator Dev";   Optional = $true  }
+    @{ Dll = "Multiband Dynamics Dev_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics Dev";    Name = "Multiband Dynamics Dev";     Optional = $true  }
 )
 
 foreach ($p in $Plugins) {
@@ -44,7 +42,7 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode). Close FL Studio first if DLLs are locked."
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.40 beta into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.41 beta into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 
@@ -58,7 +56,9 @@ foreach ($legacySub in @(
     "Plugins\Fruity\Effects\Fruity Warp Distortion",
     "Plugins\Fruity\Effects\Fruity Warp Distortion Dev",
     "Plugins\Fruity\Effects\Fruity Unison",
-    "Plugins\Fruity\Effects\Fruity Unison Dev"
+    "Plugins\Fruity\Effects\Fruity Unison Dev",
+    "Plugins\Fruity\Effects\Fruity Phase Rotator",
+    "Plugins\Fruity\Effects\Fruity Phase Rotator Dev"
 )) {
     $oldDir = Join-Path $FLRoot $legacySub
     if (Test-Path $oldDir) {
@@ -97,7 +97,7 @@ $sharedData = (Get-ItemProperty -Path "HKCU:\Software\Image-Line\Shared\Paths" -
 if (-not $sharedData) { $sharedData = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Image-Line" }
 $dbRoot = Join-Path $sharedData "FL Studio\Presets\Plugin database"
 if (Test-Path $dbRoot) {
-    foreach ($stalePat in @("Fruity Phat.*", "VIMH.*", "Fruity Wrap.*", "Fruity Wavetable.*", "Fruity Wavetable Dev.*", "Fruity Warp Distortion.*", "Fruity Warp Distortion Dev.*", "Fruity Unison.*", "Fruity Unison Dev.*")) {
+    foreach ($stalePat in @("Fruity Phat.*", "VIMH.*", "Fruity Wrap.*", "Fruity Wavetable.*", "Fruity Wavetable Dev.*", "Fruity Warp Distortion.*", "Fruity Warp Distortion Dev.*", "Fruity Unison.*", "Fruity Unison Dev.*", "Fruity Phase Rotator.*", "Fruity Phase Rotator Dev.*")) {
         Get-ChildItem -Path $dbRoot -Recurse -Force -Filter $stalePat -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
     function New-NativeFruityFstBytes([string]$Name, [bool]$IsGen) {
@@ -185,4 +185,4 @@ if (Test-Path $dbRoot) {
     Write-Host "`nZero-scan registered $regCount plugins into FL Studio Plugin Database (no rescan needed)!" -ForegroundColor Green
 }
 
-Write-Host "`nDone! Restart FL Studio to use v0.1.40 beta immediately (0 scan time)." -ForegroundColor Cyan
+Write-Host "`nDone! Restart FL Studio to use v0.1.41 beta immediately (0 scan time)." -ForegroundColor Cyan

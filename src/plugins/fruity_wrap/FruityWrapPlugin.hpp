@@ -249,6 +249,7 @@ private:
     bool m_lastIdleScopeActive = false;
 
     int m_hoveredParam = -1;
+    uint64_t m_lastIdleRepaintMs = 0;
     int m_hoveredPolaritySlot = -1;
     int m_draggingParam = -1;
     int m_dragStartY = 0;

@@ -6,6 +6,12 @@
 #include <cstdint>
 #include <cstring>
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#elif defined(__SSE2__) || defined(_M_X64)
+#include <immintrin.h>
+#endif
+
 namespace fwt::dsp {
 
 enum class CrossoverSlope : int {
@@ -268,34 +274,94 @@ public:
             return;
         }
 
-        // Linear-Phase Complementary Symmetric FIR Mode (exact bit-perfect reconstruction!)
+        // Linear-Phase Complementary Symmetric FIR Mode (double-written contiguous ring + ARM64 NEON / x86_64 SSE2!)
         m_firRing[0][m_firWritePos] = inL;
+        m_firRing[0][m_firWritePos + kFirRingSize] = inL;
         m_firRing[1][m_firWritePos] = inR;
+        m_firRing[1][m_firWritePos + kFirRingSize] = inR;
 
         const int centerIdx = (m_firWritePos - kLinearFirLatency) & kFirRingMask;
-        const float delayedL = m_firRing[0][centerIdx];
-        const float delayedR = m_firRing[1][centerIdx];
+        // Shift center into the upper half when centerIdx < kLinearFirLatency so [centerIdx - 128 .. centerIdx + 128] is 100% contiguous!
+        const int cPos = (centerIdx < kLinearFirLatency) ? (centerIdx + kFirRingSize) : centerIdx;
+        const float* rL = m_firRing[0].data() + cPos;
+        const float* rR = m_firRing[1].data() + cPos;
+        const float delayedL = rL[0];
+        const float delayedR = rR[0];
 
         float lpLowL  = delayedL * m_firHalfLow[0];
         float lpLowR  = delayedR * m_firHalfLow[0];
         float lpHighL = delayedL * m_firHalfHigh[0];
         float lpHighR = delayedR * m_firHalfHigh[0];
 
-        const auto& ringL = m_firRing[0];
-        const auto& ringR = m_firRing[1];
-
-        for (int k = 1; k <= kLinearFirLatency; ++k) {
-            const int idxA = (centerIdx - k) & kFirRingMask;
-            const int idxB = (centerIdx + k) & kFirRingMask;
-            const float sumL = ringL[idxA] + ringL[idxB];
-            const float sumR = ringR[idxA] + ringR[idxB];
-            const float hLow  = m_firHalfLow[k];
-            const float hHigh = m_firHalfHigh[k];
-            lpLowL  += sumL * hLow;
-            lpLowR  += sumR * hLow;
-            lpHighL += sumL * hHigh;
-            lpHighR += sumR * hHigh;
+#if defined(__aarch64__)
+        float32x4_t accLL = vdupq_n_f32(0.0f);
+        float32x4_t accLR = vdupq_n_f32(0.0f);
+        float32x4_t accHL = vdupq_n_f32(0.0f);
+        float32x4_t accHR = vdupq_n_f32(0.0f);
+        const float* hLo = m_firHalfLow.data();
+        const float* hHi = m_firHalfHigh.data();
+        for (int k = 1; k <= kLinearFirLatency; k += 4) {
+            const float32x4_t pL = vld1q_f32(rL + k);
+            const float32x4_t pR = vld1q_f32(rR + k);
+            const float32x4_t mLraw = vld1q_f32(rL - k - 3);
+            const float32x4_t mRraw = vld1q_f32(rR - k - 3);
+            const float32x4_t mL = vrev64q_f32(mLraw);
+            const float32x4_t mR = vrev64q_f32(mRraw);
+            const float32x4_t mLrev = vcombine_f32(vget_high_f32(mL), vget_low_f32(mL));
+            const float32x4_t mRrev = vcombine_f32(vget_high_f32(mR), vget_low_f32(mR));
+            const float32x4_t sL = vaddq_f32(pL, mLrev);
+            const float32x4_t sR = vaddq_f32(pR, mRrev);
+            const float32x4_t wLo = vld1q_f32(hLo + k);
+            const float32x4_t wHi = vld1q_f32(hHi + k);
+            accLL = vfmaq_f32(accLL, sL, wLo);
+            accLR = vfmaq_f32(accLR, sR, wLo);
+            accHL = vfmaq_f32(accHL, sL, wHi);
+            accHR = vfmaq_f32(accHR, sR, wHi);
         }
+        lpLowL  += vaddvq_f32(accLL);
+        lpLowR  += vaddvq_f32(accLR);
+        lpHighL += vaddvq_f32(accHL);
+        lpHighR += vaddvq_f32(accHR);
+#elif defined(__SSE2__) || defined(_M_X64)
+        __m128 accLL = _mm_setzero_ps();
+        __m128 accLR = _mm_setzero_ps();
+        __m128 accHL = _mm_setzero_ps();
+        __m128 accHR = _mm_setzero_ps();
+        const float* hLo = m_firHalfLow.data();
+        const float* hHi = m_firHalfHigh.data();
+        for (int k = 1; k <= kLinearFirLatency; k += 4) {
+            const __m128 pL = _mm_loadu_ps(rL + k);
+            const __m128 pR = _mm_loadu_ps(rR + k);
+            const __m128 mL = _mm_shuffle_ps(_mm_loadu_ps(rL - k - 3), _mm_loadu_ps(rL - k - 3), _MM_SHUFFLE(0, 1, 2, 3));
+            const __m128 mR = _mm_shuffle_ps(_mm_loadu_ps(rR - k - 3), _mm_loadu_ps(rR - k - 3), _MM_SHUFFLE(0, 1, 2, 3));
+            const __m128 sL = _mm_add_ps(pL, mL);
+            const __m128 sR = _mm_add_ps(pR, mR);
+            const __m128 wLo = _mm_loadu_ps(hLo + k);
+            const __m128 wHi = _mm_loadu_ps(hHi + k);
+            accLL = _mm_add_ps(accLL, _mm_mul_ps(sL, wLo));
+            accLR = _mm_add_ps(accLR, _mm_mul_ps(sR, wLo));
+            accHL = _mm_add_ps(accHL, _mm_mul_ps(sL, wHi));
+            accHR = _mm_add_ps(accHR, _mm_mul_ps(sR, wHi));
+        }
+        auto hsum4 = [](__m128 v) noexcept -> float {
+            __m128 s = _mm_add_ps(v, _mm_movehl_ps(v, v));
+            s = _mm_add_ss(s, _mm_shuffle_ps(s, s, 1));
+            return _mm_cvtss_f32(s);
+        };
+        lpLowL  += hsum4(accLL);
+        lpLowR  += hsum4(accLR);
+        lpHighL += hsum4(accHL);
+        lpHighR += hsum4(accHR);
+#else
+        for (int k = 1; k <= kLinearFirLatency; ++k) {
+            const float sumL = rL[-k] + rL[k];
+            const float sumR = rR[-k] + rR[k];
+            lpLowL  += sumL * m_firHalfLow[k];
+            lpLowR  += sumR * m_firHalfLow[k];
+            lpHighL += sumL * m_firHalfHigh[k];
+            lpHighR += sumR * m_firHalfHigh[k];
+        }
+#endif
 
         outBandsL[0] = lpLowL;
         outBandsL[1] = lpHighL - lpLowL;
@@ -327,7 +393,8 @@ private:
     // Folded half-kernels h[0 .. kLinearFirLatency] (h[0] = center tap, h[k] = tap at +/-k)
     std::array<float, kLinearFirLatency + 1> m_firHalfLow{};
     std::array<float, kLinearFirLatency + 1> m_firHalfHigh{};
-    std::array<float, kFirRingSize> m_firRing[2]{};
+    // Double-written ring buffer so [center - 128 .. center + 128] is 100% contiguous for NEON/SSE2!
+    std::array<float, kFirRingSize * 2> m_firRing[2]{};
     int m_firWritePos = 0;
 
     static void buildLinearFirKernel(

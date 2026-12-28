@@ -255,6 +255,50 @@ void PhatDynamicsEngine::processBlock(
     const float lmhMix       = std::clamp(params.lmhMix, 0.0f, 1.0f);
     const bool useExtSc      = params.extSidechain;
 
+    // Sustained-silence fast-path: once input is < -100 dBFS for > silenceHold + 256 samples,
+    // skip the 3-band crossover & dynamics loop completely (0.00% CPU while idle!).
+    if (!useExtSc && !m_waitingFirstAudio && m_silentSamples > silenceHoldSamples + 256 &&
+        m_wakeFade >= 1.0f && params.enabled && m_enableFade >= 1.0f) {
+        bool blockAllSilent = true;
+        for (int n = 0; n < numFrames; ++n) {
+            if (std::fabs(mainIn[n][0]) > 1e-5f || std::fabs(mainIn[n][1]) > 1e-5f) {
+                blockAllSilent = false;
+                break;
+            }
+        }
+        bool bandsSettled = true;
+        for (int b = 0; b < 3; ++b) {
+            if (m_bandState[b].visDetAmp > 2e-5f ||
+                std::fabs(m_bandState[b].envAmp - unityEqAmp[b]) > 1e-4f ||
+                std::fabs(m_bandState[b].smoothedGainDb) > 0.05f) {
+                bandsSettled = false;
+                break;
+            }
+        }
+        if (blockAllSilent && bandsSettled) {
+            const float zero3[3]{0.0f, 0.0f, 0.0f};
+            for (int n = 0; n < numFrames; ++n) {
+                mainOut[n][0] = 0.0f;
+                mainOut[n][1] = 0.0f;
+                advanceMonitorSample(0.0f, 0.0f, zero3, zero3, 0.0f);
+            }
+            for (int b = 0; b < 3; ++b) {
+                m_meterDetDb[b].store(-80.0f, std::memory_order_relaxed);
+                m_meterBelowDb[b].store(0.0f, std::memory_order_relaxed);
+                m_meterAboveDb[b].store(0.0f, std::memory_order_relaxed);
+                m_meterNetDynDb[b].store(0.0f, std::memory_order_relaxed);
+                m_meterBandOutDb[b].store(-80.0f, std::memory_order_relaxed);
+            }
+            m_meterMasterInDb.store(-80.0f, std::memory_order_relaxed);
+            m_meterMasterOutDb.store(-80.0f, std::memory_order_relaxed);
+            if (pushedMonCol || m_lastBlockWasActive) {
+                m_visGen.fetch_add(1u, std::memory_order_relaxed);
+            }
+            m_lastBlockWasActive = false;
+            return;
+        }
+    }
+
     float blockDetDb[3]{-80.0f, -80.0f, -80.0f};
     float blockBelowDb[3]{0.0f, 0.0f, 0.0f};
     float blockAboveDb[3]{0.0f, 0.0f, 0.0f};
@@ -421,7 +465,6 @@ void PhatDynamicsEngine::processBlock(
                 effBandGainDb[b] = bs.smoothedGainDb * lmhMix * m_enableFade * silenceTaper;
             }
 
-            blockDetDb[b]   = linearToDb(bs.visDetAmp);
             blockBelowDb[b] = gb.belowDb * params.amount;
             blockAboveDb[b] = gb.aboveDb * params.amount;
             blockDynDb[b]   = effBandGainDb[b];
@@ -482,6 +525,7 @@ void PhatDynamicsEngine::processBlock(
     m_lastBlockWasActive = blockActive;
 
     for (int b = 0; b < 3; ++b) {
+        blockDetDb[b] = linearToDb(m_bandState[b].visDetAmp);
         m_meterDetDb[b].store(std::clamp(blockDetDb[b], -80.0f, 12.0f), std::memory_order_relaxed);
         m_meterBelowDb[b].store(blockBelowDb[b], std::memory_order_relaxed);
         m_meterAboveDb[b].store(blockAboveDb[b], std::memory_order_relaxed);

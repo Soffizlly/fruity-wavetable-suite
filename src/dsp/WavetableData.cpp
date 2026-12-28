@@ -368,31 +368,28 @@ float WavetableData::sampleSingleFrameCubic(int mip, int frame, float phase) con
     return ((c3 * frac + c2) * frac + c1) * frac + c0;
 }
 
-float WavetableData::sampleBandlimited(float wtPos, float phase, float normalizedFreq) const noexcept {
-    // Select mipmap octave based on instantaneous phase increment
-    float cyclesPerTable = std::max(1.0f, std::fabs(normalizedFreq) * static_cast<float>(kFrameSize));
-    float mipFloat = std::clamp(std::log2(cyclesPerTable), 0.0f, static_cast<float>(kNumMipLevels - 1));
-    int mip0 = static_cast<int>(mipFloat);
-    int mip1 = std::min(mip0 + 1, kNumMipLevels - 1);
-    float mipFrac = mipFloat - static_cast<float>(mip0);
-
-    float clampedPos = std::clamp(wtPos, 0.0f, 1.0f);
-    float frameFloat = clampedPos * static_cast<float>(m_numFrames - 1);
-    int f0 = static_cast<int>(frameFloat);
-    int f1 = std::min(f0 + 1, m_numFrames - 1);
-    float fFrac = frameFloat - static_cast<float>(f0);
+float WavetableData::sampleBandlimitedFixedMip(float wtPos, float phase, const BandlimitedMipSelector& sel) const noexcept {
+    const float clampedPos = std::clamp(wtPos, 0.0f, 1.0f);
+    const float frameFloat = clampedPos * static_cast<float>(m_numFrames - 1);
+    const int f0 = static_cast<int>(frameFloat);
+    const int f1 = std::min(f0 + 1, m_numFrames - 1);
+    const float fFrac = frameFloat - static_cast<float>(f0);
 
     auto evalMip = [&](int mip) noexcept {
-        float s0 = sampleSingleFrameCubic(mip, f0, phase);
+        const float s0 = sampleSingleFrameCubic(mip, f0, phase);
         if (f0 == f1 || fFrac < 1e-6f) return s0;
-        float s1 = sampleSingleFrameCubic(mip, f1, phase);
+        const float s1 = sampleSingleFrameCubic(mip, f1, phase);
         return s0 + (s1 - s0) * fFrac;
     };
 
-    float v0 = evalMip(mip0);
-    if (mip0 == mip1 || mipFrac < 1e-5f) return v0;
-    float v1 = evalMip(mip1);
-    return v0 + (v1 - v0) * mipFrac;
+    const float v0 = evalMip(sel.mip0);
+    if (sel.mip0 == sel.mip1 || sel.mipFrac < 1e-5f) return v0;
+    const float v1 = evalMip(sel.mip1);
+    return v0 + (v1 - v0) * sel.mipFrac;
+}
+
+float WavetableData::sampleBandlimited(float wtPos, float phase, float normalizedFreq) const noexcept {
+    return sampleBandlimitedFixedMip(wtPos, phase, BandlimitedMipSelector::FromNormalizedFreq(normalizedFreq));
 }
 
 float WavetableData::sampleDisplay(float wtPos, float phase) const noexcept {

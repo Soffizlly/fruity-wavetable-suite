@@ -149,14 +149,14 @@ struct MacBridge {
         const int physW = pw->m_canvas.physWidth();
         const int physH = pw->m_canvas.physHeight();
 
-        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        static CGColorSpaceRef s_rgbCs = CGColorSpaceCreateDeviceRGB();
         CGContextRef bmpCtx = CGBitmapContextCreate(
             pw->m_canvas.pixels(),
             static_cast<size_t>(physW),
             static_cast<size_t>(physH),
             8,
             static_cast<size_t>(physW) * 4,
-            cs,
+            s_rgbCs,
             static_cast<uint32_t>(kCGImageAlphaNoneSkipFirst) | static_cast<uint32_t>(kCGBitmapByteOrder32Little));
 
         if (bmpCtx) {
@@ -167,14 +167,16 @@ struct MacBridge {
                 // Flip CoreGraphics image draw Inside flipped NSView so top-down image renders upright!
                 CGContextTranslateCTM(ctx, 0.0, b.size.height);
                 CGContextScaleCTM(ctx, 1.0, -1.0);
-                CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+                const bool exact1to1 =
+                    (std::abs(physW - static_cast<int>(std::lround(b.size.width * backing))) <= 1) &&
+                    (std::abs(physH - static_cast<int>(std::lround(b.size.height * backing))) <= 1);
+                CGContextSetInterpolationQuality(ctx, exact1to1 ? kCGInterpolationNone : kCGInterpolationHigh);
                 CGContextDrawImage(ctx, CGRectMake(0, 0, b.size.width, b.size.height), img);
                 CGContextRestoreGState(ctx);
                 CGImageRelease(img);
             }
             CGContextRelease(bmpCtx);
         }
-        CGColorSpaceRelease(cs);
     }
 
     static NSPoint localPoint(NSView* v, NSEvent* ev) {

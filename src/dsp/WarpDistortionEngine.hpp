@@ -275,6 +275,28 @@ public:
         const bool useDirectOscCoupling = hasDirectVoices;
         const int subOff = (useDirectOscCoupling && directCtx) ? std::max(0, directCtx->subBlockOffset) : 0;
 
+        // Precompute block-invariant WarpPrecomp & mode flags once when params are settled!
+        WarpPrecomp blockPc = paramsSettled ? WarpPrecomp::Build(m_smoothWp) : WarpPrecomp{};
+        const auto computeFlags = [](const WarpParams& p, bool directOsc, bool& outPhaseOrAmp, float& outGeom, float& outFm, bool& outNeedYin) noexcept {
+            outPhaseOrAmp =
+                p.sync > 1e-4f || std::fabs(p.bend) > 1e-4f || std::fabs(p.formant) > 1e-4f ||
+                p.pwm > 1e-4f || std::fabs(p.asym) > 1e-4f || p.flip > 1e-4f ||
+                p.mirror > 1e-4f || p.quantize > 1e-4f || p.fmSelf > 1e-4f ||
+                p.amSelf > 1e-4f || p.rmSelf > 1e-4f ||
+                (p.hasExternalFrom && (p.fmFrom > 1e-4f || p.amFrom > 1e-4f || p.rmFrom > 1e-4f));
+            outGeom = std::max({
+                p.sync, std::fabs(p.bend), std::fabs(p.formant), p.pwm,
+                std::fabs(p.asym), p.mirror, p.quantize
+            });
+            outFm = std::max(p.fmSelf, p.hasExternalFrom ? p.fmFrom : 0.0f);
+            outNeedYin = (!directOsc) && (outGeom > 1e-4f || p.flip > 1e-4f);
+        };
+        bool blockHasPhaseOrAmp = false, blockNeedYin = false;
+        float blockGeom = 0.0f, blockFm = 0.0f;
+        if (paramsSettled) {
+            computeFlags(m_smoothWp, useDirectOscCoupling, blockHasPhaseOrAmp, blockGeom, blockFm, blockNeedYin);
+        }
+
         float directDeclickL = useDirectOscCoupling ? directCtx->voiceSnap->declickStartL : 0.0f;
         float directDeclickR = useDirectOscCoupling ? directCtx->voiceSnap->declickStartR : 0.0f;
         const float directDeclickDecay = useDirectOscCoupling ? directCtx->voiceSnap->declickDecay : 0.99f;
@@ -329,8 +351,10 @@ public:
             if (!paramsSettled) {
                 stepContinuousWarpParams(m_smoothStage1Wp, targetWp, smoothCoeff);
                 stepContinuousWarpParams(m_smoothWp, m_smoothStage1Wp, smoothCoeff);
+                blockPc = WarpPrecomp::Build(m_smoothWp);
             }
             const WarpParams& curWp = m_smoothWp;
+            const WarpPrecomp& curPc = blockPc;
             const float tBlock = static_cast<float>(n) * invFrames;
             const float svfA1        = cStart.svfA1    + tBlock * (cEnd.svfA1    - cStart.svfA1);
             const float svfA2        = cStart.svfA2    + tBlock * (cEnd.svfA2    - cStart.svfA2);
@@ -340,39 +364,34 @@ public:
             const float highTiltGain = cStart.highTilt + tBlock * (cEnd.highTilt - cStart.highTilt);
             const float decimRate    = cStart.decimRate + tBlock * (cEnd.decimRate - cStart.decimRate);
 
-            const bool hasPhaseOrAmpWarp =
-                curWp.sync > 1e-4f || std::fabs(curWp.bend) > 1e-4f || std::fabs(curWp.formant) > 1e-4f ||
-                curWp.pwm > 1e-4f || std::fabs(curWp.asym) > 1e-4f || curWp.flip > 1e-4f ||
-                curWp.mirror > 1e-4f || curWp.quantize > 1e-4f || curWp.fmSelf > 1e-4f ||
-                curWp.amSelf > 1e-4f || curWp.rmSelf > 1e-4f ||
-                (curWp.hasExternalFrom && (curWp.fmFrom > 1e-4f || curWp.amFrom > 1e-4f || curWp.rmFrom > 1e-4f));
-
-            const float geomWarpAmt = std::max({
-                curWp.sync, std::fabs(curWp.bend), std::fabs(curWp.formant), curWp.pwm,
-                std::fabs(curWp.asym), curWp.mirror, curWp.quantize
-            });
-            const float fmWarpAmt = std::max(curWp.fmSelf, curWp.hasExternalFrom ? curWp.fmFrom : 0.0f);
-            const bool needPitchTracker = (!useDirectOscCoupling) && (geomWarpAmt > 1e-4f || curWp.flip > 1e-4f);
+            bool hasPhaseOrAmpWarp = blockHasPhaseOrAmp;
+            float geomWarpAmt = blockGeom;
+            float fmWarpAmt = blockFm;
+            bool needPitchTracker = blockNeedYin;
+            if (!paramsSettled) {
+                computeFlags(curWp, useDirectOscCoupling, hasPhaseOrAmpWarp, geomWarpAmt, fmWarpAmt, needPitchTracker);
+            }
 
             const float dryL = srcStereo[n][0];
             const float dryR = srcStereo[n][1];
 
-            // Always update delay rings, anti-alias filter & YIN pitch buffer so switching modes is 100% click-free
-            m_delayL[m_writePos] = dryL;
-            m_delayR[m_writePos] = dryR;
-            m_aaLpL += m_aaLpAlpha * (dryL - m_aaLpL);
-            m_aaLpR += m_aaLpAlpha * (dryR - m_aaLpR);
-            m_delayLpL[m_writePos] = m_aaLpL;
-            m_delayLpR[m_writePos] = m_aaLpR;
-            const int curWritePos = m_writePos;
-            m_writePos = (m_writePos + 1) & kDelayBufMask;
+            int curWritePos = m_writePos;
+            if (!useDirectOscCoupling) {
+                // Keep delay rings, anti-alias filter & YIN pitch buffer warm in audio-domain mode for click-free sweeps
+                m_delayL[m_writePos] = dryL;
+                m_delayR[m_writePos] = dryR;
+                m_aaLpL += m_aaLpAlpha * (dryL - m_aaLpL);
+                m_aaLpR += m_aaLpAlpha * (dryR - m_aaLpR);
+                m_delayLpL[m_writePos] = m_aaLpL;
+                m_delayLpR[m_writePos] = m_aaLpR;
+                m_writePos = (m_writePos + 1) & kDelayBufMask;
 
-            pushYinSample(0.5f * (dryL + dryR), needPitchTracker);
-            // Smooth monotonic phase advance (ZERO hard mid-cycle phase snaps!)
-            m_smoothedPeriodSamples += m_periodSmoothAlpha * (m_trackedPeriodSamples - m_smoothedPeriodSamples);
-            m_cyclePhase += 1.0f / std::max(24.0f, m_smoothedPeriodSamples);
-            if (m_cyclePhase >= 1.0f) {
-                m_cyclePhase -= std::floor(m_cyclePhase);
+                pushYinSample(0.5f * (dryL + dryR), needPitchTracker);
+                m_smoothedPeriodSamples += m_periodSmoothAlpha * (m_trackedPeriodSamples - m_smoothedPeriodSamples);
+                m_cyclePhase += 1.0f / std::max(24.0f, m_smoothedPeriodSamples);
+                if (m_cyclePhase >= 1.0f) {
+                    m_cyclePhase -= std::floor(m_cyclePhase);
+                }
             }
 
             float warpedL = dryL;
@@ -436,7 +455,10 @@ public:
                     }
 
                     const float selfPrev = 0.5f * (m_directPrev1[vi][0] + m_directPrev2[vi][0]);
-                    WarpedPhaseResult wRes = ApplyPhaseWarps(rawP, voiceWp, extSample, selfPrev);
+                    const bool sameWp = (std::fabs(vs.voiceWarpMod) <= 1e-4f);
+                    WarpedPhaseResult wRes = sameWp
+                        ? ApplyPhaseWarpsFast(rawP, voiceWp, curPc, extSample, selfPrev)
+                        : ApplyPhaseWarps(rawP, voiceWp, extSample, selfPrev);
                     const float effFreq = vs.phaseInc * wRes.freqScale;
 
                     const float rawY = directCtx->wtBlob->sampleBandlimited(curWtPos, wRes.phase, effFreq) * wRes.windowGain;
@@ -511,7 +533,7 @@ public:
                             m_grainJumpL[g] = 0.0f;
                             m_grainJumpR[g] = 0.0f;
                         }
-                        const WarpedPhaseResult wr = ApplyPhaseWarps(phi[g], geomWp, 0.0f, 0.0f);
+                        const WarpedPhaseResult wr = ApplyPhaseWarpsFast(phi[g], geomWp, curPc, 0.0f, 0.0f);
                         const float baseDelay = 2.0f + m_grainPeriod[g] * (1.0f + phi[g] - wr.phase);
                         const float dL = std::clamp(baseDelay + fmOffL, 2.0f, maxDelay);
                         const float dR = std::clamp(baseDelay + fmOffR, 2.0f, maxDelay);
@@ -559,16 +581,15 @@ public:
                     baseR = (1.0f - fBlend) * dryR + fBlend * fmR;
                 }
 
-                // Always keep 8-pole Olli Niemitalo I/Q Hilbert network warm so sweeping RM Self off 0% never clicks!
-                float hiL = 0.0f, hqL = 0.0f, hiR = 0.0f, hqR = 0.0f;
-                processHilbertQuadrature(baseL, baseR, hiL, hqL, hiR, hqR);
-
+                // Skip 8-pole I/Q Hilbert network when RM Self is 0% (output is completely unused when rmSelf == 0!).
                 // True stereo amplitude warps (Flip, AM From, AM Self, RM From) + exact I/Q quadrature RM Self
                 WarpParams ampWp = curWp;
                 ampWp.rmSelf = 0.0f;
                 warpedL = ApplyAmplitudeWarps(baseL, m_cyclePhase, ampWp, extModL, 0.0f);
                 warpedR = ApplyAmplitudeWarps(baseR, m_cyclePhase, ampWp, extModR, 0.0f);
                 if (curWp.rmSelf > 1e-4f) {
+                    float hiL = 0.0f, hqL = 0.0f, hiR = 0.0f, hqR = 0.0f;
+                    processHilbertQuadrature(baseL, baseR, hiL, hqL, hiR, hqR);
                     const float qProdL = std::clamp(hiL * hqL * 1.41421356f, -1.5f, 1.5f);
                     const float qProdR = std::clamp(hiR * hqR * 1.41421356f, -1.5f, 1.5f);
                     warpedL = (1.0f - curWp.rmSelf) * warpedL + curWp.rmSelf * qProdL;
@@ -583,7 +604,7 @@ public:
             float wetL = warpedL;
             float wetR = warpedR;
 
-            if (curWp.hasActiveDistortionStage()) {
+            if (curPc.hasDistStage) {
                 // 2x Linear-Halfband Upsample (sub-samples s0 at t-0.5, s1 at t)
                 float osL[2] = {0.5f * (m_upPrevL + wetL), wetL};
                 float osR[2] = {0.5f * (m_upPrevR + wetR), wetR};
@@ -621,8 +642,8 @@ public:
                         xR = 0.30f * xR + 1.45f * v1R;
                     }
 
-                    osL[sub] = EvaluateDistortionWaveshaper(xL, curWp);
-                    osR[sub] = EvaluateDistortionWaveshaper(xR, curWp);
+                    osL[sub] = EvaluateDistortionWaveshaperFast(xL, curWp, curPc);
+                    osR[sub] = EvaluateDistortionWaveshaperFast(xR, curWp, curPc);
 
                     // Anti-aliasing low-pass before 2x decimation
                     m_downLpL += 0.54f * (osL[sub] - m_downLpL);

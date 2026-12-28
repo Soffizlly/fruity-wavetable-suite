@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fruity Wavetable & Dynamics Suite (v0.1.40 beta) - One-Command macOS Apple Silicon / Universal Installer
+# Fruity Wavetable & Dynamics Suite (v0.1.41 beta) - One-Command macOS Apple Silicon / Universal Installer
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_mac.sh | bash
 # Optional * Dev live hot-reload plugins:
@@ -25,20 +25,20 @@ fi
 FL_FRUITY="$TARGET_APP/Contents/Resources/FL/Plugins/Fruity"
 INSTALL_DEV="${FWT_DEV:-0}"
 echo ""
-echo "=== Fruity Wavetable & Dynamics Suite v0.1.40 beta - macOS Installer ==="
+echo "=== Fruity Wavetable & Dynamics Suite v0.1.41 beta - macOS Installer ==="
 echo "Detected FL Studio: $TARGET_APP"
 
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 
-ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.40-beta/FruityWavetableSuite-MacUniversal.zip"
-echo "Downloading v0.1.40 beta native macOS Universal2 (_x64.dylib) binaries..."
+ZIP_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.41-beta/FruityWavetableSuite-MacUniversal.zip"
+echo "Downloading v0.1.41 beta native macOS Universal2 (_x64.dylib) binaries..."
 curl -fsSL "$ZIP_URL" -o "$STAGING/mac.zip"
 unzip -q "$STAGING/mac.zip" -d "$STAGING/bin"
 
 if [[ "$INSTALL_DEV" == "1" ]]; then
-    DEV_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.40-beta/FruityWavetableSuite-Dev-MacUniversal.zip"
-    echo "Downloading v0.1.40 beta * Dev Hot-Reload binaries..."
+    DEV_URL="https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v0.1.41-beta/FruityWavetableSuite-Dev-MacUniversal.zip"
+    echo "Downloading v0.1.41 beta * Dev Hot-Reload binaries..."
     curl -fsSL "$DEV_URL" -o "$STAGING/mac_dev.zip"
     unzip -q "$STAGING/mac_dev.zip" -d "$STAGING/bin"
 fi
@@ -55,6 +55,8 @@ rm -rf \
     "$FL_FRUITY/Effects/Fruity Warp Distortion Dev" \
     "$FL_FRUITY/Effects/Fruity Unison" \
     "$FL_FRUITY/Effects/Fruity Unison Dev" \
+    "$FL_FRUITY/Effects/Fruity Phase Rotator" \
+    "$FL_FRUITY/Effects/Fruity Phase Rotator Dev" \
     2>/dev/null || true
 
 install_plug() {
@@ -73,7 +75,6 @@ install_plug "VFX Warp Distortion_x64.dylib"    "Effects/VFX Warp Distortion"
 install_plug "VFX Unison_x64.dylib"             "Effects/VFX Unison"
 install_plug "Fruity Unison (Legacy)_x64.dylib" "Effects/Fruity Unison (Legacy)"
 install_plug "Multiband Dynamics_x64.dylib"     "Effects/Multiband Dynamics"
-install_plug "Fruity Phase Rotator_x64.dylib"   "Effects/Fruity Phase Rotator"
 
 if [[ "$INSTALL_DEV" == "1" ]]; then
     install_plug "VFX Wavetable Dev_x64.dylib"          "Generators/VFX Wavetable Dev"
@@ -81,7 +82,6 @@ if [[ "$INSTALL_DEV" == "1" ]]; then
     install_plug "VFX Unison Dev_x64.dylib"             "Effects/VFX Unison Dev"
     install_plug "Fruity Unison (Legacy) Dev_x64.dylib" "Effects/Fruity Unison (Legacy) Dev"
     install_plug "Multiband Dynamics Dev_x64.dylib"     "Effects/Multiband Dynamics Dev"
-    install_plug "Fruity Phase Rotator Dev_x64.dylib"   "Effects/Fruity Phase Rotator Dev"
 fi
 
 DB_ROOT="$HOME/Documents/Image-Line/FL Studio/Presets/Plugin database"
@@ -97,6 +97,7 @@ stale_bases = {
     "Fruity Wavetable", "Fruity Wavetable Dev",
     "Fruity Warp Distortion", "Fruity Warp Distortion Dev",
     "Fruity Unison", "Fruity Unison Dev",
+    "Fruity Phase Rotator", "Fruity Phase Rotator Dev",
 }
 for root, _, files in os.walk(db_root):
     for fn in files:
@@ -152,7 +153,6 @@ items = [
     ("VFX Unison", False, "Plugins/Fruity/Effects/VFX Unison/VFX Unison_x64.dylib", True),
     ("Fruity Unison (Legacy)", False, "Plugins/Fruity/Effects/Fruity Unison (Legacy)/Fruity Unison (Legacy)_x64.dylib", False),
     ("Multiband Dynamics", False, "Plugins/Fruity/Effects/Multiband Dynamics/Multiband Dynamics_x64.dylib", False),
-    ("Fruity Phase Rotator", False, "Plugins/Fruity/Effects/Fruity Phase Rotator/Fruity Phase Rotator_x64.dylib", False),
 ]
 if inc_dev:
     items += [
@@ -161,7 +161,6 @@ if inc_dev:
         ("VFX Unison Dev", False, "Plugins/Fruity/Effects/VFX Unison Dev/VFX Unison Dev_x64.dylib", True),
         ("Fruity Unison (Legacy) Dev", False, "Plugins/Fruity/Effects/Fruity Unison (Legacy) Dev/Fruity Unison (Legacy) Dev_x64.dylib", False),
         ("Multiband Dynamics Dev", False, "Plugins/Fruity/Effects/Multiband Dynamics Dev/Multiband Dynamics Dev_x64.dylib", False),
-        ("Fruity Phase Rotator Dev", False, "Plugins/Fruity/Effects/Fruity Phase Rotator Dev/Fruity Phase Rotator Dev_x64.dylib", False),
     ]
 
 for name, is_gen, rel, is_vfx in items:
@@ -187,6 +186,6 @@ PYEOF
 fi
 
 echo ""
-echo "[OK] Installed v0.1.40 beta native macOS plugins into:"
+echo "[OK] Installed v0.1.41 beta native macOS plugins into:"
 echo "     $FL_FRUITY"
-echo "Restart FL Studio completely to use v0.1.40 beta immediately (0 scan time)!"
+echo "Restart FL Studio completely to use v0.1.41 beta immediately (0 scan time)!"

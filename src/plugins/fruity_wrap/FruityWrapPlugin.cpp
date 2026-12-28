@@ -1,11 +1,13 @@
 #include "FruityWrapPlugin.hpp"
 #include "../../core/Version.hpp"
+#include "../../dsp/DspFastMath.hpp"
 #include "../../ui/layout/LayoutJson.hpp"
 #include "../../ui/layout/LayoutHitTest.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
 #include "EmbeddedLayouts.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -942,6 +944,20 @@ void _stdcall FruityWrapPlugin::Idle_Public() {
         (scopeActive && scopeGen != m_lastIdleScopeGen);
 
     if (stateChanged) {
+        const bool nonScopeChanged =
+            (curTgt != m_lastIdleTargetUid) ||
+            (curMod != m_lastIdleModUid) ||
+            (fromAvail != m_lastIdleFromAvail) ||
+            (tgtLbl != m_lastIdleTargetLbl) ||
+            (modLbl != m_lastIdleModLbl) ||
+            (scopeActive != m_lastIdleScopeActive);
+        if (!nonScopeChanged) {
+            const uint64_t nowMs = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count());
+            if (nowMs - m_lastIdleRepaintMs < 16) return; // Cap idle scope repaints at 60 Hz
+            m_lastIdleRepaintMs = nowMs;
+        }
         m_lastIdleTargetUid   = curTgt;
         m_lastIdleModUid      = curMod;
         m_lastIdleFromAvail   = fromAvail;
@@ -1098,6 +1114,7 @@ int _stdcall FruityWrapPlugin::ProcessParam(int Index, int Value, int RECFlags) 
 
 void _stdcall FruityWrapPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestBuffer, int Length) {
     if (!SourceBuffer || !DestBuffer || Length <= 0) return;
+    dsp::ScopedFlushDenormals ftzGuard;
 
     if (m_host && !m_inPatcher) {
         if (SourceBuffer != DestBuffer) {

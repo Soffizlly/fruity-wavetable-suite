@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -12,6 +14,23 @@ constexpr int kFrameSize = 2048;
 constexpr int kFrameMask = kFrameSize - 1;
 constexpr int kMaxFrames = 256;
 constexpr int kNumMipLevels = 10; // Level 0: <=1024 harmonics ... Level 9: <=2 harmonics
+
+// Precomputed octave mipmap selector eliminating per-sample std::log2() when pitch/freqScale is constant.
+struct BandlimitedMipSelector {
+    int mip0 = 0;
+    int mip1 = 0;
+    float mipFrac = 0.0f;
+
+    static BandlimitedMipSelector FromNormalizedFreq(float normalizedFreq) noexcept {
+        const float cyclesPerTable = std::max(1.0f, std::fabs(normalizedFreq) * static_cast<float>(kFrameSize));
+        const float mipFloat = std::clamp(std::log2(cyclesPerTable), 0.0f, static_cast<float>(kNumMipLevels - 1));
+        BandlimitedMipSelector s;
+        s.mip0 = static_cast<int>(mipFloat);
+        s.mip1 = std::min(s.mip0 + 1, kNumMipLevels - 1);
+        s.mipFrac = mipFloat - static_cast<float>(s.mip0);
+        return s;
+    }
+};
 
 struct WavetableLibraryEntry {
     std::string category;
@@ -34,6 +53,8 @@ public:
     // Fast bandlimited lookup:
     // wtPos in [0.0, 1.0], phase in [0.0, 1.0), normalizedFreq = instFreqHz / sampleRate
     float sampleBandlimited(float wtPos, float phase, float normalizedFreq) const noexcept;
+    // Zero-log2 lookup using a block-precomputed BandlimitedMipSelector (bit-identical output!)
+    float sampleBandlimitedFixedMip(float wtPos, float phase, const BandlimitedMipSelector& sel) const noexcept;
 
     // Raw level-0 lookup for UI 2D/3D display (no high-frequency roll-off)
     float sampleDisplay(float wtPos, float phase) const noexcept;

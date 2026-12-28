@@ -1,11 +1,13 @@
 #include "FruityPhatPlugin.hpp"
 #include "../../core/Version.hpp"
+#include "../../dsp/DspFastMath.hpp"
 #include "../../ui/layout/LayoutJson.hpp"
 #include "../../ui/layout/LayoutHitTest.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
 #include "EmbeddedLayouts.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -972,6 +974,11 @@ void _stdcall FruityPhatPlugin::Idle_Public() {
     if (m_freezeMonitor) return;
     const uint32_t curGen = m_engine.visualActivityGeneration();
     if (curGen != m_lastRenderedVisGen) {
+        const uint64_t nowMs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+        if (nowMs - m_lastIdleRepaintMs < 16) return; // Cap idle visualizer repaints at 60 Hz
+        m_lastIdleRepaintMs = nowMs;
         m_lastRenderedVisGen = curGen;
         m_window.requestRepaint();
     }
@@ -1085,6 +1092,7 @@ int _stdcall FruityPhatPlugin::ProcessParam(int Index, int Value, int RECFlags) 
 
 void _stdcall FruityPhatPlugin::Eff_Render(PWAV32FS SourceBuffer, PWAV32FS DestBuffer, int Length) {
     if (!SourceBuffer || !DestBuffer || Length <= 0) return;
+    dsp::ScopedFlushDenormals ftzGuard;
 
     const dsp::PhatEngineParams ep = buildEngineParams();
 
