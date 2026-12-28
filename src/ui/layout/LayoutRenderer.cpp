@@ -737,9 +737,19 @@ void drawSingleWidget(VectorCanvas& canvas,
         canvas.fillCircle(w.rect.centerX(), w.rect.centerY(), 4.2f, 0xFF21272Au);
         canvas.strokeCircle(w.rect.centerX(), w.rect.centerY(), 3.4f, 1.0f, 0xFF6A767Au);
     } else if (w.type == "mbd.speedSlider") {
-        canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
-                               static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 3.5f, 0xFF212528u);
-        canvas.fillRect(w.rect.x + 9, w.rect.y + 5, 2, std::max(1, w.rect.h - 10), 0xFF14181Au);
+        if (w.rect.w > w.rect.h) {
+            const int midY = w.rect.y + w.rect.h / 2;
+            canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(midY - 2),
+                                   static_cast<float>(std::max(1, w.rect.w)), 4.0f, 2.0f, 0xFF151A1Cu);
+            const float thumbX = static_cast<float>(w.rect.x) + (static_cast<float>(std::max(1, w.rect.w - 10)) * 0.27f);
+            canvas.fillRoundedRectGradient(thumbX, static_cast<float>(midY - 5), 10.0f, 10.0f, 2.0f,
+                                           0xFFA6B4B8u, 0xFF6B767Au, 0xFF151A1Cu, 1.0f);
+            canvas.fillRect(static_cast<int>(thumbX) + 4, midY - 3, 1, 6, 0xFF2B3235u);
+        } else {
+            canvas.fillRoundedRect(static_cast<float>(w.rect.x), static_cast<float>(w.rect.y),
+                                   static_cast<float>(w.rect.w), static_cast<float>(w.rect.h), 3.5f, 0xFF212528u);
+            canvas.fillRect(w.rect.x + 9, w.rect.y + 5, 2, std::max(1, w.rect.h - 10), 0xFF14181Au);
+        }
     } else if (w.type == "fl.sectionTitle") {
         QuickFontStyle st = resolveWidgetTextFont(w, theme, "header", {QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f});
         std::string al = w.propString("align", "left");

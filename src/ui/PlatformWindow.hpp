@@ -47,6 +47,18 @@ public:
     virtual int preferredWidth() const noexcept = 0;
     virtual int preferredHeight() const noexcept = 0;
 
+    // True FL Studio responsive vectorial resizing (like Maximus / Sytrus):
+    // when true, controls stay crisp at 1:1 OS DPI scale and displays expand to fill extra W x H.
+    virtual bool supportsResponsiveLayout() const noexcept { return false; }
+    virtual int minViewportWidth() const noexcept { return preferredWidth(); }
+    virtual int minViewportHeight() const noexcept { return preferredHeight(); }
+    virtual int maxViewportWidth() const noexcept { return 3840; }
+    virtual int maxViewportHeight() const noexcept { return 2160; }
+    virtual void onViewportResized(int logicalW, int logicalH) noexcept {
+        (void)logicalW;
+        (void)logicalH;
+    }
+
     virtual void onRender(VectorCanvas& canvas) = 0;
     virtual void onTimerTick() {}
 
@@ -129,10 +141,13 @@ public:
 
     int windowClientWidth() const noexcept;
     int windowClientHeight() const noexcept;
+    int viewportWidth() const noexcept;
+    int viewportHeight() const noexcept;
+    void setViewportSize(int logicalW, int logicalH, bool notifyView = false) noexcept;
     bool isInResizeGrip(int logicalX, int logicalY) const noexcept;
 
     // Populates FL Studio's FPD_WindowMinMax (PRect in minMaxRectPtr, PPoint in snapPointPtr)
-    void fillWindowMinMax(intptr_t buildBaseW, intptr_t buildBaseH, intptr_t minMaxRectPtr, intptr_t snapPointPtr) const noexcept;
+    void fillWindowMinMax(intptr_t buildBaseW, intptr_t buildBaseH, intptr_t minMaxRectPtr, intptr_t snapPointPtr, bool responsive = false) const noexcept;
 
     // Shows an authentic FL Studio / Sytrus-styled popup menu (supports nested folder submenus).
     // Coordinates (x, y) are in logical editor units. Returns commandId (>= 0), or -1 if cancelled.
@@ -163,6 +178,10 @@ private:
     int m_resizeStartScreenX = 0;
     int m_resizeStartScreenY = 0;
     float m_resizeStartScale = 1.0f;
+    int m_viewportW = 0;
+    int m_viewportH = 0;
+    int m_resizeStartViewportW = 0;
+    int m_resizeStartViewportH = 0;
     CursorKind m_activeCursor = CursorKind::Arrow;
 
     bool m_cursorHidden = false;

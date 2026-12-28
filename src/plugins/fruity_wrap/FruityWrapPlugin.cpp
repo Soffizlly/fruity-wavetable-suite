@@ -186,6 +186,8 @@ void FruityWrapPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui
     if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
         m_canvasW = doc.canvasW;
         m_canvasH = doc.canvasH;
+        m_viewportW = m_canvasW;
+        m_viewportH = m_canvasH;
         if (m_window.isOpen()) {
             m_window.applyEditorDimensions();
             if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
@@ -239,12 +241,60 @@ void FruityWrapPlugin::resetToHardcodedReferenceLayout() noexcept {
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
-    m_rl = ResolvedWrapLayout{};
+    m_baseRl = ResolvedWrapLayout{};
     m_canvasW = kEditorWidth;
     m_canvasH = kEditorHeight;
+    m_viewportW = kEditorWidth;
+    m_viewportH = kEditorHeight;
     resolveLayoutFromDoc();
     recomputePolarityBadgeRects();
     ++m_layoutRevision;
+}
+
+void FruityWrapPlugin::onViewportResized(int logicalW, int logicalH) noexcept {
+    const int cw = std::max(m_canvasW, logicalW);
+    const int ch = std::max(m_canvasH, logicalH);
+    if (cw == m_viewportW && ch == m_viewportH) return;
+    m_viewportW = cw;
+    m_viewportH = ch;
+    applyResponsiveViewport();
+    recomputePolarityBadgeRects();
+}
+
+void FruityWrapPlugin::applyResponsiveViewport() noexcept {
+    m_rl = m_baseRl;
+    const int dW = std::max(0, m_viewportW - m_canvasW);
+    const int dH = std::max(0, m_viewportH - m_canvasH);
+    if (dW == 0 && dH == 0) return;
+
+    const float fDW = static_cast<float>(dW);
+    const float fDH = static_cast<float>(dH);
+
+    // Top bar right controls
+    m_rl.resetBtn.x += dW;
+    m_rl.zoomPill.x += dW;
+
+    // Keep Phase / FM / AM / RM panels crisp 1:1 left-anchored; expand Distortion Scope massively in W & H!
+    m_rl.phasePanel.h += dH;
+    m_rl.fmPanel.y += dH; m_rl.titleFmY += fDH;
+    m_rl.amPanel.y += dH; m_rl.titleAmY += fDH;
+    m_rl.rmPanel.y += dH; m_rl.titleRmY += fDH;
+    for (int p = kWrapParam_Sync; p <= kWrapParam_Quantize; ++p) m_rl.knobY[p] += fDH * 0.5f;
+    for (int p = kWrapParam_FmFrom; p <= kWrapParam_RmSelf; ++p) m_rl.knobY[p] += fDH;
+
+    // Distortion panel & transfer scope absorb full +dW & +dH
+    m_rl.distPanel.w += dW; m_rl.distPanel.h += dH;
+    m_rl.distModeDrop.x += dW;
+    m_rl.distScope.w += dW; m_rl.distScope.h += dH;
+    for (int k = 0; k < 8; ++k) {
+        const int pid = WrapLayout::kDistGridParams[k];
+        m_rl.knobX[pid] += fDW * 0.5f;
+        m_rl.knobY[pid] += fDH;
+    }
+
+    // VFX Footer anchors cleanly to bottom edge
+    m_rl.enableHit.x += dW; m_rl.enableHit.y += dH;
+    m_rl.versionX    += fDW; m_rl.versionY   += fDH;
 }
 
 void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
@@ -412,7 +462,8 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     };
     r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
-    m_rl = std::move(r);
+    m_baseRl = std::move(r);
+    applyResponsiveViewport();
 }
 
 FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
@@ -727,7 +778,7 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
             return 0;
 
         case FPD_WindowMinMax:
-            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
+            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value, true);
             return 1;
 
         case FPD_GetGUIColor:
@@ -1552,9 +1603,22 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                             py, kPolNames[m], fg, ps, ui::TextAlign::Center);
         }
     };
-    auto drawInteriorById = [&](const char* id) {
+    const int dW = std::max(0, m_viewportW - m_canvasW);
+    const int dH = std::max(0, m_viewportH - m_canvasH);
+    auto drawInteriorById = [&](const char* id, int ox = 0, int oy = 0, int ow = 0, int oh = 0) {
         if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
-            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+            if (ox == 0 && oy == 0 && ow == 0 && oh == 0) {
+                ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+            } else {
+                ui::layout::WidgetSpec adj = *w;
+                adj.rect.x += ox;
+                adj.rect.y += oy;
+                adj.rect.w += ow;
+                adj.rect.h += oh;
+                adj.posX   += static_cast<float>(ox);
+                adj.posY   += static_cast<float>(oy);
+                ui::layout::LayoutRenderer::renderSingleWidget(c, adj, m_themeSpec, 0, false);
+            }
         }
     };
     ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
@@ -1598,7 +1662,12 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
         return -1;
     };
 
-    const uint64_t kBackdropKey = 0x5752505F42473130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL) ^ (m_rl.customZOrder ? 0xA55A0001ULL : 0ULL);
+    const uint64_t kBackdropKey = 0x5752505F42473131ULL
+        ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL)
+        ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL)
+        ^ (m_rl.customZOrder ? 0xA55A0001ULL : 0ULL)
+        ^ (static_cast<uint64_t>(m_viewportW) << 32)
+        ^ static_cast<uint64_t>(m_viewportH);
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
         if (m_rl.customZOrder) {
@@ -1622,16 +1691,16 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 else ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
             }
         } else {
-            drawInteriorById("toolbar_strip");
+            drawInteriorById("toolbar_strip",      0, 0,  dW, dH);
             if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.phasePanel, m_rl.panelCols[0], m_rl.panelStyle[0], m_rl.panelBevel[0]);
             if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.fmPanel,    m_rl.panelCols[1], m_rl.panelStyle[1], m_rl.panelBevel[1]);
             if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.amPanel,    m_rl.panelCols[2], m_rl.panelStyle[2], m_rl.panelBevel[2]);
             if (!m_rl.panelHidden[3]) ui::layout::drawStyledFlatPanel(c, m_rl.rmPanel,    m_rl.panelCols[3], m_rl.panelStyle[3], m_rl.panelBevel[3]);
             if (!m_rl.panelHidden[4]) ui::layout::drawStyledFlatPanel(c, m_rl.distPanel,  m_rl.panelCols[4], m_rl.panelStyle[4], m_rl.panelBevel[4]);
-            drawInteriorById("toolbar_divider");
-            drawInteriorById("deck_lighting");
-            drawInteriorById("vfx_footer_strip");
-            drawInteriorById("vfx_footer_divider");
+            drawInteriorById("toolbar_divider",    0, 0,  dW, 0);
+            drawInteriorById("deck_lighting",      0, 0,  dW, dH);
+            drawInteriorById("vfx_footer_strip",   0, dH, dW, 0);
+            drawInteriorById("vfx_footer_divider", 0, dH, dW, 0);
             if (!m_rl.lblHidden[0]) drawWrapLbl(0, m_rl.lblLinkX,  m_rl.lblLinkY,  m_rl.lblLink);
             if (!m_rl.lblHidden[1]) drawWrapLbl(1, m_rl.lblFromX,  m_rl.lblFromY,  m_rl.lblFrom);
             if (!m_rl.lblHidden[2]) drawWrapLbl(2, m_rl.lblRangeX, m_rl.lblRangeY, m_rl.lblRange);
@@ -1640,8 +1709,8 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             if (!m_rl.titleHidden[2]) drawWrapTitle(2, m_rl.titleAmX,    m_rl.titleAmY,    m_rl.titleAm);
             if (!m_rl.titleHidden[3]) drawWrapTitle(3, m_rl.titleRmX,    m_rl.titleRmY,    m_rl.titleRm);
             if (!m_rl.titleHidden[4]) drawWrapTitle(4, m_rl.titleDistX,  m_rl.titleDistY,  m_rl.titleDist);
-            drawInteriorById("vfx_brand_vfx");
-            drawInteriorById("vfx_brand_title");
+            drawInteriorById("vfx_brand_vfx",   0, dH, 0, 0);
+            drawInteriorById("vfx_brand_title", 0, dH, 0, 0);
             if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
             if (!m_rl.distScopeHidden) drawScopeGrid();
             auto bakeKnob = [&](int pid, bool bakedEn) {

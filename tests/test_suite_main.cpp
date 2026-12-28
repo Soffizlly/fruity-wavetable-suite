@@ -992,8 +992,13 @@ void testAllSharedLibrariesAndCrossModule() {
         TestRectI mm{};
         TestPtI   sp{};
         intptr_t ok = p->Dispatcher(FPD_WindowMinMax, reinterpret_cast<intptr_t>(&mm), reinterpret_cast<intptr_t>(&sp));
-        CHECK(ok == 1 && mm.l >= 300 && mm.r > mm.l * 2,
-              "All plugins must report valid High-DPI resizable FPD_WindowMinMax bounds [75%..250%]");
+        if (p == uniLeg) {
+            CHECK(ok == 1 && mm.l >= 300 && mm.r > mm.l * 2,
+                  "Fruity Unison (Legacy) must keep classic [75%..250%] FPD_WindowMinMax bounds");
+        } else {
+            CHECK(ok == 1 && mm.l >= 500 && mm.t >= 400 && mm.r >= 2000 && mm.b >= 1400,
+                  "Responsive plugins must report free independent WxH FPD_WindowMinMax bounds up to 4K!");
+        }
     }
 
     // Cross-DLL / Cross-Dylib yellow cable chain test: VFX Wavetable ==> VFX Warp Distortion ==> Unison (Legacy)!
@@ -1566,10 +1571,10 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     CHECK(unison.onQueryCursor(410, 18) == fwt::ui::CursorKind::Hand,   "Unison relocated UI % pill must show Hand cursor");
     CHECK(unison.onQueryCursor(480, 18) == fwt::ui::CursorKind::Hand,   "Unison relocated Enable LED must show Hand cursor");
 
-    CHECK(mbd.onQueryCursor(648, 191) == fwt::ui::CursorKind::SizeNS, "Multiband Dynamics AMOUNT knob must show SizeNS cursor");
+    CHECK(mbd.onQueryCursor(648, 194) == fwt::ui::CursorKind::SizeNS, "Multiband Dynamics AMOUNT knob must show SizeNS cursor");
     CHECK(mbd.onQueryCursor(350, 200) == fwt::ui::CursorKind::SizeWE, "Multiband Dynamics threshold bar must show SizeWE horizontal cursor");
-    CHECK(mbd.onQueryCursor(40, 356)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics ENABLE control must show Hand cursor");
-    CHECK(mbd.onQueryCursor(40, 378)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics UI % pill must show Hand cursor");
+    CHECK(mbd.onQueryCursor(40, 366)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics ENABLE control must show Hand cursor");
+    CHECK(mbd.onQueryCursor(705, 134) == fwt::ui::CursorKind::Hand,   "Multiband Dynamics UI % pill must show Hand cursor");
 
     // Strict FL Orange / Slate color coherence audit on Legacy Unison
     auto verifyZeroGreenOrCyan = [](const fwt::ui::VectorCanvas& canvas, const char* label) {
@@ -3016,8 +3021,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.41", "VersionNumber must be 0.1.41");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.41 beta", "VersionDisplay must be v0.1.41 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.42", "VersionNumber must be 0.1.42");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.42 beta", "VersionDisplay must be v0.1.42 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -4057,6 +4062,107 @@ void testDspOptimizationParityAndCpuBenchV0141() {
     }
 }
 
+void testResponsiveVectorialResizingV0142() {
+    std::cout << "\n[TEST 19] v0.1.42 True FL Responsive Vectorial Resizing & Multiband Dynamics Maximus Polish..." << std::endl;
+    MockFruityHost h;
+    fwt::plugins::FruityPhatPlugin mbd(1901, &h);
+    fwt::plugins::FruityWavetablePlugin wt(1902, &h);
+    fwt::plugins::FruityWrapPlugin warp(1903, &h);
+    fwt::plugins::VfxUnisonPlugin vfxUni(1904, &h);
+    fwt::plugins::FruityUnisonLegacyPlugin uniLeg(1905, &h);
+
+    CHECK(mbd.supportsResponsiveLayout(), "Multiband Dynamics must support true responsive vectorial resizing");
+    CHECK(wt.supportsResponsiveLayout(), "VFX Wavetable must support true responsive vectorial resizing");
+    CHECK(warp.supportsResponsiveLayout(), "VFX Warp Distortion must support true responsive vectorial resizing");
+    CHECK(vfxUni.supportsResponsiveLayout(), "VFX Unison must support true responsive vectorial resizing");
+    CHECK(!uniLeg.supportsResponsiveLayout(), "Fruity Unison (Legacy) must remain non-responsive / frozen!");
+
+    // 1. Default 0-px restore parity after maximizing Multiband Dynamics (740x400 -> 1280x720 -> 740x400)
+    fwt::ui::VectorCanvas cBase, cMax, cRestored;
+    cBase.resizeLogical(740, 400, 1.0f);
+    mbd.onRender(cBase);
+
+    mbd.onViewportResized(1280, 720);
+    // Test hit-testing at maximized right/bottom coordinates (MASTER amount_knob shifted +540, +320)
+    CHECK(mbd.onQueryCursor(648 + 540, 194 + 320) == fwt::ui::CursorKind::SizeNS,
+          "Maximized MBD amount_knob must respond to SizeNS hover at anchored bottom-right coords");
+    CHECK(mbd.onQueryCursor(584 + 540 + 40, 129 + 320 + 6) == fwt::ui::CursorKind::SizeWE,
+          "Horizontal Maximus SPEED slider must show SizeWE cursor");
+    CHECK(mbd.onQueryCursor(13 + 20, 358 + 320 + 8) == fwt::ui::CursorKind::Hand,
+          "Maximized MBD enable_check must stay clickable at bottom-left anchor");
+
+    mbd.onViewportResized(740, 400);
+    cRestored.resizeLogical(740, 400, 1.0f);
+    mbd.onRender(cRestored);
+    int restoreDiff = 0;
+    const auto* pA = cBase.pixels();
+    const auto* pB = cRestored.pixels();
+    for (int i = 0; i < cBase.physWidth() * cBase.physHeight(); ++i) {
+        if (pA[i] != pB[i]) ++restoreDiff;
+    }
+    CHECK(restoreDiff == 0, "MBD returning from 1280x720 to 740x400 must match base render pixel-for-pixel!");
+
+    // 2. Verify VFX plugins render cleanly at maximized sizes without crashing or shrinking
+    wt.setHostedInPatcherForTest(true);
+    wt.onViewportResized(960, 680);
+    cMax.resizeLogical(960, 680, 2.0f);
+    wt.onRender(cMax);
+    const std::filesystem::path scratchDir = "/Users/kels/.gemini/antigravity/brain/3d942aa8-f911-44dc-97f8-0565f55bcf0c/scratch";
+    std::filesystem::create_directories(scratchDir);
+    CHECK(cMax.saveToBmp((scratchDir / "vfx_wt_maximized_2x.bmp").string()), "Save VFX WT maximized 2x BMP");
+
+    warp.onViewportResized(960, 720);
+    fwt::ui::VectorCanvas cWarpMax;
+    cWarpMax.resizeLogical(960, 720, 1.5f);
+    warp.onRender(cWarpMax);
+
+    vfxUni.onViewportResized(960, 680);
+    fwt::ui::VectorCanvas cUniMax;
+    cUniMax.resizeLogical(960, 680, 1.5f);
+    vfxUni.onRender(cUniMax);
+
+    // 3. Render 2x Retina previews of Multiband Dynamics:
+    //    (a) Default silence (740x400 @ 2x)
+    //    (b) Default active with live OTT audio traces (740x400 @ 2x)
+    //    (c) Maximized active with live OTT audio traces (1280x720 @ 2x)
+    mbd.onViewportResized(740, 400);
+    fwt::ui::VectorCanvas cMbdSil;
+    cMbdSil.resizeLogical(740, 400, 2.0f);
+    mbd.onRender(cMbdSil);
+    CHECK(cMbdSil.saveToBmp((scratchDir / "mbd_default_silence_2x.bmp").string()), "Save MBD default silence 2x BMP");
+
+    // Feed rich musical audio so monitor traces, live input needles, and green/rose gain bars light up!
+    mbd.Dispatcher(FPD_SetSampleRate, 0, 48000);
+    mbd.applyFactoryPreset(0); // OTT preset
+    constexpr int kBlk = 256;
+    float stereo[kBlk][2]{};
+    double phase = 0.0;
+    for (int blk = 0; blk < 300; ++blk) {
+        const float env = 0.10f + 0.35f * static_cast<float>(std::sin(blk * 0.14) * std::sin(blk * 0.14));
+        for (int i = 0; i < kBlk; ++i) {
+            const float s = env * static_cast<float>(
+                0.52 * std::sin(phase) +
+                0.28 * std::sin(phase * 6.5) +
+                0.18 * std::sin(phase * 42.0));
+            stereo[i][0] = s;
+            stereo[i][1] = s * 0.94f;
+            phase += 2.0 * 3.14159265358979323846 * 65.0 / 48000.0;
+        }
+        mbd.Eff_Render(stereo, stereo, kBlk);
+    }
+
+    fwt::ui::VectorCanvas cMbdAct;
+    cMbdAct.resizeLogical(740, 400, 2.0f);
+    mbd.onRender(cMbdAct);
+    CHECK(cMbdAct.saveToBmp((scratchDir / "mbd_default_active_2x.bmp").string()), "Save MBD default active 2x BMP");
+
+    mbd.onViewportResized(1280, 720);
+    fwt::ui::VectorCanvas cMbdMax;
+    cMbdMax.resizeLogical(1280, 720, 2.0f);
+    mbd.onRender(cMbdMax);
+    CHECK(cMbdMax.saveToBmp((scratchDir / "mbd_maximized_active_2x.bmp").string()), "Save MBD maximized active 2x BMP");
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -4076,6 +4182,7 @@ int main() {
     testVfxUnisonUniversalVoiceMultiplierAndVitalStacks();
     testVfxSuiteFooterSvfAndPhaseCouplingV0139();
     testDspOptimizationParityAndCpuBenchV0141();
+    testResponsiveVectorialResizingV0142();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {

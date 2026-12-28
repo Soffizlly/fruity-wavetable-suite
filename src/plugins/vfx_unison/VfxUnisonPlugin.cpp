@@ -145,6 +145,8 @@ void VfxUnisonPlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui:
     if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
         m_canvasW = doc.canvasW;
         m_canvasH = doc.canvasH;
+        m_viewportW = m_canvasW;
+        m_viewportH = m_canvasH;
         if (m_window.isOpen()) {
             m_window.applyEditorDimensions();
             if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
@@ -162,11 +164,73 @@ void VfxUnisonPlugin::resetToHardcodedReferenceLayout() noexcept {
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
-    m_rl = ResolvedVfxUnisonLayout{};
+    m_baseRl = ResolvedVfxUnisonLayout{};
     m_canvasW = kEditorWidth;
     m_canvasH = kEditorHeight;
+    m_viewportW = kEditorWidth;
+    m_viewportH = kEditorHeight;
     resolveLayoutFromDoc();
     ++m_layoutRevision;
+}
+
+void VfxUnisonPlugin::onViewportResized(int logicalW, int logicalH) noexcept {
+    const int cw = std::max(m_canvasW, logicalW);
+    const int ch = std::max(m_canvasH, logicalH);
+    if (cw == m_viewportW && ch == m_viewportH) return;
+    m_viewportW = cw;
+    m_viewportH = ch;
+    applyResponsiveViewport();
+}
+
+void VfxUnisonPlugin::applyResponsiveViewport() noexcept {
+    m_rl = m_baseRl;
+    const int dW = std::max(0, m_viewportW - m_canvasW);
+    const int dH = std::max(0, m_viewportH - m_canvasH);
+    if (dW == 0 && dH == 0) return;
+
+    const float fDW = static_cast<float>(dW);
+    const float fDH = static_cast<float>(dH);
+    const int halfW = dW / 2;
+    const float fHalfW = fDW * 0.5f;
+
+    // Top bar right control
+    m_rl.zoomPill.x += dW;
+
+    // Core panel stays crisp 1:1 left-anchored; Voice fan graph expands freely in W & H!
+    m_rl.corePanel.h  += dH;
+    m_rl.voiceGraph.w += dW;
+    m_rl.voiceGraph.h += dH;
+
+    // Center core controls vertically inside expanded corePanel
+    m_rl.voicesBox.y += dH / 2;
+    m_rl.rangeBox.y  += dH / 2;
+    m_rl.mixBox.y    += dH / 2;
+    m_rl.detuneY     += fDH * 0.5f;
+    m_rl.blendY      += fDH * 0.5f;
+
+    // Bottom stereo & motion panels anchor cleanly to bottom & split extra width symmetrically
+    m_rl.stereoPanel.y += dH;
+    m_rl.stereoPanel.w += halfW;
+    m_rl.titleStereoY  += fDH;
+    m_rl.motionPanel.x += halfW;
+    m_rl.motionPanel.y += dH;
+    m_rl.motionPanel.w += (dW - halfW);
+    m_rl.titleMotionX  += fHalfW;
+    m_rl.titleMotionY  += fDH;
+    for (int i = 0; i < 4; ++i) {
+        m_rl.bottomKnobX[i] += fHalfW * 0.5f;
+        m_rl.bottomKnobY[i] += fDH;
+    }
+    for (int i = 4; i < 8; ++i) {
+        m_rl.bottomKnobX[i] += fHalfW + (fDW - fHalfW) * 0.5f;
+        m_rl.bottomKnobY[i] += fDH;
+    }
+
+    // VFX Footer anchors cleanly to bottom edge
+    m_rl.enableHit.x += dW;
+    m_rl.enableHit.y += dH;
+    m_rl.versionX    += fDW;
+    m_rl.versionY    += fDH;
 }
 
 void VfxUnisonPlugin::resolveLayoutFromDoc() noexcept {
@@ -307,7 +371,8 @@ void VfxUnisonPlugin::resolveLayoutFromDoc() noexcept {
     };
     r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
-    m_rl = std::move(r);
+    m_baseRl = std::move(r);
+    applyResponsiveViewport();
 }
 
 VfxUnisonPlugin::VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
@@ -487,7 +552,7 @@ intptr_t _stdcall VfxUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intpt
             return 0;
 
         case FPD_WindowMinMax:
-            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
+            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value, true);
             return 1;
 
         case FPD_GetGUIColor:
@@ -1138,7 +1203,13 @@ int VfxUnisonPlugin::hitTestParam(int x, int y) const noexcept {
 void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
     const ui::KnobStyle fwtKnobStyle = m_themeSpec.defaultKnobStyle();
     ui::KnobStyleScope fwtKnobScope(&fwtKnobStyle);
-    const uint64_t kBackdropKey = 0x5646585542473031ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
+    const int dW = std::max(0, m_viewportW - m_canvasW);
+    const int dH = std::max(0, m_viewportH - m_canvasH);
+    const uint64_t kBackdropKey = 0x5646585542473032ULL
+        ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL)
+        ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL)
+        ^ (static_cast<uint64_t>(m_viewportW) << 32)
+        ^ static_cast<uint64_t>(m_viewportH);
     ui::QuickFontStyle barLblSt{ui::QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
     auto drawUniLbl = [&](int i, float x, float y, const std::string& txt) {
         const auto& st = m_rl.lblStyle[i];
@@ -1154,25 +1225,36 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
         else ui::FLWidgets::DrawFLSectionTitle(c, x, y, txt);
     };
 
-    auto drawInteriorById = [&](const char* id) {
+    auto drawInteriorById = [&](const char* id, int ox = 0, int oy = 0, int ow = 0, int oh = 0) {
         if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
-            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+            if (ox == 0 && oy == 0 && ow == 0 && oh == 0) {
+                ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+            } else {
+                ui::layout::WidgetSpec adj = *w;
+                adj.rect.x += ox;
+                adj.rect.y += oy;
+                adj.rect.w += ow;
+                adj.rect.h += oh;
+                adj.posX   += static_cast<float>(ox);
+                adj.posY   += static_cast<float>(oy);
+                ui::layout::LayoutRenderer::renderSingleWidget(c, adj, m_themeSpec, 0, false);
+            }
         }
     };
 
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 
-        drawInteriorById("toolbar_strip");
+        drawInteriorById("toolbar_strip",      0, 0,  dW, dH);
 
         if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.corePanel,   m_rl.panelMainCol, m_rl.panelStyle[0]);
         if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
         if (!m_rl.panelHidden[2]) ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
 
-        drawInteriorById("toolbar_divider");
-        drawInteriorById("deck_lighting");
-        drawInteriorById("vfx_footer_strip");
-        drawInteriorById("vfx_footer_divider");
+        drawInteriorById("toolbar_divider",    0, 0,  dW, 0);
+        drawInteriorById("deck_lighting",      0, 0,  dW, dH);
+        drawInteriorById("vfx_footer_strip",   0, dH, dW, 0);
+        drawInteriorById("vfx_footer_divider", 0, dH, dW, 0);
 
         if (!m_rl.lblHidden[0]) drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
         if (!m_rl.lblHidden[1]) drawUniLbl(1, m_rl.lblStackX, m_rl.lblStackY, m_rl.lblStack);
@@ -1180,8 +1262,8 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
         if (!m_rl.titleHidden[0]) drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
         if (!m_rl.titleHidden[1]) drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
         if (!m_rl.titleHidden[2]) drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
-        drawInteriorById("vfx_brand_vfx");
-        drawInteriorById("vfx_brand_title");
+        drawInteriorById("vfx_brand_vfx",   0, dH, 0, 0);
+        drawInteriorById("vfx_brand_title", 0, dH, 0, 0);
         if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
                                                                      m_rl.versionTextOverride, &m_rl.versionStyle);
 

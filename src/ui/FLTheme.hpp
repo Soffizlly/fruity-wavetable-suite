@@ -118,13 +118,15 @@ namespace MaximusTheme {
     constexpr Color kDividerDark     = 0xFF2B3136; // 1px section groove divider
 
     // TMEnvEditor & Visual Display Canvas
-    constexpr Color kGraphBg         = 0xFF262F31; // Exact rendered TMEnvEditor & Monitor >0dB canvas
+    constexpr Color kGraphBg         = 0xFF202729; // Refined Maximus dark-slate monitor & matrix cavity
     constexpr Color kFruitWatermark  = 0xFF232B2D; // ILLogos.ilfont \uf005 subtle watermark in Limiter
     constexpr Color kGridZero        = 0xFF344346; // 0 dB solid crosshair line in TMEnvEditor
-    constexpr Color kGridTick        = 0xFF4E5E61; // Perimeter dB tick marks (-18..+9 dB)
+    constexpr Color kGridMinor       = 0xFF242D30; // Subtle <0 dB horizontal reference rule
+    constexpr Color kGridMajor       = 0xFF293236; // Subtle >0 dB horizontal reference rule
+    constexpr Color kGridTick        = 0xFF5A6A6E; // Clean perimeter dB tick marks (-18..+9 dB)
     constexpr Color kGridDiagonal    = 0xFF303E40; // 1:1 unity diagonal line
-    constexpr Color kMonitorZeroLine = 0xFF86CCFF; // Exact 0 dB sky-blue horizontal line in MONITOR
-    constexpr Color kMonitorNegBg    = 0xFF3C363E; // Exact plum-tinted <0 dB gain-reduction zone in MONITOR
+    constexpr Color kMonitorZeroLine = 0xFF4CA4D6; // Crisp Maximus steel-cyan 0 dB horizon line
+    constexpr Color kMonitorNegBg    = 0xFF1C2326; // Refined cool-slate <0 dB zone (no muddy purple slab)
 
     // Official Maximus Band Identity Colors (BandSel 6px LED strips & traces)
     constexpr Color kBandLowLed      = 0xFFC05B54; // LOW LED strip
@@ -179,7 +181,7 @@ namespace MaximusTheme {
     constexpr Color kLabelText       = 0xFFC9D5D4; // QuickFont.Color = 13948361
     constexpr Color kSwitchText      = 0xFFB9BFC3; // QuickFont.Color = 12828601
     constexpr Color kGlyphSilver     = 0xFFB9C5C4; // QuickFont.Color = 12895673
-    constexpr Color kScaleText       = 0xFF7C8E90; // dB / Hz tiny scale numbers
+    constexpr Color kScaleText       = 0xFF8E9FA2; // Muted crisp dB ruler text
 } // namespace MaximusTheme
 
 struct RectI {

@@ -93,4 +93,23 @@ ctest --test-dir build_mac --output-on-failure -V
   - Added official custom app icon across all platforms: `assets/icons/FruityUIStudio.icns` (macOS bundle `CFBundleIconFile`), `assets/icons/FruityUIStudio.ico` + `cmake/app_icon.rc` (Windows), and runtime `SDL_SetWindowIcon` from `assets/icons/FruityUIStudio.png`.
   - Removed retired `fruity_phase_rotator` from `Project::openSuiteDirectory()` and `ActionRegistry`.
 
+---
+
+## 7. Suite `v0.1.42-beta` (True FL Studio Responsive Vectorial Resizing & Multiband Dynamics Maximus Overhaul) + Studio `v0.0.37`
+- **True FL Studio Responsive Vectorial Architecture (`PlatformWindow.hpp`, `PlatformWindow_Mac.mm`, `PlatformWindow_Win32.cpp`):**
+  - Added `IEditorView` responsive viewport hooks (`supportsResponsiveLayout()`, `minViewportWidth/Height()`, `maxViewportWidth/Height()`, `onViewportResized(w, h)`) and `PlatformWindow::setViewportSize()` / `fillWindowMinMax(..., responsive)`.
+  - Active responsive plugins now report independent free W x H `FPD_WindowMinMax` bounds (`[base..3840x2160]`, snap `1x1`) so FL Studio enables free stretching and native Maximize (`□`) while controls remain crisp 1:1 OS DPI size (zero uniform ballooning!).
+  - Enabled on **`Multiband Dynamics`**, **`VFX Wavetable`**, **`VFX Warp Distortion`**, and **`VFX Unison`**. **`Fruity Unison (Legacy)`** remains frozen (`supportsResponsiveLayout() == false`).
+  - Zero audible DSP change (only bumped visual-only `PhatDynamicsEngine::kMonitorRingSize` `1024 -> 2048` for ultra-wide 4K panoramic monitors).
+- **`Multiband Dynamics` Maximus-Grade Aesthetic Overhaul (`fruity_phat.fui.json`, `fl_maximus.fui-theme.json`, `FLTheme.hpp`, `FLWidgets.cpp`, `FruityPhatPlugin.cpp`):**
+  - Full-width top Panoramic Monitor (`[4, 4, 732, 116]` base, expands freely in W & H): refined cool-slate cavity (removed muddy purple silence slab), subtle dB gridlines, crisp steel-cyan `0 dB` horizon line, right-axis dB ticks without a blocky gutter box, thread-local 4K plot buffers, and audible-run stroking so silence never draws a bright bottom line.
+  - Replaced left vertical capsule with authentic Maximus **horizontal monitor toolbar bar** below the monitor (`y = 124..146`): `▼`, snowflake, trace toggles, horizontal `SPEED` slider (`88x14`, `SizeWE`), and sleek right-aligned `100%` pill.
+  - Overhauled **`DYNAMICS` ("OTT") Matrix**: deep `#1C2225` cavity, 3 symmetric vertical column hairlines, row hairlines, centered column titles with cyan/rose legend dots, smooth translucent cyan/rose zones (zero vertical stripes), tucked `+36.1` micro-badge, aligned `80..0` dB footer ruler with ticks, and unified 20 px bottom strip (`12dB|24dB|48dB`, `LIN`, `0dB CEIL`, `OTT` dropdown).
+  - Uncluttered `SIDECHAIN` bay, compact crossover gap triangles in `SPLIT & INPUT`, and brighter inactive toolbar icons.
+  - Verified 0 validation warnings, 0-px Studio-vs-Plugin parity at base size, and 0-px restore parity after maximizing `740x400 -> 1280x720 -> 740x400`.
+- **`fruity-ui-studio v0.0.37`:**
+  - Synced to `v0.1.42-beta` embedded layouts/themes + added horizontal `mbd.speedSlider` support in `LayoutRenderer.cpp`.
+  - Passed `fui_studio_tests` 100% (including 0-px parity on all active plugins) and deployed `/Applications/Fruity UI Studio.app` (`0.0.37`, `x86_64 arm64`).
+
+
 

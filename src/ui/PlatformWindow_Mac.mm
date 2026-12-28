@@ -123,21 +123,45 @@ struct MacBridge {
         const int baseW = std::max(1, pw->m_view->preferredWidth());
         const int baseH = std::max(1, pw->m_view->preferredHeight());
         NSRect b = [v bounds];
-        const float ptScaleX = static_cast<float>(b.size.width) / static_cast<float>(baseW);
-        const float ptScaleY = static_cast<float>(b.size.height) / static_cast<float>(baseH);
-        const float effUser  = std::clamp(std::min(ptScaleX, ptScaleY), 0.5f, 3.0f);
-        if (!pw->m_resizingGrip && macMonotonicMs() >= pw->m_ignoreParentSyncUntilMs) {
-            const float clampedUser = std::clamp(effUser, PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
-            if (std::fabs(clampedUser - pw->m_userScale) > 0.01f) {
-                pw->m_userScale = clampedUser;
+        if (pw->m_view->supportsResponsiveLayout()) {
+            const float sc = std::clamp(pw->uiLayoutScale(), 0.5f, 3.0f);
+            const int minW = std::max(1, pw->m_view->minViewportWidth());
+            const int minH = std::max(1, pw->m_view->minViewportHeight());
+            const int maxW = std::max(minW, pw->m_view->maxViewportWidth());
+            const int maxH = std::max(minH, pw->m_view->maxViewportHeight());
+            const int logicalW = std::clamp(static_cast<int>(std::lround(static_cast<float>(b.size.width) / sc)), minW, maxW);
+            const int logicalH = std::clamp(static_cast<int>(std::lround(static_cast<float>(b.size.height) / sc)), minH, maxH);
+            if (!pw->m_resizingGrip && macMonotonicMs() >= pw->m_ignoreParentSyncUntilMs &&
+                (logicalW != pw->m_viewportW || logicalH != pw->m_viewportH)) {
+                pw->m_viewportW = logicalW;
+                pw->m_viewportH = logicalH;
+                pw->m_view->onViewportResized(logicalW, logicalH);
             }
-        }
-        const float totalSc  = std::clamp(effUser * pw->m_dpiScale, 0.5f, 4.0f);
+            const int targetW = (pw->m_viewportW > 0) ? pw->m_viewportW : baseW;
+            const int targetH = (pw->m_viewportH > 0) ? pw->m_viewportH : baseH;
+            const float totalSc = std::clamp(sc * pw->m_dpiScale, 0.5f, 4.0f);
+            if (pw->m_canvas.width() != targetW ||
+                pw->m_canvas.height() != targetH ||
+                std::fabs(pw->m_canvas.scale() - totalSc) > 0.002f) {
+                pw->m_canvas.resizeLogical(targetW, targetH, totalSc);
+            }
+        } else {
+            const float ptScaleX = static_cast<float>(b.size.width) / static_cast<float>(baseW);
+            const float ptScaleY = static_cast<float>(b.size.height) / static_cast<float>(baseH);
+            const float effUser  = std::clamp(std::min(ptScaleX, ptScaleY), 0.5f, 3.0f);
+            if (!pw->m_resizingGrip && macMonotonicMs() >= pw->m_ignoreParentSyncUntilMs) {
+                const float clampedUser = std::clamp(effUser, PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
+                if (std::fabs(clampedUser - pw->m_userScale) > 0.01f) {
+                    pw->m_userScale = clampedUser;
+                }
+            }
+            const float totalSc  = std::clamp(effUser * pw->m_dpiScale, 0.5f, 4.0f);
 
-        if (pw->m_canvas.width() != baseW ||
-            pw->m_canvas.height() != baseH ||
-            std::fabs(pw->m_canvas.scale() - totalSc) > 0.002f) {
-            pw->m_canvas.resizeLogical(baseW, baseH, totalSc);
+            if (pw->m_canvas.width() != baseW ||
+                pw->m_canvas.height() != baseH ||
+                std::fabs(pw->m_canvas.scale() - totalSc) > 0.002f) {
+                pw->m_canvas.resizeLogical(baseW, baseH, totalSc);
+            }
         }
 
         pw->m_view->onRender(pw->m_canvas);
@@ -194,7 +218,12 @@ struct MacBridge {
 
         if (pw->isInResizeGrip(lx, ly)) {
             if (dbl) {
-                pw->setUserScale(1.0f, true);
+                if (pw->m_view->supportsResponsiveLayout()) {
+                    pw->m_userScale = 1.0f;
+                    pw->setViewportSize(pw->m_view->preferredWidth(), pw->m_view->preferredHeight(), true);
+                } else {
+                    pw->setUserScale(1.0f, true);
+                }
                 return;
             }
             NSPoint screenPt = [NSEvent mouseLocation];
@@ -202,6 +231,8 @@ struct MacBridge {
             pw->m_resizeStartScreenX = static_cast<int>(std::lround(screenPt.x));
             pw->m_resizeStartScreenY = static_cast<int>(std::lround(screenPt.y));
             pw->m_resizeStartScale   = pw->m_userScale;
+            pw->m_resizeStartViewportW = pw->viewportWidth();
+            pw->m_resizeStartViewportH = pw->viewportHeight();
             pw->m_activeCursor       = CursorKind::SizeNWSE;
             applyMacCursor(CursorKind::SizeNWSE);
             [v setNeedsDisplay:YES];
@@ -262,10 +293,17 @@ struct MacBridge {
             float dx = static_cast<float>(screenPt.x - pw->m_resizeStartScreenX);
             // macOS screen Y grows upward, so dragging corner down gives negative dy
             float dy = static_cast<float>(pw->m_resizeStartScreenY - screenPt.y);
-            float baseW = static_cast<float>(std::max(1, pw->m_view->preferredWidth()));
-            float baseH = static_cast<float>(std::max(1, pw->m_view->preferredHeight()));
-            float deltaScale = 0.5f * ((dx / baseW) + (dy / baseH));
-            pw->setUserScale(pw->m_resizeStartScale + deltaScale, true);
+            if (pw->m_view->supportsResponsiveLayout()) {
+                const float sc = std::max(0.5f, pw->uiLayoutScale());
+                const int newW = pw->m_resizeStartViewportW + static_cast<int>(std::lround(dx / sc));
+                const int newH = pw->m_resizeStartViewportH + static_cast<int>(std::lround(dy / sc));
+                pw->setViewportSize(newW, newH, true);
+            } else {
+                float baseW = static_cast<float>(std::max(1, pw->m_view->preferredWidth()));
+                float baseH = static_cast<float>(std::max(1, pw->m_view->preferredHeight()));
+                float deltaScale = 0.5f * ((dx / baseW) + (dy / baseH));
+                pw->setUserScale(pw->m_resizeStartScale + deltaScale, true);
+            }
             applyMacCursor(CursorKind::SizeNWSE);
             return;
         }
@@ -447,9 +485,24 @@ struct MacBridge {
 
     static void viewOnTimer(id self, SEL, NSTimer*) {
         PlatformWindow* pw = getOwner(self);
-        if (pw && pw->m_view) {
-            pw->m_view->onTimerTick();
+        if (!pw || !pw->m_view) return;
+        if (!pw->m_resizingGrip && pw->m_parentHandle &&
+            pw->m_view->supportsResponsiveLayout() &&
+            macMonotonicMs() >= pw->m_ignoreParentSyncUntilMs) {
+            NSView* parentView = (__bridge NSView*)reinterpret_cast<void*>(pw->m_parentHandle);
+            NSView* childView  = (NSView*)self;
+            if (parentView && childView) {
+                NSRect pb = [parentView bounds];
+                NSRect cb = [childView bounds];
+                if (pb.size.width > 100.0 && pb.size.height > 100.0 &&
+                    (std::fabs(pb.size.width - cb.size.width) > 2.0 ||
+                     std::fabs(pb.size.height - cb.size.height) > 2.0)) {
+                    [childView setFrameSize:pb.size];
+                    [childView setNeedsDisplay:YES];
+                }
+            }
         }
+        pw->m_view->onTimerTick();
     }
 
     static void viewMenuPick(id self, SEL, NSMenuItem* sender) {
@@ -502,17 +555,53 @@ PlatformWindow::~PlatformWindow() {
     detach();
 }
 
+int PlatformWindow::viewportWidth() const noexcept {
+    if (!m_view) return 1;
+    if (m_view->supportsResponsiveLayout() && m_viewportW > 0) return m_viewportW;
+    return std::max(1, m_view->preferredWidth());
+}
+
+int PlatformWindow::viewportHeight() const noexcept {
+    if (!m_view) return 1;
+    if (m_view->supportsResponsiveLayout() && m_viewportH > 0) return m_viewportH;
+    return std::max(1, m_view->preferredHeight());
+}
+
+void PlatformWindow::setViewportSize(int logicalW, int logicalH, bool notifyView) noexcept {
+    if (!m_view || !m_view->supportsResponsiveLayout()) return;
+    const int minW = std::max(1, m_view->minViewportWidth());
+    const int minH = std::max(1, m_view->minViewportHeight());
+    const int maxW = std::max(minW, m_view->maxViewportWidth());
+    const int maxH = std::max(minH, m_view->maxViewportHeight());
+    const int cw = std::clamp(logicalW, minW, maxW);
+    const int ch = std::clamp(logicalH, minH, maxH);
+    if (cw == m_viewportW && ch == m_viewportH && !notifyView) return;
+    m_viewportW = cw;
+    m_viewportH = ch;
+    m_view->onViewportResized(cw, ch);
+    if (notifyView) {
+        m_ignoreParentSyncUntilMs = macMonotonicMs() + 250ULL;
+    }
+    applyNativeWindowSize();
+    if (notifyView) {
+        m_view->onUserScaleChanged(m_userScale);
+    }
+}
+
 int PlatformWindow::windowClientWidth() const noexcept {
     if (!m_view) return 1;
-    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredWidth()) * uiLayoutScale())));
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(viewportWidth()) * uiLayoutScale())));
 }
 
 int PlatformWindow::windowClientHeight() const noexcept {
     if (!m_view) return 1;
-    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredHeight()) * uiLayoutScale())));
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(viewportHeight()) * uiLayoutScale())));
 }
 
 float PlatformWindow::effectiveLayoutScale() const noexcept {
+    if (m_view && m_view->supportsResponsiveLayout()) {
+        return std::max(0.25f, uiLayoutScale());
+    }
     if (m_nativeHandle && m_view) {
         NSView* v = (__bridge NSView*)reinterpret_cast<void*>(m_nativeHandle);
         NSRect b = [v bounds];
@@ -566,8 +655,8 @@ void PlatformWindow::endHiddenParameterDrag() noexcept {
 
 bool PlatformWindow::isInResizeGrip(int logicalX, int logicalY) const noexcept {
     if (!m_view) return false;
-    const int bw = m_view->preferredWidth();
-    const int bh = m_view->preferredHeight();
+    const int bw = viewportWidth();
+    const int bh = viewportHeight();
     return (logicalX >= bw - kResizeGripLogicalPx && logicalX <= bw + 4 &&
             logicalY >= bh - kResizeGripLogicalPx && logicalY <= bh + 4);
 }
@@ -576,14 +665,26 @@ void PlatformWindow::fillWindowMinMax(
     intptr_t buildBaseW,
     intptr_t buildBaseH,
     intptr_t minMaxRectPtr,
-    intptr_t snapPointPtr) const noexcept
+    intptr_t snapPointPtr,
+    bool responsive) const noexcept
 {
     if (minMaxRectPtr != 0) {
         auto* rc = reinterpret_cast<MacRectI*>(minMaxRectPtr);
-        rc->left   = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseW) * kMinUserScale));
-        rc->top    = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseH) * kMinUserScale));
-        rc->right  = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseW) * kMaxUserScale));
-        rc->bottom = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseH) * kMaxUserScale));
+        if (responsive || (m_view && m_view->supportsResponsiveLayout())) {
+            const int minW = m_view ? std::max(1, m_view->minViewportWidth()) : static_cast<int>(buildBaseW);
+            const int minH = m_view ? std::max(1, m_view->minViewportHeight()) : static_cast<int>(buildBaseH);
+            const int maxW = m_view ? std::max(minW, m_view->maxViewportWidth()) : 3840;
+            const int maxH = m_view ? std::max(minH, m_view->maxViewportHeight()) : 2160;
+            rc->left   = static_cast<int32_t>(minW);
+            rc->top    = static_cast<int32_t>(minH);
+            rc->right  = static_cast<int32_t>(maxW);
+            rc->bottom = static_cast<int32_t>(maxH);
+        } else {
+            rc->left   = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseW) * kMinUserScale));
+            rc->top    = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseH) * kMinUserScale));
+            rc->right  = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseW) * kMaxUserScale));
+            rc->bottom = static_cast<int32_t>(std::lround(static_cast<float>(buildBaseH) * kMaxUserScale));
+        }
     }
     if (snapPointPtr != 0) {
         auto* pt = reinterpret_cast<MacPointI*>(snapPointPtr);
@@ -620,6 +721,14 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
         NSView* parentView = (__bridge NSView*)reinterpret_cast<void*>(parentHandle);
         m_parentHandle = parentHandle;
         m_view = view;
+        if (view->supportsResponsiveLayout()) {
+            if (m_viewportW <= 0) m_viewportW = std::max(1, view->preferredWidth());
+            if (m_viewportH <= 0) m_viewportH = std::max(1, view->preferredHeight());
+            view->onViewportResized(m_viewportW, m_viewportH);
+        } else {
+            m_viewportW = std::max(1, view->preferredWidth());
+            m_viewportH = std::max(1, view->preferredHeight());
+        }
 
         CGFloat backing = 2.0;
         if ([parentView window]) {

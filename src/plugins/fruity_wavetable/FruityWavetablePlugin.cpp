@@ -130,6 +130,8 @@ void FruityWavetablePlugin::applyLayoutDoc(const ui::layout::LayoutDoc& doc, con
     if (doc.canvasW >= 160 && doc.canvasH >= 120 && (doc.canvasW != m_canvasW || doc.canvasH != m_canvasH)) {
         m_canvasW = doc.canvasW;
         m_canvasH = doc.canvasH;
+        m_viewportW = m_canvasW;
+        m_viewportH = m_canvasH;
         if (m_window.isOpen()) {
             m_window.applyEditorDimensions();
             if (m_host) m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
@@ -164,11 +166,68 @@ void FruityWavetablePlugin::resetToHardcodedReferenceLayout() noexcept {
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     ui::layout::upgradeLegacyInteriorLayers(m_layoutDoc);
     m_layoutDoc.rebuildIndex();
-    m_rl = ResolvedWTLayout{};
+    m_baseRl = ResolvedWTLayout{};
     m_canvasW = kEditorWidth;
     m_canvasH = kEditorHeight;
+    m_viewportW = kEditorWidth;
+    m_viewportH = kEditorHeight;
     resolveLayoutFromDoc();
     ++m_layoutRevision;
+}
+
+void FruityWavetablePlugin::onViewportResized(int logicalW, int logicalH) noexcept {
+    const int cw = std::max(m_canvasW, logicalW);
+    const int ch = std::max(m_canvasH, logicalH);
+    if (cw == m_viewportW && ch == m_viewportH) return;
+    m_viewportW = cw;
+    m_viewportH = ch;
+    applyResponsiveViewport();
+}
+
+void FruityWavetablePlugin::applyResponsiveViewport() noexcept {
+    m_rl = m_baseRl;
+    const int dW = std::max(0, m_viewportW - m_canvasW);
+    const int dH = std::max(0, m_viewportH - m_canvasH);
+    if (dW == 0 && dH == 0) return;
+
+    const float fDW = static_cast<float>(dW);
+    const float fDH = static_cast<float>(dH);
+
+    // Top bar right-anchored items
+    m_rl.zoomPill.x  += dW;
+    m_rl.tab2D.x     += dW;
+    m_rl.tab3D.x     += dW;
+    // Footer right-anchored Enable checkbox
+    m_rl.enableHit.x += dW;
+    m_rl.enableHit.y += dH;
+
+    // Toolbar: wavetable dropdown expands horizontally, right controls shift right
+    m_rl.wtDropdown.w += dW;
+    m_rl.prevBtn.x += dW;
+    m_rl.nextBtn.x += dW;
+    m_rl.octBox.x  += dW;
+    m_rl.semBox.x  += dW;
+    m_rl.finBox.x  += dW;
+    m_rl.crsBox.x  += dW;
+
+    // 2D / 3D Wavetable Display expands freely in BOTH width and height!
+    m_rl.graph.w += dW;
+    m_rl.graph.h += dH;
+
+    // Bottom deck anchors cleanly to bottom edge
+    m_rl.panelPhase.y += dH;
+    m_rl.panelOut.y   += dH;
+    m_rl.panelOut.w   += dW;
+    m_rl.titlePhaseY  += fDH;
+    m_rl.titleOutY    += fDH;
+    m_rl.knobY[0]     += fDH;
+    m_rl.knobY[1]     += fDH;
+    m_rl.knobY[2]     += fDH;
+    // Distribute PAN & LEVEL cleanly inside expanded OUTPUT panel
+    m_rl.knobX[1]     += fDW * 0.33f;
+    m_rl.knobX[2]     += fDW * 0.72f;
+    m_rl.versionX     += fDW;
+    m_rl.versionY     += fDH;
 }
 
 void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
@@ -306,7 +365,8 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     };
     r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
-    m_rl = std::move(r);
+    m_baseRl = std::move(r);
+    applyResponsiveViewport();
 }
 
 FruityWavetablePlugin::FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
@@ -401,7 +461,7 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
             return 0;
 
         case FPD_WindowMinMax:
-            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value);
+            m_window.fillWindowMinMax(m_canvasW, m_canvasH, Index, Value, true);
             return 1;
 
         case FPD_GetGUIColor:
@@ -1091,37 +1151,54 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         }
     };
 
-    auto drawInteriorById = [&](const char* id) {
+    const int dW = std::max(0, m_viewportW - m_canvasW);
+    const int dH = std::max(0, m_viewportH - m_canvasH);
+    auto drawInteriorById = [&](const char* id, int ox = 0, int oy = 0, int ow = 0, int oh = 0) {
         if (const auto* w = m_layoutDoc.findWidget(id); w && !m_layoutDoc.isWidgetEffectivelyHidden(*w)) {
-            ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+            if (ox == 0 && oy == 0 && ow == 0 && oh == 0) {
+                ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
+            } else {
+                ui::layout::WidgetSpec adj = *w;
+                adj.rect.x += ox;
+                adj.rect.y += oy;
+                adj.rect.w += ow;
+                adj.rect.h += oh;
+                adj.posX   += static_cast<float>(ox);
+                adj.posY   += static_cast<float>(oy);
+                ui::layout::LayoutRenderer::renderSingleWidget(c, adj, m_themeSpec, 0, false);
+            }
         }
     };
 
-    const uint64_t kBackdropKey = 0x57545F42475F3130ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
+    const uint64_t kBackdropKey = 0x57545F42475F3131ULL
+        ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL)
+        ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL)
+        ^ (static_cast<uint64_t>(m_viewportW) << 32)
+        ^ static_cast<uint64_t>(m_viewportH);
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 
         // 1. Editable Interior Strips (z = 0)
-        drawInteriorById("top_tab_strip");
-        drawInteriorById("toolbar_strip");
-        drawInteriorById("vfx_footer_strip");
+        drawInteriorById("top_tab_strip",    0, 0,  dW, 0);
+        drawInteriorById("toolbar_strip",    0, 0,  dW, dH);
+        drawInteriorById("vfx_footer_strip", 0, dH, dW, 0);
 
         // 2. Static Lower Ogun/Sytrus VB_PlainRounded Islands (z = 1)
         if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.panelPhase, m_rl.panelMainCol, m_rl.panelStyle[0]);
         if (!m_rl.panelHidden[1]) ui::layout::drawStyledFlatPanel(c, m_rl.panelOut,   m_rl.panelMainCol, m_rl.panelStyle[1]);
 
         // 3. Editable 1px Groove Dividers & TVectorGradient Radial Satin Lighting (z = 2)
-        drawInteriorById("top_tab_divider");
-        drawInteriorById("toolbar_divider");
-        drawInteriorById("deck_lighting");
-        drawInteriorById("vfx_footer_divider");
+        drawInteriorById("top_tab_divider",    0, 0,  dW, 0);
+        drawInteriorById("toolbar_divider",    0, 0,  dW, 0);
+        drawInteriorById("deck_lighting",      0, 0,  dW, dH);
+        drawInteriorById("vfx_footer_divider", 0, dH, dW, 0);
 
         // 4. Static Labels, Section Titles & Decompiled VFX Brand Footer (z = 5)
         if (!m_rl.lblHidden[0]) drawWTLabel(0, m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f);
         if (!m_rl.titleHidden[0]) drawWTTitle(0, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
         if (!m_rl.titleHidden[1]) drawWTTitle(1, m_rl.titleOutX,   m_rl.titleOutY,   m_rl.titleOut);
-        drawInteriorById("vfx_brand_vfx");
-        drawInteriorById("vfx_brand_title");
+        drawInteriorById("vfx_brand_vfx",   0, dH, 0, 0);
+        drawInteriorById("vfx_brand_title", 0, dH, 0, 0);
         if (!m_rl.versionHidden) ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
                                                                     m_rl.versionTextOverride, &m_rl.versionStyle);
 

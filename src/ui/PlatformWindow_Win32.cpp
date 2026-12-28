@@ -318,13 +318,28 @@ struct Win32Bridge {
                     GetTickCount64() >= self->m_ignoreParentSyncUntilMs) {
                     int cw = std::max(1, static_cast<int>(LOWORD(lParam)));
                     int ch = std::max(1, static_cast<int>(HIWORD(lParam)));
-                    const int baseW = std::max(1, view->preferredWidth());
-                    const int baseH = std::max(1, view->preferredHeight());
-                    float scaleX = static_cast<float>(cw) / (static_cast<float>(baseW) * self->m_dpiScale);
-                    float scaleY = static_cast<float>(ch) / (static_cast<float>(baseH) * self->m_dpiScale);
-                    float newUser = std::clamp(std::min(scaleX, scaleY), PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
-                    if (std::fabs(newUser - self->m_userScale) > 0.01f) {
-                        self->m_userScale = newUser;
+                    if (view->supportsResponsiveLayout()) {
+                        const float sc = std::max(0.5f, self->uiLayoutScale());
+                        const int minW = std::max(1, view->minViewportWidth());
+                        const int minH = std::max(1, view->minViewportHeight());
+                        const int maxW = std::max(minW, view->maxViewportWidth());
+                        const int maxH = std::max(minH, view->maxViewportHeight());
+                        const int lw = std::clamp(static_cast<int>(std::lround(static_cast<float>(cw) / sc)), minW, maxW);
+                        const int lh = std::clamp(static_cast<int>(std::lround(static_cast<float>(ch) / sc)), minH, maxH);
+                        if (lw != self->m_viewportW || lh != self->m_viewportH) {
+                            self->m_viewportW = lw;
+                            self->m_viewportH = lh;
+                            view->onViewportResized(lw, lh);
+                        }
+                    } else {
+                        const int baseW = std::max(1, view->preferredWidth());
+                        const int baseH = std::max(1, view->preferredHeight());
+                        float scaleX = static_cast<float>(cw) / (static_cast<float>(baseW) * self->m_dpiScale);
+                        float scaleY = static_cast<float>(ch) / (static_cast<float>(baseH) * self->m_dpiScale);
+                        float newUser = std::clamp(std::min(scaleX, scaleY), PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
+                        if (std::fabs(newUser - self->m_userScale) > 0.01f) {
+                            self->m_userScale = newUser;
+                        }
                     }
                     InvalidateRect(hwnd, nullptr, FALSE);
                 }
@@ -341,15 +356,26 @@ struct Win32Bridge {
                 const int clientW = std::max(1, static_cast<int>(rc.right - rc.left));
                 const int clientH = std::max(1, static_cast<int>(rc.bottom - rc.top));
 
-                const float effScale = std::clamp(
-                    std::min(static_cast<float>(clientW) / static_cast<float>(baseW),
-                             static_cast<float>(clientH) / static_cast<float>(baseH)),
-                    0.5f, 4.0f);
+                if (view->supportsResponsiveLayout()) {
+                    const int targetW = (self->m_viewportW > 0) ? self->m_viewportW : baseW;
+                    const int targetH = (self->m_viewportH > 0) ? self->m_viewportH : baseH;
+                    const float effScale = std::clamp(self->renderScale(), 0.5f, 4.0f);
+                    if (self->m_canvas.width() != targetW ||
+                        self->m_canvas.height() != targetH ||
+                        std::fabs(self->m_canvas.scale() - effScale) > 0.002f) {
+                        self->m_canvas.resizeLogical(targetW, targetH, effScale);
+                    }
+                } else {
+                    const float effScale = std::clamp(
+                        std::min(static_cast<float>(clientW) / static_cast<float>(baseW),
+                                 static_cast<float>(clientH) / static_cast<float>(baseH)),
+                        0.5f, 4.0f);
 
-                if (self->m_canvas.width() != baseW ||
-                    self->m_canvas.height() != baseH ||
-                    std::fabs(self->m_canvas.scale() - effScale) > 0.002f) {
-                    self->m_canvas.resizeLogical(baseW, baseH, effScale);
+                    if (self->m_canvas.width() != baseW ||
+                        self->m_canvas.height() != baseH ||
+                        std::fabs(self->m_canvas.scale() - effScale) > 0.002f) {
+                        self->m_canvas.resizeLogical(baseW, baseH, effScale);
+                    }
                 }
 
                 view->onRender(self->m_canvas);
@@ -393,13 +419,30 @@ struct Win32Bridge {
                             int cw = crc.right - crc.left;
                             int ch = crc.bottom - crc.top;
                             if (pw > 100 && ph > 100 && (std::abs(pw - cw) > 2 || std::abs(ph - ch) > 2)) {
-                                float sx = static_cast<float>(pw) / (static_cast<float>(view->preferredWidth()) * self->m_dpiScale);
-                                float sy = static_cast<float>(ph) / (static_cast<float>(view->preferredHeight()) * self->m_dpiScale);
-                                float targetUser = std::clamp(std::min(sx, sy), PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
-                                if (std::fabs(targetUser - self->m_userScale) > 0.008f) {
-                                    self->setUserScale(targetUser, false);
+                                if (view->supportsResponsiveLayout()) {
+                                    const float sc = std::max(0.5f, self->uiLayoutScale());
+                                    const int minW = std::max(1, view->minViewportWidth());
+                                    const int minH = std::max(1, view->minViewportHeight());
+                                    const int maxW = std::max(minW, view->maxViewportWidth());
+                                    const int maxH = std::max(minH, view->maxViewportHeight());
+                                    const int lw = std::clamp(static_cast<int>(std::lround(static_cast<float>(pw) / sc)), minW, maxW);
+                                    const int lh = std::clamp(static_cast<int>(std::lround(static_cast<float>(ph) / sc)), minH, maxH);
+                                    self->m_viewportW = lw;
+                                    self->m_viewportH = lh;
+                                    view->onViewportResized(lw, lh);
+                                    self->m_inInternalResize = true;
+                                    SetWindowPos(hwnd, nullptr, 0, 0, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
+                                    self->m_inInternalResize = false;
+                                    InvalidateRect(hwnd, nullptr, FALSE);
                                 } else {
-                                    self->applyNativeWindowSize();
+                                    float sx = static_cast<float>(pw) / (static_cast<float>(view->preferredWidth()) * self->m_dpiScale);
+                                    float sy = static_cast<float>(ph) / (static_cast<float>(view->preferredHeight()) * self->m_dpiScale);
+                                    float targetUser = std::clamp(std::min(sx, sy), PlatformWindow::kMinUserScale, PlatformWindow::kMaxUserScale);
+                                    if (std::fabs(targetUser - self->m_userScale) > 0.008f) {
+                                        self->setUserScale(targetUser, false);
+                                    } else {
+                                        self->applyNativeWindowSize();
+                                    }
                                 }
                             }
                         }
@@ -418,7 +461,12 @@ struct Win32Bridge {
                 if (self->isInResizeGrip(lx, ly)) {
                     if (msg == WM_LBUTTONDBLCLK) {
                         if (GetCapture() == hwnd) ReleaseCapture();
-                        self->setUserScale(1.0f, true);
+                        if (view->supportsResponsiveLayout()) {
+                            self->m_userScale = 1.0f;
+                            self->setViewportSize(view->preferredWidth(), view->preferredHeight(), true);
+                        } else {
+                            self->setUserScale(1.0f, true);
+                        }
                         return 0;
                     }
                     POINT spt{};
@@ -427,6 +475,8 @@ struct Win32Bridge {
                     self->m_resizeStartScreenX = spt.x;
                     self->m_resizeStartScreenY = spt.y;
                     self->m_resizeStartScale   = self->m_userScale;
+                    self->m_resizeStartViewportW = self->viewportWidth();
+                    self->m_resizeStartViewportH = self->viewportHeight();
                     self->m_activeCursor       = CursorKind::SizeNWSE;
                     SetCursor(resolveWin32Cursor(CursorKind::SizeNWSE));
                     InvalidateRect(hwnd, nullptr, FALSE);
@@ -479,10 +529,17 @@ struct Win32Bridge {
                     GetCursorPos(&spt);
                     float dx = static_cast<float>(spt.x - self->m_resizeStartScreenX);
                     float dy = static_cast<float>(spt.y - self->m_resizeStartScreenY);
-                    float basePhysW = static_cast<float>(std::max(1, view->preferredWidth())) * self->m_dpiScale;
-                    float basePhysH = static_cast<float>(std::max(1, view->preferredHeight())) * self->m_dpiScale;
-                    float deltaScale = 0.5f * ((dx / basePhysW) + (dy / basePhysH));
-                    self->setUserScale(self->m_resizeStartScale + deltaScale, true);
+                    if (view->supportsResponsiveLayout()) {
+                        const float sc = std::max(0.5f, self->uiLayoutScale());
+                        const int newW = self->m_resizeStartViewportW + static_cast<int>(std::lround(dx / sc));
+                        const int newH = self->m_resizeStartViewportH + static_cast<int>(std::lround(dy / sc));
+                        self->setViewportSize(newW, newH, true);
+                    } else {
+                        float basePhysW = static_cast<float>(std::max(1, view->preferredWidth())) * self->m_dpiScale;
+                        float basePhysH = static_cast<float>(std::max(1, view->preferredHeight())) * self->m_dpiScale;
+                        float deltaScale = 0.5f * ((dx / basePhysW) + (dy / basePhysH));
+                        self->setUserScale(self->m_resizeStartScale + deltaScale, true);
+                    }
                     self->m_activeCursor = CursorKind::SizeNWSE;
                     SetCursor(resolveWin32Cursor(CursorKind::SizeNWSE));
                     return 0;
@@ -755,17 +812,53 @@ PlatformWindow::~PlatformWindow() {
     detach();
 }
 
+int PlatformWindow::viewportWidth() const noexcept {
+    if (!m_view) return 1;
+    if (m_view->supportsResponsiveLayout() && m_viewportW > 0) return m_viewportW;
+    return std::max(1, m_view->preferredWidth());
+}
+
+int PlatformWindow::viewportHeight() const noexcept {
+    if (!m_view) return 1;
+    if (m_view->supportsResponsiveLayout() && m_viewportH > 0) return m_viewportH;
+    return std::max(1, m_view->preferredHeight());
+}
+
+void PlatformWindow::setViewportSize(int logicalW, int logicalH, bool notifyView) noexcept {
+    if (!m_view || !m_view->supportsResponsiveLayout()) return;
+    const int minW = std::max(1, m_view->minViewportWidth());
+    const int minH = std::max(1, m_view->minViewportHeight());
+    const int maxW = std::max(minW, m_view->maxViewportWidth());
+    const int maxH = std::max(minH, m_view->maxViewportHeight());
+    const int cw = std::clamp(logicalW, minW, maxW);
+    const int ch = std::clamp(logicalH, minH, maxH);
+    if (cw == m_viewportW && ch == m_viewportH && !notifyView) return;
+    m_viewportW = cw;
+    m_viewportH = ch;
+    m_view->onViewportResized(cw, ch);
+    if (notifyView) {
+        m_ignoreParentSyncUntilMs = GetTickCount64() + 250ULL;
+    }
+    applyNativeWindowSize();
+    if (notifyView) {
+        m_view->onUserScaleChanged(m_userScale);
+    }
+}
+
 int PlatformWindow::windowClientWidth() const noexcept {
     if (!m_view) return 1;
-    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredWidth()) * uiLayoutScale())));
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(viewportWidth()) * uiLayoutScale())));
 }
 
 int PlatformWindow::windowClientHeight() const noexcept {
     if (!m_view) return 1;
-    return std::max(1, static_cast<int>(std::lround(static_cast<float>(m_view->preferredHeight()) * uiLayoutScale())));
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(viewportHeight()) * uiLayoutScale())));
 }
 
 float PlatformWindow::effectiveLayoutScale() const noexcept {
+    if (m_view && m_view->supportsResponsiveLayout()) {
+        return std::max(0.25f, uiLayoutScale());
+    }
     if (m_nativeHandle && m_view) {
         RECT rc{};
         if (GetClientRect(reinterpret_cast<HWND>(m_nativeHandle), &rc)) {
@@ -818,8 +911,8 @@ void PlatformWindow::endHiddenParameterDrag() noexcept {
 
 bool PlatformWindow::isInResizeGrip(int logicalX, int logicalY) const noexcept {
     if (!m_view) return false;
-    const int bw = m_view->preferredWidth();
-    const int bh = m_view->preferredHeight();
+    const int bw = viewportWidth();
+    const int bh = viewportHeight();
     return (logicalX >= bw - kResizeGripLogicalPx && logicalX <= bw + 4 &&
             logicalY >= bh - kResizeGripLogicalPx && logicalY <= bh + 4);
 }
@@ -828,15 +921,27 @@ void PlatformWindow::fillWindowMinMax(
     intptr_t buildBaseW,
     intptr_t buildBaseH,
     intptr_t minMaxRectPtr,
-    intptr_t snapPointPtr) const noexcept
+    intptr_t snapPointPtr,
+    bool responsive) const noexcept
 {
     if (minMaxRectPtr != 0) {
         auto* rc = reinterpret_cast<RECT*>(minMaxRectPtr);
         const float d = std::max(1.0f, m_dpiScale);
-        rc->left   = static_cast<LONG>(std::lround(static_cast<float>(buildBaseW) * kMinUserScale * d));
-        rc->top    = static_cast<LONG>(std::lround(static_cast<float>(buildBaseH) * kMinUserScale * d));
-        rc->right  = static_cast<LONG>(std::lround(static_cast<float>(buildBaseW) * kMaxUserScale * d));
-        rc->bottom = static_cast<LONG>(std::lround(static_cast<float>(buildBaseH) * kMaxUserScale * d));
+        if (responsive || (m_view && m_view->supportsResponsiveLayout())) {
+            const int minW = m_view ? std::max(1, m_view->minViewportWidth()) : static_cast<int>(buildBaseW);
+            const int minH = m_view ? std::max(1, m_view->minViewportHeight()) : static_cast<int>(buildBaseH);
+            const int maxW = m_view ? std::max(minW, m_view->maxViewportWidth()) : 3840;
+            const int maxH = m_view ? std::max(minH, m_view->maxViewportHeight()) : 2160;
+            rc->left   = static_cast<LONG>(std::lround(static_cast<float>(minW) * d));
+            rc->top    = static_cast<LONG>(std::lround(static_cast<float>(minH) * d));
+            rc->right  = static_cast<LONG>(std::lround(static_cast<float>(maxW) * d));
+            rc->bottom = static_cast<LONG>(std::lround(static_cast<float>(maxH) * d));
+        } else {
+            rc->left   = static_cast<LONG>(std::lround(static_cast<float>(buildBaseW) * kMinUserScale * d));
+            rc->top    = static_cast<LONG>(std::lround(static_cast<float>(buildBaseH) * kMinUserScale * d));
+            rc->right  = static_cast<LONG>(std::lround(static_cast<float>(buildBaseW) * kMaxUserScale * d));
+            rc->bottom = static_cast<LONG>(std::lround(static_cast<float>(buildBaseH) * kMaxUserScale * d));
+        }
     }
     if (snapPointPtr != 0) {
         auto* pt = reinterpret_cast<POINT*>(snapPointPtr);
@@ -876,10 +981,18 @@ bool PlatformWindow::attach(intptr_t parentHandle, IEditorView* view) {
     m_parentHandle = parentHandle;
     m_view = view;
     m_dpiScale = queryWindowDpiScale(reinterpret_cast<HWND>(parentHandle));
+    if (view->supportsResponsiveLayout()) {
+        if (m_viewportW <= 0) m_viewportW = std::max(1, view->preferredWidth());
+        if (m_viewportH <= 0) m_viewportH = std::max(1, view->preferredHeight());
+        view->onViewportResized(m_viewportW, m_viewportH);
+    } else {
+        m_viewportW = std::max(1, view->preferredWidth());
+        m_viewportH = std::max(1, view->preferredHeight());
+    }
 
     const int clientW = windowClientWidth();
     const int clientH = windowClientHeight();
-    m_canvas.resizeLogical(view->preferredWidth(), view->preferredHeight(), renderScale());
+    m_canvas.resizeLogical(viewportWidth(), viewportHeight(), renderScale());
 
     HINSTANCE hInst = nullptr;
     GetModuleHandleExW(
