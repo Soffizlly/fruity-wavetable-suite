@@ -12,6 +12,6 @@
 Close FL Studio. Download the installer for your platform from the [release assets](https://github.com/Soffizlly/fruity-wavetable-suite/releases/tag/v0.1.51-beta).
 
 - **Windows x64** — run `install_remote.ps1` with Windows PowerShell.
-- **macOS** — run `bash install_mac.sh` in Terminal.
+- **macOS** — use `bash install_mac.sh` in Terminal once the Universal package is available.
 
 Restart FL Studio. If a plugin is missing, open **Options → Manage plugins → Find installed plugins**.
