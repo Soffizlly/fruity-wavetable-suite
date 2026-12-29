@@ -16,7 +16,6 @@
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
 
-#include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
 #include <unordered_set>
@@ -89,7 +88,7 @@ public:
     int reportedLatencySamples() const noexcept { return m_reportedLatency < 0 ? 0 : m_reportedLatency; }
     void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_inPatcher = true; m_patcherWindowId = wndId; ensureAutoLink(); syncToLinkHub(); syncHostLatency(); }
 
-    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    // Layout JSON API
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
     void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
@@ -168,9 +167,6 @@ private:
     uint64_t m_layoutRevision = 1;
     int m_canvasW = kEditorWidth;
     int m_canvasH = kEditorHeight;
-#ifdef FWT_DEV_HOT_RELOAD
-    ui::layout::DevLayoutHotReloader m_devReloader{"fruity_unison"};
-#endif
     void resolveLayoutFromDoc() noexcept;
 
     TFruityPlugHost* m_host = nullptr;

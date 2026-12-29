@@ -35,13 +35,8 @@ const std::array<core::ParamSpec, kUnisonParam_Count> kUnisonSpecs = {{
     {"Dry / Wet Mix", "MIX",       0,      10000, 10000, false, PT_Percent}, // 100% Wet default
 }};
 
-#ifdef FWT_DEV_HOT_RELOAD
-char gUnisonLongName[]  = "Fruity Unison Dev";
-char gUnisonShortName[] = "Unison Dev";
-#else
 char gUnisonLongName[]  = "Fruity Unison";
 char gUnisonShortName[] = "Unison";
-#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -301,15 +296,6 @@ FruityUnisonPlugin::FruityUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plug
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_unison);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, true)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -567,15 +553,6 @@ intptr_t _stdcall FruityUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, in
 void _stdcall FruityUnisonPlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityUnisonPlugin::Idle_Public() {
-#ifdef FWT_DEV_HOT_RELOAD
-    if (m_window.isOpen()) {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     const int curTrk = core::QueryHostMixerTrackIndex(m_host, HostTag);
     if (curTrk >= 0) m_mixerTrackIdx = curTrk;
     auto& hub = link::FruityLinkHub::Instance();

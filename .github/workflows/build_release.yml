@@ -19,18 +19,14 @@ jobs:
           cmake -B build -A x64
           cmake --build build --config Release --parallel
       - name: Run CTest on Windows x64
-        env:
-          FWT_LIVE_PREVIEW_DIR: ${{ runner.temp }}\fwt_live_preview
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Package Windows x64 Release & Dev ZIPs
+      - name: Package Windows x64 release ZIP
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           $dlls = Get-ChildItem build/Release -Filter "*_x64.dll"
-          $rel = $dlls | Where-Object { $_.Name -notlike "* Dev_x64.dll" }
-          $dev = $dlls | Where-Object { $_.Name -like "* Dev_x64.dll" }
-          Compress-Archive -Path $rel.FullName -DestinationPath dist/FruityWavetableSuite-Win64.zip -Force
-          Compress-Archive -Path $dev.FullName -DestinationPath dist/FruityWavetableSuite-Dev-Win64.zip -Force
+          if ($dlls.Count -ne 5) { throw "Expected exactly five plugins" }
+          Compress-Archive -Path $dlls.FullName -DestinationPath dist/FruityWavetableSuite-Win64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: FruityWavetableSuite-Win64
@@ -45,26 +41,17 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           cmake --build build --parallel
       - name: Ad-hoc Sign & Run CTest on Apple Silicon
-        env:
-          FWT_LIVE_PREVIEW_DIR: /tmp/fwt_live_preview
         run: |
           for f in build/*_x64.dylib; do
             codesign --force --sign - "$f"
           done
           ctest --test-dir build --output-on-failure
-      - name: Package macOS Universal2 Release & Dev ZIPs
+      - name: Package macOS Universal2 release ZIP
         run: |
-          mkdir -p dist rel_stage dev_stage
-          for f in build/*_x64.dylib; do
-            base="$(basename "$f")"
-            if [[ "$base" == *" Dev_x64.dylib" ]]; then
-              cp "$f" dev_stage/
-            else
-              cp "$f" rel_stage/
-            fi
-          done
-          (cd rel_stage && zip -9 -r ../dist/FruityWavetableSuite-MacUniversal.zip ./*.dylib)
-          (cd dev_stage && zip -9 -r ../dist/FruityWavetableSuite-Dev-MacUniversal.zip ./*.dylib)
+          mkdir -p dist
+          set -- build/*_x64.dylib
+          test "$#" -eq 5
+          zip -9 -j dist/FruityWavetableSuite-MacUniversal.zip "$@"
       - uses: actions/upload-artifact@v4
         with:
           name: FruityWavetableSuite-MacUniversal
@@ -85,11 +72,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          for archive in release_assets/*.zip; do
+            test "$(unzip -Z1 "$archive" | wc -l)" -eq 5
+          done
+          test -f "releases/$TAG/README.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release_assets/*.zip scripts/install_remote.ps1 scripts/install_mac.sh --clobber
           else
             gh release create "$TAG" release_assets/*.zip scripts/install_remote.ps1 scripts/install_mac.sh \
               --title "Fruity Wavetable & Dynamics Suite $TAG" \
-              --notes "Native FL Studio plugins for Windows x64 and macOS Universal2 (Apple Silicon + Intel). See README for one-command install. A GUI installer is planned for v1.0.0." \
+              --notes-file "releases/$TAG/README.md" \
               --latest
           fi

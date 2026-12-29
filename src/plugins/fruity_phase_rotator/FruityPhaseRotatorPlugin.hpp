@@ -15,7 +15,6 @@
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
 
-#include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/visualizers/FLVisualizers.hpp"
 #include <unordered_set>
@@ -140,7 +139,7 @@ public:
     PhaseRotatorViewMode viewMode() const noexcept { return m_viewMode; }
     int currentPresetIdx() const noexcept { return m_currentPresetIdx; }
 
-    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    // Layout JSON API
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
     void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
@@ -371,9 +370,6 @@ private:
     uint64_t m_layoutRevision = 1;
     int m_canvasW = kEditorWidth;
     int m_canvasH = kEditorHeight;
-#ifdef FWT_DEV_HOT_RELOAD
-    ui::layout::DevLayoutHotReloader m_devReloader{"fruity_phase_rotator"};
-#endif
 
     TFruityPlugHost* m_host = nullptr;
     ui::PlatformWindow m_window;

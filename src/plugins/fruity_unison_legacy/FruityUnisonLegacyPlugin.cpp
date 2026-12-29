@@ -40,13 +40,8 @@ const std::array<core::ParamSpec, kUnisonLegacyParam_Count> kUnisonLegacySpecs =
     {"Dry / Wet Mix", "MIX",       0,      10000, 10000, false, PT_Percent},
 }};
 
-#ifdef FWT_DEV_HOT_RELOAD
-char gUnisonLegacyLongName[]  = "Fruity Unison (Legacy) Dev";
-char gUnisonLegacyShortName[] = "Unison Leg Dev";
-#else
 char gUnisonLegacyLongName[]  = "Fruity Unison (Legacy)";
 char gUnisonLegacyShortName[] = "Unison (Legacy)";
-#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -349,15 +344,6 @@ FruityUnisonLegacyPlugin::FruityUnisonLegacyPlugin(TPluginTag hostTag, TFruityPl
     if (!layoutRes.ok) layoutRes = ui::layout::parseLayoutJson(legacy_unison::kFrozenLayout_fruity_unison_legacy);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, true)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
 
     m_inPatcher = core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -597,15 +583,6 @@ intptr_t _stdcall FruityUnisonLegacyPlugin::Dispatcher(intptr_t ID, intptr_t Ind
 void _stdcall FruityUnisonLegacyPlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityUnisonLegacyPlugin::Idle_Public() {
-#ifdef FWT_DEV_HOT_RELOAD
-    if (m_window.isOpen()) {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     const int curTrk = core::QueryHostMixerTrackIndex(m_host, HostTag);
     if (curTrk >= 0) m_mixerTrackIdx = curTrk;
     auto& hub = link::FruityLinkHub::Instance();

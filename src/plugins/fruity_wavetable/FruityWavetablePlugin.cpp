@@ -44,13 +44,8 @@ const std::array<core::ParamSpec, kWTParam_Count> kParamSpecs = {{
     {"Enable",             "ENABLE", 0,      1,      1,     false, PT_Number},
 }};
 
-#ifdef FWT_DEV_HOT_RELOAD
-char gLongName[]  = "VFX Wavetable Dev";
-char gShortName[] = "VFX WT Dev";
-#else
 char gLongName[]  = "VFX Wavetable";
 char gShortName[] = "VFX Wavetable";
-#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_FullGen | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -384,15 +379,6 @@ FruityWavetablePlugin::FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_wavetable);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, true)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
 
     m_inPatcher = (m_host == nullptr) ? true : core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -620,15 +606,6 @@ intptr_t _stdcall FruityWavetablePlugin::Dispatcher(intptr_t ID, intptr_t Index,
 void _stdcall FruityWavetablePlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityWavetablePlugin::Idle_Public() {
-#ifdef FWT_DEV_HOT_RELOAD
-    if (m_window.isOpen()) {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     auto& hub = link::FruityLinkHub::Instance();
     const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
     if (trk != m_mixerTrackIdx) {

@@ -50,13 +50,8 @@ const std::array<core::ParamSpec, kWrapParam_Count> kWrapSpecs = {{
     {"Output Gain",      "OUT",      -2400,  1200,  0,     true,  PT_Centered},
 }};
 
-#ifdef FWT_DEV_HOT_RELOAD
-char gWrapLongName[]  = "VFX Warp Distortion Dev";
-char gWrapShortName[] = "VFX Warp Dev";
-#else
 char gWrapLongName[]  = "VFX Warp Distortion";
 char gWrapShortName[] = "VFX Warp";
-#endif
 
 #ifdef __APPLE__
 constexpr int kPlatformPlugFlags = FPF_Type_Effect | FPF_NoProcess | FPF_CantSmartDisable | FPF_VFX | FPF_MacNeedsNSView;
@@ -506,15 +501,6 @@ FruityWrapPlugin::FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
     recomputePolarityBadgeRects();
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, true)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
 
     m_inPatcher = (m_host == nullptr) ? true : core::DetectIsHostedInPatcher(m_host, HostTag);
     m_patcherWindowId = 0;
@@ -955,15 +941,6 @@ intptr_t _stdcall FruityWrapPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
 void _stdcall FruityWrapPlugin::MsgIn(intptr_t) {}
 
 void _stdcall FruityWrapPlugin::Idle_Public() {
-#ifdef FWT_DEV_HOT_RELOAD
-    if (m_window.isOpen()) {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     const int curTrk = core::QueryHostMixerTrackIndex(m_host, HostTag);
     if (curTrk >= 0) m_mixerTrackIdx = curTrk;
 

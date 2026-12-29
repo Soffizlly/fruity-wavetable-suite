@@ -127,13 +127,8 @@ const std::array<core::ParamSpec, kPRParam_Count> kPRSpecs = {{
     {"Enable",             "ENABLE",  0, 1, 1, false, PT_Text},
 }};
 
-#ifdef FWT_DEV_HOT_RELOAD
-char gPRLongName[]  = "Fruity Phase Rotator Dev";
-char gPRShortName[] = "Phase Rotator Dev";
-#else
 char gPRLongName[]  = "Fruity Phase Rotator";
 char gPRShortName[] = "Phase Rotator";
-#endif
 
 #ifdef __APPLE__
 constexpr int kPRPlatformFlags = FPF_Type_Effect | FPF_CantSmartDisable | FPF_MacNeedsNSView;
@@ -291,15 +286,6 @@ FruityPhaseRotatorPlugin::FruityPhaseRotatorPlugin(TPluginTag hostTag, TFruityPl
         m_layoutDoc = std::move(layoutRes.value);
     }
     resolveLayoutFromDoc();
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, true)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
 
     m_scScratchStereo.resize(4096 * 2, 0.0f);
     m_fftTimeBuf.assign(kFftSize, 0.0f);
@@ -760,15 +746,6 @@ intptr_t _stdcall FruityPhaseRotatorPlugin::Dispatcher(intptr_t ID, intptr_t Ind
 
 void _stdcall FruityPhaseRotatorPlugin::Idle_Public() {
     if (!m_window.isOpen()) return;
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     const uint32_t curGen = m_engine.meters().visualGen.load(std::memory_order_acquire);
     if (curGen != m_lastRenderedVisGen) {
         m_lastRenderedVisGen = curGen;
@@ -950,15 +927,6 @@ void _stdcall FruityPhaseRotatorPlugin::OutputVoice_Kill(TVoiceHandle) {}
 
 void FruityPhaseRotatorPlugin::onTimerTick() {
     if (!m_window.isOpen()) return;
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     if (m_heatmapMode != PhaseRotatorHeatmapMode::Off) {
         updateHeatmapSpectrum();
     }

@@ -80,13 +80,8 @@ const std::array<core::ParamSpec, kPhatParam_Count> kPhatSpecs = {{
     {"Enable Multiband Dynamics", "ENABLE", 0,     1,      1,     false, PT_Text},
 }};
 
-#ifdef FWT_DEV_HOT_RELOAD
-char gPhatLongName[]  = "Multiband Dynamics Dev";
-char gPhatShortName[] = "Multiband Dynamics Dev";
-#else
 char gPhatLongName[]  = "Multiband Dynamics";
 char gPhatShortName[] = "Multiband Dynamics";
-#endif
 
 #ifdef __APPLE__
 constexpr int kPhatPlatformFlags = FPF_Type_Effect | FPF_MacNeedsNSView;
@@ -652,15 +647,6 @@ FruityPhatPlugin::FruityPhatPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_fruity_phat);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, true)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
 
     m_scScratchStereo.resize(4096 * 2, 0.0f);
 
@@ -1060,15 +1046,6 @@ intptr_t _stdcall FruityPhatPlugin::Dispatcher(intptr_t ID, intptr_t Index, intp
 
 void _stdcall FruityPhatPlugin::Idle_Public() {
     if (!m_window.isOpen()) return;
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     if (m_freezeMonitor) return;
     const uint32_t curGen = m_engine.visualActivityGeneration();
     if (curGen != m_lastRenderedVisGen) {

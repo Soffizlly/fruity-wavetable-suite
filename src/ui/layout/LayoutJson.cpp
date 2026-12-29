@@ -75,7 +75,7 @@ ParseResult<ThemeSpec> parseThemeJson(std::string_view text) {
     } catch (const nlohmann::json::parse_error& e) {
         byteOffsetToLineCol(text, e.byte, res.errorLine, res.errorColumn);
         res.errorMsgEn = "Invalid JSON syntax (column " + std::to_string(res.errorColumn) + ").";
-        res.errorMsgEs = "Sintaxis JSON inválida (columna " + std::to_string(res.errorColumn) + ").";
+        res.errorMsgEs = "Invalid JSON syntax (column " + std::to_string(res.errorColumn) + ").";
         return res;
     }
 
@@ -220,7 +220,7 @@ ParseResult<LayoutDoc> parseLayoutJson(std::string_view text) {
     } catch (const nlohmann::json::parse_error& e) {
         byteOffsetToLineCol(text, e.byte, res.errorLine, res.errorColumn);
         res.errorMsgEn = "Invalid JSON syntax (column " + std::to_string(res.errorColumn) + ").";
-        res.errorMsgEs = "Sintaxis JSON inválida (columna " + std::to_string(res.errorColumn) + ").";
+        res.errorMsgEs = "Invalid JSON syntax (column " + std::to_string(res.errorColumn) + ").";
         return res;
     }
 

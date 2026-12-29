@@ -35,7 +35,6 @@
 #include "../src/link/CableTracer.hpp"
 #include "../src/link/FruityLinkHub.hpp"
 #include "../src/plugins/fruity_phase_rotator/FruityPhaseRotatorPlugin.hpp"
-#include "../src/ui/layout/DevHotReload.hpp"
 #include "../src/ui/layout/LayoutHitTest.hpp"
 #include "../src/ui/layout/LayoutJson.hpp"
 #include "../src/ui/layout/LayoutRenderer.hpp"
@@ -2377,149 +2376,6 @@ void testFwtLayoutAndPhaseRotatorJsonParity() {
     }
 }
 
-void testDevHotReloaderAndDevBinaries() {
-    std::cout << "\n[TEST] DevLayoutHotReloader & 5 '* Dev' live hot-reload plugin binaries..." << std::endl;
-    namespace fs = std::filesystem;
-    const fs::path tmpRoot = fs::temp_directory_path() / "fwt_hot_reload_test";
-    std::error_code ec;
-    fs::remove_all(tmpRoot, ec);
-    fs::create_directories(tmpRoot / "ui" / "layouts", ec);
-    fs::create_directories(tmpRoot / "ui" / "themes", ec);
-
-    // Seed theme + layout JSON
-    {
-        std::ofstream tfs(tmpRoot / "ui" / "themes" / "fl_default.fui-theme.json", std::ios::binary);
-        tfs << fwt::ui::layout::embedded::kTheme_fl_default;
-    }
-    auto baseRes = fwt::ui::layout::parseLayoutJson(fwt::ui::layout::embedded::kLayout_fruity_phase_rotator);
-    CHECK(baseRes.ok, "Parse base Phase Rotator JSON for hot reload test");
-    auto modDoc = baseRes.value;
-    if (auto* br = modDoc.findWidgetMut("band_rack")) {
-        br->props["headerTextOffsetY"] = 8.0;
-    }
-    if (auto* k = modDoc.findWidgetMut("band_freq_knob")) {
-        k->label = "CUT";
-    }
-    fwt::ui::layout::WidgetSpec customLbl;
-    customLbl.id = "custom_dev_badge";
-    customLbl.type = "fl.text";
-    customLbl.geomKind = fwt::ui::layout::WidgetGeometryKind::Point;
-    customLbl.posX = 400.0f;
-    customLbl.posY = 100.0f;
-    customLbl.z = 50;
-    customLbl.label = "HOT RELOAD OK";
-    customLbl.color = "@accent";
-    customLbl.props["fontSize"] = 14.0;
-    customLbl.props["valign"] = "top";
-    modDoc.widgets.push_back(customLbl);
-    auto ser = fwt::ui::layout::serializeLayoutJson(modDoc);
-    {
-        std::ofstream lfs(tmpRoot / "ui" / "layouts" / "fruity_phase_rotator.fui.json", std::ios::binary);
-        lfs << ser.jsonText;
-    }
-
-#ifdef _MSC_VER
-    _putenv_s("FWT_UI_DEV_ROOT", tmpRoot.string().c_str());
-#else
-    setenv("FWT_UI_DEV_ROOT", tmpRoot.string().c_str(), 1);
-#endif
-
-    fwt::ui::layout::DevLayoutHotReloader reloader("fruity_phase_rotator");
-    fwt::ui::layout::LayoutDoc outDoc;
-    fwt::ui::layout::ThemeSpec outTheme;
-    bool loaded = reloader.poll(outDoc, outTheme, true);
-    CHECK(loaded, "DevLayoutHotReloader must load modified layout & theme from FWT_UI_DEV_ROOT!");
-    CHECK(outDoc.findWidget("custom_dev_badge") != nullptr, "Reloaded layout must contain custom widget!");
-
-    MockFruityHost h(33);
-    fwt::plugins::FruityPhaseRotatorPlugin a(3301, &h), b(3302, &h);
-    a.resetToHardcodedReferenceLayout();
-    b.applyLayoutDoc(outDoc, outTheme);
-    fwt::ui::VectorCanvas ca(a.preferredWidth(), a.preferredHeight()), cb(b.preferredWidth(), b.preferredHeight());
-    a.onRender(ca);
-    b.onRender(cb);
-    size_t diffPx = 0;
-    const auto* pa = ca.pixels();
-    const auto* pb = cb.pixels();
-    const size_t nPx = static_cast<size_t>(ca.physWidth()) * static_cast<size_t>(ca.physHeight());
-    for (size_t i = 0; i < nPx; ++i) {
-        if (pa[i] != pb[i]) ++diffPx;
-    }
-    CHECK(diffPx > 200, "Hot-reloaded layout (offset + label + custom widget) must produce visible diff > 200 px!");
-
-    // Check theme edit triggers reload
-    CHECK(!reloader.poll(outDoc, outTheme, false), "Unchanged files must not re-trigger reload!");
-    auto modTheme = outTheme;
-    modTheme.colors["accent"] = 0xFF33AAFFu;
-    for (auto& kv : modTheme.colorOrder) {
-        if (kv.first == "accent") kv.second = "#33AAFF";
-    }
-    {
-        std::ofstream tfs(tmpRoot / "ui" / "themes" / "fl_default.fui-theme.json", std::ios::binary | std::ios::trunc);
-        tfs << fwt::ui::layout::serializeThemeJson(modTheme).jsonText;
-    }
-    bool themeReloaded = reloader.poll(outDoc, outTheme, true);
-    CHECK(themeReloaded && outTheme.resolveColor("@accent", 0) == 0xFF33AAFFu, "Theme JSON change must hot-reload new accent color!");
-
-#ifdef _MSC_VER
-    _putenv_s("FWT_UI_DEV_ROOT", "");
-#else
-    unsetenv("FWT_UI_DEV_ROOT");
-#endif
-    fs::remove_all(tmpRoot, ec);
-
-    // Verify all 5 active compiled * Dev binaries exist and expose ' Dev' in LongName (Phase Rotator retired in v0.1.41)
-    const fs::path exeDir = getExecutableDir();
-    static const char* const kDevNames[5] = {
-        "VFX Wavetable Dev",
-        "VFX Warp Distortion Dev",
-        "VFX Unison Dev",
-        "Fruity Unison (Legacy) Dev",
-        "Multiband Dynamics Dev"
-    };
-    MockFruityHost dh(44);
-    for (int i = 0; i < 5; ++i) {
-#ifdef __APPLE__
-        const fs::path binPath = exeDir / (std::string(kDevNames[i]) + "_x64.dylib");
-        CHECK(fs::exists(binPath), std::string("Missing Dev dylib: ") + binPath.string());
-        void* mod = dlopen(binPath.c_str(), RTLD_NOW);
-        CHECK(mod != nullptr, "dlopen failed for Dev dylib");
-        using CreateFn = TFruityPlug* (*)(TFruityPlugHost*, TPluginTag);
-        auto fn = mod ? reinterpret_cast<CreateFn>(dlsym(mod, "CreatePlugInstance")) : nullptr;
-        CHECK(fn != nullptr, "dlsym CreatePlugInstance failed for Dev dylib");
-        if (fn) {
-            TFruityPlug* plug = fn(&dh, 4400 + i);
-            CHECK(plug != nullptr && plug->Info != nullptr && plug->Info->LongName != nullptr, "Dev plugin Info invalid");
-            if (plug && plug->Info && plug->Info->LongName) {
-                std::string ln(plug->Info->LongName);
-                CHECK(ln.find(" Dev") != std::string::npos, "Dev plugin LongName must contain ' Dev': " + ln);
-            }
-            if (plug) plug->DestroyObject();
-        }
-        if (mod) dlclose(mod);
-#else
-        const fs::path binPath = exeDir / (std::string(kDevNames[i]) + "_x64.dll");
-        CHECK(fs::exists(binPath), std::string("Missing Dev DLL: ") + binPath.string());
-        HMODULE mod = LoadLibraryW(binPath.wstring().c_str());
-        CHECK(mod != nullptr, "LoadLibraryW failed for Dev DLL");
-        using CreateFn = TFruityPlug* (_stdcall *)(TFruityPlugHost*, TPluginTag);
-        auto fn = mod ? reinterpret_cast<CreateFn>(GetProcAddress(mod, "CreatePlugInstance")) : nullptr;
-        CHECK(fn != nullptr, "GetProcAddress CreatePlugInstance failed for Dev DLL");
-        if (fn) {
-            TFruityPlug* plug = fn(&dh, 4400 + i);
-            CHECK(plug != nullptr && plug->Info != nullptr && plug->Info->LongName != nullptr, "Dev plugin Info invalid");
-            if (plug && plug->Info && plug->Info->LongName) {
-                std::string ln(plug->Info->LongName);
-                CHECK(ln.find(" Dev") != std::string::npos, "Dev plugin LongName must contain ' Dev': " + ln);
-            }
-            if (plug) plug->DestroyObject();
-        }
-        if (mod) FreeLibrary(mod);
-#endif
-    }
-    std::cout << "  -> DevLayoutHotReloader diff=" << diffPx << " px, theme reload OK, 5/5 active '* Dev' binaries verified!" << std::endl;
-}
-
 void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
     std::cout << "\n[TEST 16] VFX Unison (Universal Patcher Voice Multiplier) + 12 Clean-Room UnisonStack Modes..." << std::endl;
 
@@ -2818,7 +2674,7 @@ void testPhase1EngineAndLivePreview() {
     using namespace fwt;
     using namespace fwt::ui;
     using namespace fwt::ui::layout;
-    std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
+    std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks..." << std::endl;
 
     // 1. Version check
     CHECK(std::string(core::kVersionNumber) == "0.1.51", "VersionNumber must be 0.1.51");
@@ -3079,35 +2935,7 @@ void testPhase1EngineAndLivePreview() {
         CHECK(std::fabs(v - 0.51f) < 1e-4f, "MagnetDragState bypasses snap when ctrlFine=true");
     }
 
-    // 8. Zero-Ctrl+S Atomic Live Preview + stale TTL rejection
-    {
-        const char* kTestPlug = "fruity_phase1_preview_unit";
-        DevLayoutHotReloader::clearLivePreview(kTestPlug);
-        auto doc = parseLayoutJson(embedded::kLayout_fruity_wavetable).value;
-        doc.plugin = kTestPlug;
-        auto th = parseThemeJson(embedded::kTheme_fl_default).value;
-        th.colors["accent"] = 0xFF00FFAAu;
-        const uint64_t nowMs = DevLayoutHotReloader::currentEpochMs();
-        CHECK(DevLayoutHotReloader::writeLivePreviewAtomic(kTestPlug, doc, th, DevLayoutHotReloader::currentProcessId(), nowMs),
-              "writeLivePreviewAtomic succeeds");
-        DevLayoutHotReloader rel(kTestPlug);
-        LayoutDoc outD; ThemeSpec outT;
-        CHECK(rel.poll(outD, outT, true) && rel.isUsingLivePreview(), "DevLayoutHotReloader loads fresh live preview");
-        CHECK(outT.resolveColor("@accent", 0) == 0xFF00FFAAu, "Live preview carries updated theme alongside layout");
-
-        // Stale heartbeat + dead PID rejected & reverted
-        CHECK(DevLayoutHotReloader::writeLivePreviewAtomic(kTestPlug, doc, th, 999999u, nowMs - 10000),
-              "writeLivePreviewAtomic writes stale heartbeat");
-        DevLayoutHotReloader relStale(kTestPlug);
-        relStale.poll(outD, outT, true);
-        CHECK(!relStale.isUsingLivePreview(), "DevLayoutHotReloader rejects stale preview heartbeat (>4000ms TTL + dead PID)");
-
-        DevLayoutHotReloader::clearLivePreview(kTestPlug);
-        CHECK(!std::filesystem::exists(DevLayoutHotReloader::livePreviewPath(kTestPlug)),
-              "clearLivePreview removes ephemeral preview file");
-    }
-
-    std::cout << "  -> Phase 1 engine, sub-parts, Z-order, cursor, MagnetKnob, SDK & Live Preview verified!" << std::endl;
+    std::cout << "  -> Phase 1 engine, sub-parts, Z-order, cursor, MagnetKnob, SDK verified!" << std::endl;
 }
 
 void testPhase5And6NativeKitAndFLVisualizers() {
@@ -3395,13 +3223,13 @@ void testPhase5And6NativeKitAndFLVisualizers() {
         CHECK(wrCol.themeSpec().hasHostTrackColor && wrCol.themeSpec().hasHostVoiceColors &&
               wrCol.themeSpec().hostTrackColor == 0xFF22CC88u,
               "WarpDistortion FPD_ColorsHaveChanged reads CP_VoiceColors & CI_TrackColor");
-        // Verify applyLayoutDoc preserves hostTrackColor / hostVoiceColors across Live Preview reloads
+        // Verify applyLayoutDoc preserves hostTrackColor / hostVoiceColors after layout changes
         auto followTheme = fwt::ui::layout::ThemeSpec::makeDefaultFLTheme();
         followTheme.coherence["followFLHostColors"] = true;
         prCol.applyLayoutDoc(prCol.layoutDoc(), followTheme);
         CHECK(prCol.themeSpec().hasHostTrackColor &&
               prCol.themeSpec().resolveColor("@accent", 0) == 0xFF22CC88u,
-              "applyLayoutDoc preserves hostTrackColor across Live Preview reloads");
+              "applyLayoutDoc preserves hostTrackColor after layout changes");
         // Verify FPD_ContextInfoChanged updates hostTrackColor dynamically
         cmh.trackColorBgr = 0x004466EE; // ARGB #EE6644
         prCol.Dispatcher(FPD_ContextInfoChanged, CI_TrackColor, 0);
@@ -3481,7 +3309,7 @@ void testMicroFontSizesAndPerWidgetCustomization() {
 }
 
 void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
-    std::cout << "\n[TEST 17] Verifying v0.1.40 Square Native VFX Suite (500/560 square, cyan LED/curves, SVF Mod X/Y, VFX Unison PHASE/RAND & Legacy Dev)..." << std::endl;
+    std::cout << "\n[TEST 17] Verifying v0.1.40 Square Native VFX Suite (500/560 square, cyan LED/curves, SVF Mod X/Y, VFX Unison PHASE/RAND & Legacy)..." << std::endl;
 
     // 1. VFX Wavetable 8-param contract + v3->v4 SaveRestoreState migration
     {
@@ -3605,7 +3433,7 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
         checkFooter("VFX Unison", un, 500, 500);
     }
 
-    // 4. Verify Fruity Unison (Legacy) & Fruity Unison (Legacy) Dev remain untouched in DSP & 14 params
+    // 4. Verify Fruity Unison (Legacy) remain untouched in DSP & 14 params
     {
         MockFruityHost hL;
         fwt::plugins::FruityUnisonLegacyPlugin leg(1706, &hL);
@@ -4423,7 +4251,6 @@ int main() {
     testSubBlockKnobSweepsAndSerumUnison1to1();
     testFruityPhaseRotator();
     testFwtLayoutAndPhaseRotatorJsonParity();
-    testDevHotReloaderAndDevBinaries();
     testKnobStylesCustomization();
     testPhase1EngineAndLivePreview();
     testPhase5And6NativeKitAndFLVisualizers();

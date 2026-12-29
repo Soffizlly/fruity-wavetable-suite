@@ -16,7 +16,6 @@
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
 
-#include "../../ui/layout/DevHotReload.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
 #include <unordered_set>
@@ -133,7 +132,7 @@ public:
     void flipSpareState() noexcept;
     bool hasSpareState() const noexcept { return m_hasSpareState; }
 
-    // Layout JSON API (used by Fruity UI Studio & hot reload)
+    // Layout JSON API
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
     void resetToHardcodedReferenceLayout() noexcept;
     const ui::layout::LayoutDoc& layoutDoc() const noexcept { return m_layoutDoc; }
@@ -294,9 +293,6 @@ private:
     int m_canvasH = kEditorHeight;
     int m_viewportW = kEditorWidth;
     int m_viewportH = kEditorHeight;
-#ifdef FWT_DEV_HOT_RELOAD
-    ui::layout::DevLayoutHotReloader m_devReloader{"fruity_phat"};
-#endif
     void resolveLayoutFromDoc() noexcept;
     void applyResponsiveViewport() noexcept;
 

@@ -42,13 +42,8 @@ const std::array<core::ParamSpec, kVfxUniParam_Count> kVfxUnisonSpecs = {{
     {"Phase Scatter", "RAND",      0,      10000, 10000, false, PT_Percent},
 }};
 
-#ifdef FWT_DEV_HOT_RELOAD
-char gVfxUniLongName[]  = "VFX Unison Dev";
-char gVfxUniShortName[] = "VFX Uni Dev";
-#else
 char gVfxUniLongName[]  = "VFX Unison";
 char gVfxUniShortName[] = "VFX Unison";
-#endif
 
 constexpr int kVfxBaseFlags =
     FPF_Type_Effect | FPF_NoProcess | FPF_CantSmartDisable | FPF_VFX;
@@ -397,15 +392,6 @@ VfxUnisonPlugin::VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
     auto layoutRes = ui::layout::parseLayoutJson(ui::layout::embedded::kLayout_vfx_unison);
     if (layoutRes.ok) m_layoutDoc = std::move(layoutRes.value);
     resolveLayoutFromDoc();
-#ifdef FWT_DEV_HOT_RELOAD
-    {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, true)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
 
     m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
     auto& hub = link::FruityLinkHub::Instance();
@@ -764,15 +750,6 @@ intptr_t _stdcall VfxUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intpt
 }
 
 void _stdcall VfxUnisonPlugin::Idle_Public() {
-#ifdef FWT_DEV_HOT_RELOAD
-    if (m_window.isOpen()) {
-        ui::layout::LayoutDoc devDoc;
-        ui::layout::ThemeSpec devTheme;
-        if (m_devReloader.poll(devDoc, devTheme, false)) {
-            applyLayoutDoc(devDoc, devTheme);
-        }
-    }
-#endif
     auto& hub = link::FruityLinkHub::Instance();
     if (m_hubSlot >= 0) {
         const uint32_t claimGen = hub.getUnisonExternalClaimGen(m_hubSlot);

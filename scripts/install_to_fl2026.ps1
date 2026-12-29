@@ -11,22 +11,16 @@ if (-not (Test-Path (Join-Path $BuildDir "VFX Wavetable_x64.dll"))) {
 }
 
 $Plugins = @(
-    @{ Dll = "VFX Wavetable_x64.dll";              Dest = Join-Path $FLRoot "Plugins\Fruity\Generators\VFX Wavetable";          Name = "VFX Wavetable";              Optional = $false },
-    @{ Dll = "VFX Warp Distortion_x64.dll";        Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Warp Distortion";       Name = "VFX Warp Distortion";        Optional = $false },
-    @{ Dll = "VFX Unison_x64.dll";                 Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Unison";                Name = "VFX Unison";                 Optional = $false },
-    @{ Dll = "Fruity Unison (Legacy)_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)";     Optional = $false },
-    @{ Dll = "Multiband Dynamics_x64.dll";         Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics";         Optional = $false },
-    @{ Dll = "VFX Wavetable Dev_x64.dll";          Dest = Join-Path $FLRoot "Plugins\Fruity\Generators\VFX Wavetable Dev";      Name = "VFX Wavetable Dev";          Optional = $true  },
-    @{ Dll = "VFX Warp Distortion Dev_x64.dll";    Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Warp Distortion Dev";   Name = "VFX Warp Distortion Dev";    Optional = $true  },
-    @{ Dll = "VFX Unison Dev_x64.dll";             Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Unison Dev";            Name = "VFX Unison Dev";             Optional = $true  },
-    @{ Dll = "Fruity Unison (Legacy) Dev_x64.dll"; Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison (Legacy) Dev";Name = "Fruity Unison (Legacy) Dev"; Optional = $true  },
-    @{ Dll = "Multiband Dynamics Dev_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics Dev";    Name = "Multiband Dynamics Dev";     Optional = $true  }
+    @{ Dll = "VFX Wavetable_x64.dll";              Dest = Join-Path $FLRoot "Plugins\Fruity\Generators\VFX Wavetable";          Name = "VFX Wavetable" },
+    @{ Dll = "VFX Warp Distortion_x64.dll";        Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Warp Distortion";       Name = "VFX Warp Distortion" },
+    @{ Dll = "VFX Unison_x64.dll";                 Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\VFX Unison";                Name = "VFX Unison" },
+    @{ Dll = "Fruity Unison (Legacy)_x64.dll";     Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Fruity Unison (Legacy)";    Name = "Fruity Unison (Legacy)" },
+    @{ Dll = "Multiband Dynamics_x64.dll";         Dest = Join-Path $FLRoot "Plugins\Fruity\Effects\Multiband Dynamics";        Name = "Multiband Dynamics" }
 )
 
 foreach ($p in $Plugins) {
     $dllPath = Join-Path $BuildDir $p.Dll
     if (-not (Test-Path $dllPath)) {
-        if ($p.Optional) { continue }
         throw "Compiled DLL not found: $dllPath"
     }
 }
@@ -52,13 +46,9 @@ foreach ($legacySub in @(
     "Plugins\Fruity\Effects\Phat",
     "Plugins\Fruity\Effects\Fruity Wrap",
     "Plugins\Fruity\Generators\Fruity Wavetable",
-    "Plugins\Fruity\Generators\Fruity Wavetable Dev",
     "Plugins\Fruity\Effects\Fruity Warp Distortion",
-    "Plugins\Fruity\Effects\Fruity Warp Distortion Dev",
     "Plugins\Fruity\Effects\Fruity Unison",
-    "Plugins\Fruity\Effects\Fruity Unison Dev",
-    "Plugins\Fruity\Effects\Fruity Phase Rotator",
-    "Plugins\Fruity\Effects\Fruity Phase Rotator Dev"
+    "Plugins\Fruity\Effects\Fruity Phase Rotator"
 )) {
     $oldDir = Join-Path $FLRoot $legacySub
     if (Test-Path $oldDir) {
@@ -74,7 +64,7 @@ foreach ($legacySub in @(
 $LockedDlls = @()
 foreach ($p in $Plugins) {
     $src = Join-Path $BuildDir $p.Dll
-    if (-not (Test-Path $src)) { continue }
+    if (-not (Test-Path $src)) { throw "Missing DLL: $src" }
     $dstFile = Join-Path $p.Dest $p.Dll
     New-Item -ItemType Directory -Force -Path $p.Dest | Out-Null
     try {
@@ -90,14 +80,14 @@ foreach ($p in $Plugins) {
     }
 }
 if ($LockedDlls.Count -gt 0) {
-    Write-Host "Locked DLLs ($($LockedDlls.Count)): $($LockedDlls -join ', ') - close FL Studio and re-run to finish updating these." -ForegroundColor Yellow
+    throw "Unable to install: $($LockedDlls -join ', '). Close FL Studio and try again."
 }
 
 $sharedData = (Get-ItemProperty -Path "HKCU:\Software\Image-Line\Shared\Paths" -ErrorAction SilentlyContinue).'Shared data'
 if (-not $sharedData) { $sharedData = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Image-Line" }
 $dbRoot = Join-Path $sharedData "FL Studio\Presets\Plugin database"
 if (Test-Path $dbRoot) {
-    foreach ($stalePat in @("Fruity Phat.*", "VIMH.*", "Fruity Wrap.*", "Fruity Wavetable.*", "Fruity Wavetable Dev.*", "Fruity Warp Distortion.*", "Fruity Warp Distortion Dev.*", "Fruity Unison.*", "Fruity Unison Dev.*", "Fruity Phase Rotator.*", "Fruity Phase Rotator Dev.*")) {
+    foreach ($stalePat in @("Fruity Phat.*", "VIMH.*", "Fruity Wrap.*", "Fruity Wavetable.*", "Fruity Warp Distortion.*", "Fruity Unison.*", "Fruity Phase Rotator.*")) {
         Get-ChildItem -Path $dbRoot -Recurse -Force -Filter $stalePat -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
     function New-NativeFruityFstBytes([string]$Name, [bool]$IsGen) {
