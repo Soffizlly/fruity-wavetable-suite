@@ -51,7 +51,7 @@
     {
       "id": "panel_phase",
       "type": "fl.panel",
-      "rect": [18, 352, 152, 76],
+      "rect": [18, 342, 152, 84],
       "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
@@ -66,7 +66,7 @@
     {
       "id": "panel_out",
       "type": "fl.panel",
-      "rect": [178, 352, 304, 76],
+      "rect": [178, 342, 304, 84],
       "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
@@ -105,7 +105,7 @@
     {
       "id": "lbl_link",
       "type": "fl.text",
-      "pos": [10, 13],
+      "pos": [7, 11],
       "label": "Link",
       "color": "@textLabel",
       "cursor": "Arrow",
@@ -124,7 +124,7 @@
     {
       "id": "title_phase",
       "type": "fl.sectionTitle",
-      "pos": [26, 356],
+      "pos": [26, 348],
       "label": "Phase & Table",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -132,8 +132,8 @@
       "group": "phase",
       "props": {
         "fontFace": "SegoeUI",
-        "fontSize": 11.0,
-        "fontWeight": 0.45,
+        "fontSize": 12.0,
+        "fontWeight": 0.4,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -143,7 +143,7 @@
     {
       "id": "title_out",
       "type": "fl.sectionTitle",
-      "pos": [186, 356],
+      "pos": [186, 348],
       "label": "Output",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -151,8 +151,8 @@
       "group": "output",
       "props": {
         "fontFace": "SegoeUI",
-        "fontSize": 11.0,
-        "fontWeight": 0.45,
+        "fontSize": 12.0,
+        "fontWeight": 0.4,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -162,7 +162,7 @@
     {
       "id": "vfx_brand_vfx",
       "type": "fl.text",
-      "pos": [9.0, 444.0],
+      "pos": [9, 444],
       "label": "VFX",
       "color": "#3F484D",
       "cursor": "Arrow",
@@ -181,7 +181,7 @@
     {
       "id": "vfx_brand_title",
       "type": "fl.text",
-      "pos": [89.0, 470.0],
+      "pos": [89, 470],
       "label": "Wavetable",
       "color": "#9FA8AD",
       "cursor": "Arrow",
@@ -204,8 +204,8 @@
       "color": "#5E676E",
       "cursor": "Arrow",
       "z": 5,
-      "hidden": true,
       "group": "vfx_footer",
+      "hidden": true,
       "props": {
         "align": "right",
         "valign": "top"
@@ -214,7 +214,7 @@
     {
       "id": "wave_graph",
       "type": "wt.waveGraph",
-      "rect": [18, 78, 464, 266],
+      "rect": [18, 81, 464, 253],
       "bind": { "param": "Wavetable Position", "bipolar": false },
       "cursor": "SizeNS",
       "z": 10,
@@ -223,7 +223,7 @@
     {
       "id": "slot_badge",
       "type": "fl.slotBadge",
-      "rect": [38, 10, 48, 20],
+      "rect": [36, 8, 48, 22],
       "cursor": "Hand",
       "z": 20,
       "group": "topbar",
@@ -242,7 +242,7 @@
     {
       "id": "wrap_pill",
       "type": "fl.pill",
-      "rect": [90, 10, 46, 20],
+      "rect": [88, 8, 48, 22],
       "label": "Warp",
       "cursor": "Hand",
       "z": 20,
@@ -263,7 +263,7 @@
     {
       "id": "unison_pill",
       "type": "fl.pill",
-      "rect": [140, 10, 52, 20],
+      "rect": [140, 8, 52, 22],
       "label": "Unison",
       "cursor": "Hand",
       "z": 20,
@@ -282,29 +282,9 @@
       }
     },
     {
-      "id": "zoom_pill",
-      "type": "fl.pill",
-      "rect": [196, 10, 44, 20],
-      "label": "100%",
-      "cursor": "Hand",
-      "z": 20,
-      "group": "topbar",
-      "props": {
-        "bgColor": "@tabInactiveBg",
-        "borderColor": "#1B2226",
-        "textColor": "#B6C5CB",
-        "cornerRadius": 0.0,
-        "fontFace": "SegoeUI",
-        "fontSize": 11.0,
-        "fontWeight": 0.3,
-        "italic": 0.0,
-        "letterSpacing": 0.1
-      }
-    },
-    {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [424, 464, 66, 18],
+      "rect": [421, 463, 66, 18],
       "label": "Enable",
       "bind": { "param": "Enable", "bipolar": false },
       "cursor": "Hand",
@@ -368,7 +348,7 @@
     {
       "id": "open_btn",
       "type": "fl.stepButton",
-      "rect": [18, 46, 22, 22],
+      "rect": [18, 45, 22, 22],
       "label": "...",
       "cursor": "Hand",
       "z": 20,
@@ -383,7 +363,7 @@
     {
       "id": "wt_dropdown",
       "type": "fl.dropdown",
-      "rect": [44, 46, 122, 22],
+      "rect": [44, 45, 120, 22],
       "label": "Basic Shapes",
       "cursor": "Hand",
       "z": 20,
@@ -403,7 +383,7 @@
     {
       "id": "prev_btn",
       "type": "fl.stepButton",
-      "rect": [170, 46, 18, 22],
+      "rect": [168, 45, 16, 22],
       "label": "<",
       "cursor": "Hand",
       "z": 20,
@@ -418,7 +398,7 @@
     {
       "id": "next_btn",
       "type": "fl.stepButton",
-      "rect": [190, 46, 18, 22],
+      "rect": [186, 45, 16, 22],
       "label": ">",
       "cursor": "Hand",
       "z": 20,
@@ -433,76 +413,160 @@
     {
       "id": "oct_box",
       "type": "fl.burgundyReadout",
-      "rect": [238, 46, 36, 22],
+      "rect": [241, 45, 36, 22],
       "label": "Oct",
       "bind": { "param": "Octave", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
       "group": "toolbar",
       "parts": {
-        "surface": { "topColor": "#2D343A", "botColor": "#262C31", "radius": 0.0 },
-        "border": { "color": "#1B2024", "width": 1.0 },
-        "value": { "color": "#E6EEF2", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.15, "tracking": 0.1 },
-        "label": { "color": "#B6C5CB", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.35, "tracking": 0.1 },
-        "chevrons": { "color": "#7C878E" }
+        "surface": {
+          "topColor": "#2D343A",
+          "botColor": "#262C31",
+          "radius": 0.0
+        },
+        "border": {
+          "color": "#1B2024",
+          "width": 1.0
+        },
+        "value": {
+          "color": "#E6EEF2",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.15,
+          "tracking": 0.1
+        },
+        "label": {
+          "color": "#B6C5CB",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.35,
+          "tracking": 0.1
+        },
+        "chevrons": {
+          "color": "#7C878E"
+        }
       }
     },
     {
       "id": "sem_box",
       "type": "fl.burgundyReadout",
-      "rect": [306, 46, 36, 22],
+      "rect": [314, 45, 36, 22],
       "label": "Sem",
       "bind": { "param": "Semitones", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
       "group": "toolbar",
       "parts": {
-        "surface": { "topColor": "#2D343A", "botColor": "#262C31", "radius": 0.0 },
-        "border": { "color": "#1B2024", "width": 1.0 },
-        "value": { "color": "#E6EEF2", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.15, "tracking": 0.1 },
-        "label": { "color": "#B6C5CB", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.35, "tracking": 0.1 },
-        "chevrons": { "color": "#7C878E" }
+        "surface": {
+          "topColor": "#2D343A",
+          "botColor": "#262C31",
+          "radius": 0.0
+        },
+        "border": {
+          "color": "#1B2024",
+          "width": 1.0
+        },
+        "value": {
+          "color": "#E6EEF2",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.15,
+          "tracking": 0.1
+        },
+        "label": {
+          "color": "#B6C5CB",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.35,
+          "tracking": 0.1
+        },
+        "chevrons": {
+          "color": "#7C878E"
+        }
       }
     },
     {
       "id": "fin_box",
       "type": "fl.burgundyReadout",
-      "rect": [374, 46, 38, 22],
+      "rect": [379, 45, 36, 22],
       "label": "Fin",
       "bind": { "param": "Fine Tuning", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
       "group": "toolbar",
       "parts": {
-        "surface": { "topColor": "#2D343A", "botColor": "#262C31", "radius": 0.0 },
-        "border": { "color": "#1B2024", "width": 1.0 },
-        "value": { "color": "#E6EEF2", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.15, "tracking": 0.1 },
-        "label": { "color": "#B6C5CB", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.35, "tracking": 0.1 },
-        "chevrons": { "color": "#7C878E" }
+        "surface": {
+          "topColor": "#2D343A",
+          "botColor": "#262C31",
+          "radius": 0.0
+        },
+        "border": {
+          "color": "#1B2024",
+          "width": 1.0
+        },
+        "value": {
+          "color": "#E6EEF2",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.15,
+          "tracking": 0.1
+        },
+        "label": {
+          "color": "#B6C5CB",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.35,
+          "tracking": 0.1
+        },
+        "chevrons": {
+          "color": "#7C878E"
+        }
       }
     },
     {
       "id": "crs_box",
       "type": "fl.burgundyReadout",
-      "rect": [444, 46, 38, 22],
+      "rect": [446, 45, 36, 22],
       "label": "Crs",
       "bind": { "param": "Coarse Pitch", "bipolar": true },
       "cursor": "SizeNS",
       "z": 20,
       "group": "toolbar",
       "parts": {
-        "surface": { "topColor": "#2D343A", "botColor": "#262C31", "radius": 0.0 },
-        "border": { "color": "#1B2024", "width": 1.0 },
-        "value": { "color": "#E6EEF2", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.15, "tracking": 0.1 },
-        "label": { "color": "#B6C5CB", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.35, "tracking": 0.1 },
-        "chevrons": { "color": "#7C878E" }
+        "surface": {
+          "topColor": "#2D343A",
+          "botColor": "#262C31",
+          "radius": 0.0
+        },
+        "border": {
+          "color": "#1B2024",
+          "width": 1.0
+        },
+        "value": {
+          "color": "#E6EEF2",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.15,
+          "tracking": 0.1
+        },
+        "label": {
+          "color": "#B6C5CB",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.35,
+          "tracking": 0.1
+        },
+        "chevrons": {
+          "color": "#7C878E"
+        }
       }
     },
     {
       "id": "wt_pos_knob",
       "type": "fl.knob",
-      "center": [94, 390],
-      "radius": 14.0,
+      "center": [94, 387],
+      "radius": 13.5,
       "label": "WT Pos",
       "arcColor": "@accent",
       "bind": { "param": "Wavetable Position", "bipolar": false },
@@ -510,14 +574,20 @@
       "z": 20,
       "group": "phase",
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "pan_knob",
       "type": "fl.knob",
-      "center": [254, 390],
-      "radius": 14.0,
+      "center": [254, 387],
+      "radius": 13.5,
       "label": "Pan",
       "arcColor": "@accent",
       "bind": { "param": "Panning", "bipolar": true },
@@ -525,14 +595,20 @@
       "z": 20,
       "group": "output",
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "level_knob",
       "type": "fl.knob",
-      "center": [406, 390],
-      "radius": 14.0,
+      "center": [406, 387],
+      "radius": 13.5,
       "label": "Level",
       "arcColor": "@accent",
       "bind": { "param": "Output Level", "bipolar": false },
@@ -540,7 +616,13 @@
       "z": 20,
       "group": "output",
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     }
   ]

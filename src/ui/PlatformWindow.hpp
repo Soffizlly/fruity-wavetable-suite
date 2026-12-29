@@ -18,9 +18,26 @@ enum class CursorKind {
     Arrow = 0,
     SizeNS,   // Vertical drag (knobs, DigiWheels, vertical sliders, numeric cells)
     SizeWE,   // Horizontal drag (threshold edges, frame scrubbers)
-    SizeNWSE, // Bottom-right diagonal window resize grip
-    Hand      // Clickable switches, dropdowns, tabs, checkboxes, polarity toggles
+    SizeNWSE, // Bottom-right / top-left diagonal window resize grip
+    Hand,     // Clickable switches, dropdowns, tabs, checkboxes, polarity toggles
+    SizeNESW  // Bottom-left / top-right diagonal window resize grip
 };
+
+enum class ResizeHitZone : uint8_t {
+    None        = 0,
+    Left        = 1 << 0,
+    Right       = 1 << 1,
+    Top         = 1 << 2,
+    Bottom      = 1 << 3,
+    TopLeft     = Top | Left,
+    TopRight    = Top | Right,
+    BottomLeft  = Bottom | Left,
+    BottomRight = Bottom | Right
+};
+
+inline constexpr bool hasResizeZoneFlag(ResizeHitZone z, ResizeHitZone flag) noexcept {
+    return (static_cast<uint8_t>(z) & static_cast<uint8_t>(flag)) != 0;
+}
 
 struct KeyModifiers {
     bool shift = false;
@@ -54,6 +71,8 @@ public:
     virtual int minViewportHeight() const noexcept { return preferredHeight(); }
     virtual int maxViewportWidth() const noexcept { return 3840; }
     virtual int maxViewportHeight() const noexcept { return 2160; }
+    virtual int currentViewportWidth() const noexcept { return preferredWidth(); }
+    virtual int currentViewportHeight() const noexcept { return preferredHeight(); }
     virtual void onViewportResized(int logicalW, int logicalH) noexcept {
         (void)logicalW;
         (void)logicalH;
@@ -106,6 +125,8 @@ public:
     static constexpr float kMinUserScale = 0.75f;
     static constexpr float kMaxUserScale = 2.50f;
     static constexpr int kResizeGripLogicalPx = 14;
+    static constexpr int kResizeEdgeLogicalPx = 5;
+    static constexpr int kResizeCornerLogicalPx = 12;
 
     PlatformWindow();
     ~PlatformWindow();
@@ -144,6 +165,8 @@ public:
     int viewportWidth() const noexcept;
     int viewportHeight() const noexcept;
     void setViewportSize(int logicalW, int logicalH, bool notifyView = false) noexcept;
+    ResizeHitZone hitTestResizeZone(int logicalX, int logicalY) const noexcept;
+    static CursorKind cursorForResizeZone(ResizeHitZone zone) noexcept;
     bool isInResizeGrip(int logicalX, int logicalY) const noexcept;
 
     // Populates FL Studio's FPD_WindowMinMax (PRect in minMaxRectPtr, PPoint in snapPointPtr)
@@ -182,6 +205,13 @@ private:
     int m_viewportH = 0;
     int m_resizeStartViewportW = 0;
     int m_resizeStartViewportH = 0;
+    ResizeHitZone m_resizeZone = ResizeHitZone::None;
+    intptr_t m_subclassedParent = 0;
+    intptr_t m_resizeHostForm = 0;
+    int m_resizeStartFormX = 0;
+    int m_resizeStartFormY = 0;
+    int m_resizeStartPhysW = 0;
+    int m_resizeStartPhysH = 0;
     CursorKind m_activeCursor = CursorKind::Arrow;
 
     bool m_cursorHidden = false;
@@ -189,11 +219,11 @@ private:
     int m_dragAnchorScreenY = 0;
     float m_virtualDragX = 0.0f;
     float m_virtualDragY = 0.0f;
-    uint64_t m_ignoreParentSyncUntilMs = 0;
 
     int toLogicalX(float clientX) const noexcept;
     int toLogicalY(float clientY) const noexcept;
     void applyNativeWindowSize() noexcept;
+    void syncToParentClientRect(bool immediateRepaint) noexcept;
     void beginHiddenParameterDrag(int startLogicalX, int startLogicalY) noexcept;
     void endHiddenParameterDrag() noexcept;
 

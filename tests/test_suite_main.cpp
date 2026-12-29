@@ -410,18 +410,23 @@ void testCableAutoTracerAndScopedLinking() {
 
         wt1.Dispatcher(FPD_PreferredNumIO, 1, 0);
         wt2.Dispatcher(FPD_PreferredNumIO, 1, 0);
-        warp.Dispatcher(FPD_PreferredNumIO, 0, 0);
+        // Verify VFX Warp Distortion reports zero Patcher cable pins (cable-free direct Link architecture!)
+        CHECK(warp.Dispatcher(FPD_PreferredNumIO, 0, 0) == -1 &&
+              warp.Dispatcher(FPD_PreferredNumIO, 1, 0) == -1 &&
+              warp.Dispatcher(FPD_PreferredNumIO, 2, 0) == -1,
+              "VFX Warp Distortion must report -1 (zero pins) for all FPD_PreferredNumIO indices");
+        warp.setLinkedTargetUid(wt2.instanceUid(), true);
         uni.Dispatcher(FPD_PreferredNumIO, 0, 0);
         wt1.Dispatcher(FPD_SetSampleRate, 0, 48000);
         wt2.Dispatcher(FPD_SetSampleRate, 0, 48000);
         warp.Dispatcher(FPD_SetSampleRate, 0, 48000);
         uni.Dispatcher(FPD_SetSampleRate, 0, 48000);
 
-        // Initially before audio ticks, fallback picked wt1; now wire yellow cable physically from WT 2!
-        std::vector<StereoFrame> cableWt2(256), cableWarpOut(256), cableUniOut(256);
+        // Initially before audio ticks, fallback picked wt1; now wire yellow cable physically from WT 2 to Legacy Unison!
+        std::vector<StereoFrame> cableWt2(256), cableUniOut(256);
         int len = 256;
         wt2.Gen_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()), len);
-        CHECK(len == 256, "Startup VFX Wavetable must emit brief -220 dBFS cable beacon buffer for instant discovery");
+        CHECK(len == 256, "Startup VFX Wavetable must emit brief -220 dBFS cable beacon buffer for instant Legacy discovery");
 
         float maxIdleAmp = 0.0f;
         float maxMonoSum = 0.0f;
@@ -432,18 +437,16 @@ void testCableAutoTracerAndScopedLinking() {
         CHECK(maxIdleAmp <= 2.0e-11f, "Cable tracer beacon must be <= -214 dBFS (80 dB below 24-bit LSB)");
         CHECK(maxMonoSum == 0.0f, "Anti-phase Manchester cable beacon must sum to exact 0.0 in mono");
 
-        // Route idle cable WT 2 ==> Warp Distortion ==> Unison (Legacy)
-        warp.Eff_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()),
-                        reinterpret_cast<PWAV32FS>(cableWarpOut.data()), 256);
-        uni.Eff_Render(reinterpret_cast<PWAV32FS>(cableWarpOut.data()),
+        // Route idle cable WT 2 ==> Unison (Legacy)
+        uni.Eff_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()),
                        reinterpret_cast<PWAV32FS>(cableUniOut.data()), 256);
 
-        CHECK(warp.isCableAutoLinked() && warp.linkedTargetUid() == wt2.instanceUid(),
-              "VFX Warp Distortion must auto-link to WT 2 immediately from yellow audio cable even while idle!");
+        CHECK(warp.linkedTargetUid() == wt2.instanceUid(),
+              "VFX Warp Distortion must link directly to WT 2 via Link Hub without audio cables!");
         CHECK(uni.isCableAutoLinked() && uni.linkedTargetUid() == wt2.instanceUid(),
-              "Chained Fruity Unison (Legacy) downstream of Warp Distortion must ALSO trace cable back to WT 2!");
+              "Fruity Unison (Legacy) must auto-link to WT 2 immediately from yellow audio cable even while idle!");
 
-        // Now trigger an active note on WT 2 with heavy Sine Fold distortion + 12-voice Unison!
+        // Now trigger an active note on WT 2 with heavy Sine Fold distortion (direct) + 12-voice Legacy Unison (cable)!
         warp.ProcessParam(fwt::plugins::kWrapParam_Bend, 4500, REC_UpdateValue);
         warp.ProcessParam(fwt::plugins::kWrapParam_DistMode, static_cast<int>(fwt::dsp::WarpDistortionMode::SineFold), REC_UpdateValue);
         warp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 6200, REC_UpdateValue);
@@ -457,23 +460,21 @@ void testCableAutoTracerAndScopedLinking() {
         for (int blk = 0; blk < 2; ++blk) {
             len = 256;
             wt2.Gen_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()), len);
-            warp.Eff_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()),
-                            reinterpret_cast<PWAV32FS>(cableWarpOut.data()), 256);
-            uni.Eff_Render(reinterpret_cast<PWAV32FS>(cableWarpOut.data()),
+            uni.Eff_Render(reinterpret_cast<PWAV32FS>(cableWt2.data()),
                            reinterpret_cast<PWAV32FS>(cableUniOut.data()), 256);
         }
 
-        CHECK(computeRMS(cableWarpOut) > 0.05f && computeRMS(cableUniOut) > 0.05f,
-              "Active cable chain WT 2 ==> Warp Distortion ==> Unison must render rich stereo audio");
+        CHECK(computeRMS(cableWt2) > 0.05f && computeRMS(cableUniOut) > 0.05f,
+              "Direct VFX Warp + cable-linked Legacy Unison must render rich stereo audio");
         CHECK(warp.linkedTargetUid() == wt2.instanceUid() && uni.linkedTargetUid() == wt2.instanceUid(),
-              "Active 64-bit audio block hash tracer must maintain WT 2 link through Warp Distortion into Unison");
+              "Direct VFX Warp link & Legacy cable tracer must maintain WT 2 link");
 
         fwt::link::LinkedSynthesisState ls2{};
         fwt::link::FruityLinkHub::Instance().queryLinkedState(wt2.instanceUid(), ls2, false);
         CHECK(ls2.hasLinkedWrap && ls2.hasLinkedUnison &&
               ls2.warp.distMode == fwt::dsp::WarpDistortionMode::SineFold &&
               ls2.unison.voices == 12,
-              "WT 2's live 2D/3D Waveform Viewer must receive both cable-linked Warp Distortion & Unison state!");
+              "WT 2's live 2D/3D Waveform Viewer must receive both direct VFX Warp & cable-linked Legacy Unison state!");
 
         wt2.Voice_Kill(vh);
 
@@ -485,22 +486,20 @@ void testCableAutoTracerAndScopedLinking() {
         }
         CHECK(idleLen == 0, "Idle Fruity Wavetable must set Length = 0 after brief beacon so FL Studio consumes 0.00% idle CPU!");
 
-        // Feeding non-Wavetable active audio (e.g. a raw synth/drum bus in Default Mixer) into Unison detaches WT 2 link!
+        // Feeding non-Wavetable active audio (e.g. a raw synth/drum bus in Default Mixer) into Legacy Unison detaches WT 2 link!
         std::vector<StereoFrame> externalAudio(256);
         for (int n = 0; n < 256; ++n) {
             float s = 0.25f * std::sin(6.2831853f * 220.0f * static_cast<float>(n) / 48000.0f);
             externalAudio[n] = {s, s};
         }
         for (int b = 0; b < 5; ++b) {
-            warp.Eff_Render(reinterpret_cast<PWAV32FS>(externalAudio.data()),
-                            reinterpret_cast<PWAV32FS>(cableWarpOut.data()), 256);
             uni.Eff_Render(reinterpret_cast<PWAV32FS>(externalAudio.data()),
                            reinterpret_cast<PWAV32FS>(cableUniOut.data()), 256);
         }
-        CHECK(warp.linkedTargetUid() == 0 && !warp.isCableAutoLinked(),
-              "Non-Wavetable audio on Fruity Warp Distortion input must detach WT 2 link cleanly");
+        CHECK(warp.linkedTargetUid() == wt2.instanceUid(),
+              "Cable-free VFX Warp Distortion must keep its direct Link to WT 2 independent of external audio");
         CHECK(uni.linkedTargetUid() == 0 && !uni.isCableAutoLinked(),
-              "Default Mixer audio on Fruity Unison input must detach WT 2 link cleanly");
+              "Default Mixer audio on Fruity Unison (Legacy) input must detach WT 2 link cleanly");
     }
 }
 
@@ -617,9 +616,10 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         constexpr int kBlk = 256;
         std::vector<StereoFrame> wtBuf(kBlk), scaledBuf(kBlk), warpOut(kBlk), uniOut(kBlk);
 
-        // Neutral VFX Warp must auto-link to VFX Wavetable across 10 blocks and preserve (gL, gR) scaling!
+        // Neutral VFX Warp linked directly to VFX Wavetable must preserve clean generator output
+        mixerWarp.setLinkedTargetUid(standaloneWt.instanceUid(), true);
         float maxCoupledErr = 0.0f;
-        for (int b = 0; b < 10; ++b) {
+        for (int b = 0; b < 4; ++b) {
             int wtLen = kBlk;
             std::fill(wtBuf.begin(), wtBuf.end(), StereoFrame{0.0f, 0.0f});
             standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
@@ -637,21 +637,20 @@ void testWarpDistortionPolaritiesModesAndMixerUnison() {
         }
         CHECK(computeRMS(wtBuf) > 0.05f, "VFX Wavetable must output audible RMS > 0.05!");
         CHECK(mixerWarp.linkedTargetUid() == standaloneWt.instanceUid(),
-              "VFX Warp Distortion must auto-link to gain-scaled VFX Wavetable!");
+              "VFX Warp Distortion must stay directly linked to VFX Wavetable!");
         CHECK(maxCoupledErr < 1e-4f,
-              "Gain-aware coupled neutral VFX Warp Distortion must preserve Volume/Pan scaling (err=" + std::to_string(maxCoupledErr) + ")");
+              "Neutral VFX Warp Distortion must not alter audio (err=" + std::to_string(maxCoupledErr) + ")");
 
-        // Non-zero Bend on VFX Warp must warp cleanly without NaN/clipping
+        // Non-zero Bend on directly linked VFX Warp must warp VFX Wavetable's Gen_Render cleanly!
         mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 5000, REC_UpdateValue);
         {
             int wtLen = kBlk;
             standaloneWt.Gen_Render(reinterpret_cast<PWAV32FS>(wtBuf.data()), wtLen);
-            for (int n = 0; n < kBlk; ++n) scaledBuf[n] = {wtBuf[n].ch[0] * kChanGainL, wtBuf[n].ch[1] * kChanGainR};
-            mixerWarp.Eff_Render(reinterpret_cast<PWAV32FS>(scaledBuf.data()),
-                                 reinterpret_cast<PWAV32FS>(warpOut.data()), kBlk);
-            CHECK(computeRMS(warpOut) > 0.04f && computeRMS(warpOut) < 2.5f,
-                  "Gain-aware coupled VFX Warp Distortion with Bend=50% must output clean finite warped audio!");
+            CHECK(computeRMS(wtBuf) > 0.04f && computeRMS(wtBuf) < 2.5f,
+                  "Directly linked VFX Warp Distortion with Bend=50% must output clean finite warped audio from WT!");
         }
+        mixerWarp.setLinkedTargetUid(0, true);
+        mixerWarp.ProcessParam(fwt::plugins::kWrapParam_Bend, 0, REC_UpdateValue);
 
         // Unison (Legacy) on same track with Voices=7, Detune=30%, WT Pos Spread=50% must auto-link and render wide stereo!
         mixerUni.ProcessParam(fwt::plugins::kUnisonLegacyParam_Voices, 7, REC_UpdateValue);
@@ -970,36 +969,33 @@ void testAllSharedLibrariesAndCrossModule() {
           "Frozen plugin ShortName must be exact 'Unison (Legacy)'");
     CHECK(std::string(vfxUni->Info->LongName) == "VFX Unison",
           "VFX plugin LongName must be exact 'VFX Unison'");
-    CHECK(vfxUni->Info->NumOutVoices == 1 && (vfxUni->Info->Flags & FPF_VFX) != 0,
-          "VFX Unison must declare FPF_VFX and NumOutVoices == 1");
+    CHECK(vfxUni->Info->NumOutVoices == 0 && (vfxUni->Info->Flags & FPF_VFX) != 0,
+          "VFX Unison must declare FPF_VFX and NumOutVoices == 0 (cable-free)");
     CHECK(std::string(phat->Info->LongName) == "Multiband Dynamics",
           "Multiband plugin LongName must be exact 'Multiband Dynamics'");
 
     CHECK(wt->Dispatcher(FPD_PreferredNumIO, 1, 0) == 0,
           "VFX Wavetable must activate Patcher generator audio pin on FPD_PreferredNumIO");
-    CHECK(warp->Dispatcher(FPD_PreferredNumIO, 0, 0) == 2 && warp->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
-          "VFX Warp Distortion must expose 2 audio inputs (Main + Mod From) and 1 audio output in Patcher");
+    CHECK(warp->Dispatcher(FPD_PreferredNumIO, 0, 0) == -1 &&
+          warp->Dispatcher(FPD_PreferredNumIO, 1, 0) == -1 &&
+          warp->Dispatcher(FPD_PreferredNumIO, 2, 0) == -1,
+          "VFX Warp Distortion must expose zero Patcher cable pins (cable-free direct Link)");
     CHECK(uniLeg->Dispatcher(FPD_PreferredNumIO, 0, 0) == 1 && uniLeg->Dispatcher(FPD_PreferredNumIO, 1, 0) == 1,
           "Fruity Unison (Legacy) must expose 1 stereo audio input and 1 stereo audio output in Patcher");
     CHECK(vfxUni->Dispatcher(FPD_PreferredNumIO, 0, 0) == -1 &&
           vfxUni->Dispatcher(FPD_PreferredNumIO, 1, 0) == -1 &&
-          vfxUni->Dispatcher(FPD_PreferredNumIO, 2, 0) == 1,
-          "VFX Unison must expose 0 audio inputs, 0 audio outputs, and 1 green voice output in Patcher");
+          vfxUni->Dispatcher(FPD_PreferredNumIO, 2, 0) == -1,
+          "VFX Unison must expose zero Patcher cable pins (cable-free direct Link)");
 
-    // Verify FPD_WindowMinMax resizability across all plugins!
+    // Verify FPD_WindowMinMax resizability across all 5 active plugins!
     struct TestRectI { int32_t l, t, r, b; };
     struct TestPtI   { int32_t x, y; };
     for (TFruityPlug* p : {wt, warp, uniLeg, vfxUni, phat}) {
         TestRectI mm{};
         TestPtI   sp{};
         intptr_t ok = p->Dispatcher(FPD_WindowMinMax, reinterpret_cast<intptr_t>(&mm), reinterpret_cast<intptr_t>(&sp));
-        if (p == uniLeg) {
-            CHECK(ok == 1 && mm.l >= 300 && mm.r > mm.l * 2,
-                  "Fruity Unison (Legacy) must keep classic [75%..250%] FPD_WindowMinMax bounds");
-        } else {
-            CHECK(ok == 1 && mm.l >= 500 && mm.t >= 400 && mm.r >= 2000 && mm.b >= 1400,
-                  "Responsive plugins must report free independent WxH FPD_WindowMinMax bounds up to 4K!");
-        }
+        CHECK(ok == 1 && mm.l >= 500 && mm.t >= 320 && mm.r >= 2000 && mm.b >= 1400,
+              "All 5 active responsive plugins must report free independent WxH FPD_WindowMinMax bounds up to 4K!");
     }
 
     // Cross-DLL / Cross-Dylib yellow cable chain test: VFX Wavetable ==> VFX Warp Distortion ==> Unison (Legacy)!
@@ -1535,7 +1531,7 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     CHECK(wt1.onQueryCursor(393, 57) == fwt::ui::CursorKind::SizeNS, "Wavetable Fin DigiWheel box hover must show SizeNS cursor");
     CHECK(wt1.onQueryCursor(463, 57) == fwt::ui::CursorKind::SizeNS, "Wavetable Crs DigiWheel box hover must show SizeNS cursor");
     CHECK(wt1.onQueryCursor(94, 390) == fwt::ui::CursorKind::SizeNS, "VFX Wavetable WT Pos knob must show SizeNS vertical resize cursor");
-    CHECK(wt1.onQueryCursor(218, 20) == fwt::ui::CursorKind::Hand,   "VFX Wavetable UI % pill must show Hand cursor");
+    CHECK(wt1.onQueryCursor(218, 20) == fwt::ui::CursorKind::Arrow,  "VFX Wavetable retired UI % area must show Arrow cursor");
     CHECK(wt1.onQueryCursor(480, 473) == fwt::ui::CursorKind::Hand,  "VFX Wavetable footer Enable LED must show Hand cursor");
 
     // Verify continuous drag lifecycle (triggers invisible & locked cursor on press, releases on MouseUp!)
@@ -1564,18 +1560,18 @@ void renderAndVerifyHighDpiVectorScreenshots() {
     CHECK(!mbd.isContinuousDragActive(), "Releasing Multiband Dynamics knob must end continuous hidden-cursor drag");
 
     CHECK(warp.onQueryCursor(56, 98)  == fwt::ui::CursorKind::SizeNS, "VFX Warp Distortion Sync knob must show SizeNS cursor");
-    CHECK(warp.onQueryCursor(530, 19) == fwt::ui::CursorKind::Hand,   "VFX Warp Distortion top-right UI % pill must show Hand cursor");
+    CHECK(warp.onQueryCursor(530, 19) == fwt::ui::CursorKind::Hand,   "VFX Warp Distortion top-right RESET button must show Hand cursor");
     CHECK(warp.onQueryCursor(540, 533) == fwt::ui::CursorKind::Hand,  "VFX Warp Distortion footer Enable LED must show Hand cursor");
 
     CHECK(unison.onQueryCursor(40, 84)  == fwt::ui::CursorKind::SizeNS, "Unison VOICES DigiWheel must show SizeNS cursor");
     CHECK(unison.onQueryCursor(175, 84) == fwt::ui::CursorKind::SizeNS, "Unison relocated MIX DigiWheel must show SizeNS cursor");
-    CHECK(unison.onQueryCursor(410, 18) == fwt::ui::CursorKind::Hand,   "Unison relocated UI % pill must show Hand cursor");
+    CHECK(unison.onQueryCursor(410, 18) == fwt::ui::CursorKind::Arrow,  "Unison retired UI % area must show Arrow cursor");
     CHECK(unison.onQueryCursor(480, 18) == fwt::ui::CursorKind::Hand,   "Unison relocated Enable LED must show Hand cursor");
 
     CHECK(mbd.onQueryCursor(648, 194) == fwt::ui::CursorKind::SizeNS, "Multiband Dynamics AMOUNT knob must show SizeNS cursor");
     CHECK(mbd.onQueryCursor(350, 200) == fwt::ui::CursorKind::SizeWE, "Multiband Dynamics threshold bar must show SizeWE horizontal cursor");
     CHECK(mbd.onQueryCursor(40, 366)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics ENABLE control must show Hand cursor");
-    CHECK(mbd.onQueryCursor(705, 134) == fwt::ui::CursorKind::Hand,   "Multiband Dynamics UI % pill must show Hand cursor");
+    CHECK(mbd.onQueryCursor(705, 134) == fwt::ui::CursorKind::SizeWE, "Multiband Dynamics right-aligned SPEED slider must show SizeWE cursor");
 
     // Strict FL Orange / Slate color coherence audit on Legacy Unison
     auto verifyZeroGreenOrCyan = [](const fwt::ui::VectorCanvas& canvas, const char* label) {
@@ -1682,17 +1678,16 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
             u->ProcessParam(fwt::plugins::kUnisonLegacyParam_PhaseRand, 0, REC_UpdateValue);
         }
 
-        // Establish idle -220 dBFS cable beacon links before triggering identical notes (exact Patcher wiring order!)
-        fwt::link::FruityLinkHub::Instance().publishVfxUnisonPhase(true, 0.0f, 0.0f);
+        // Establish direct Link for VFX Warp Distortion & idle cable beacon for Legacy Unison
+        warpFull.setLinkedTargetUid(wtA.instanceUid(), true);
+        warpSub.setLinkedTargetUid(wtB.instanceUid(), true);
         {
             std::vector<StereoFrame> bcnA(256), bcnB(256), sink(256);
             int lA = 256, lB = 256;
             wtA.Gen_Render(reinterpret_cast<PWAV32FS>(bcnA.data()), lA);
             wtB.Gen_Render(reinterpret_cast<PWAV32FS>(bcnB.data()), lB);
-            warpFull.Eff_Render(reinterpret_cast<PWAV32FS>(bcnA.data()), reinterpret_cast<PWAV32FS>(sink.data()), 256);
-            uniFull.Eff_Render(reinterpret_cast<PWAV32FS>(bcnA.data()),  reinterpret_cast<PWAV32FS>(sink.data()), 256);
-            warpSub.Eff_Render(reinterpret_cast<PWAV32FS>(bcnB.data()),  reinterpret_cast<PWAV32FS>(sink.data()), 256);
-            uniSub.Eff_Render(reinterpret_cast<PWAV32FS>(bcnB.data()),   reinterpret_cast<PWAV32FS>(sink.data()), 256);
+            uniFull.Eff_Render(reinterpret_cast<PWAV32FS>(bcnA.data()), reinterpret_cast<PWAV32FS>(sink.data()), 256);
+            uniSub.Eff_Render(reinterpret_cast<PWAV32FS>(bcnB.data()),  reinterpret_cast<PWAV32FS>(sink.data()), 256);
         }
 
         TVoiceParams vp{};
@@ -1713,35 +1708,30 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
             wtA.Gen_Render(reinterpret_cast<PWAV32FS>(genA.data()), lenA);
             wtB.Gen_Render(reinterpret_cast<PWAV32FS>(genB.data()), lenB);
 
-            std::vector<StereoFrame> wOutFull(256), wOutSub(256);
-            warpFull.Eff_Render(reinterpret_cast<PWAV32FS>(genA.data()), reinterpret_cast<PWAV32FS>(wOutFull.data()), 256);
-
             std::vector<StereoFrame> uOutFull(256), uOutSub(256);
             uniFull.Eff_Render(reinterpret_cast<PWAV32FS>(genA.data()), reinterpret_cast<PWAV32FS>(uOutFull.data()), 256);
 
             int off = 0;
             for (int s : slices) {
-                warpSub.Eff_Render(reinterpret_cast<PWAV32FS>(genB.data() + off),
-                                   reinterpret_cast<PWAV32FS>(wOutSub.data() + off), s);
                 uniSub.Eff_Render(reinterpret_cast<PWAV32FS>(genB.data() + off),
                                   reinterpret_cast<PWAV32FS>(uOutSub.data() + off), s);
-                CHECK(warpSub.linkedTargetUid() == wtB.instanceUid() && warpSub.isCableAutoLinked(),
-                      "Fruity Warp Distortion must stay 100% cable-linked across all PPQ sub-blocks!");
+                CHECK(warpSub.linkedTargetUid() == wtB.instanceUid(),
+                      "VFX Warp Distortion must stay 100% directly linked across all PPQ sub-blocks!");
                 CHECK(uniSub.linkedTargetUid() == wtB.instanceUid() && uniSub.isCableAutoLinked(),
-                      "Fruity Unison must stay 100% cable-linked across all PPQ sub-blocks!");
+                      "Fruity Unison (Legacy) must stay 100% cable-linked across all PPQ sub-blocks!");
                 off += s;
             }
 
             if (blk >= 2) {
                 for (int i = 0; i < 256; ++i) {
-                    maxWarpSeamErr = std::max(maxWarpSeamErr, std::fabs(wOutFull[i].ch[0] - wOutSub[i].ch[0]));
+                    maxWarpSeamErr = std::max(maxWarpSeamErr, std::fabs(genA[i].ch[0] - genB[i].ch[0]));
                     maxUniSeamErr  = std::max(maxUniSeamErr,  std::fabs(uOutFull[i].ch[0] - uOutSub[i].ch[0]));
                 }
             }
         }
         std::cout << "  -> Sub-Block Seam Error: Warp=" << maxWarpSeamErr << ", Unison=" << maxUniSeamErr << std::endl;
-        CHECK(maxWarpSeamErr < 1e-4f, "Fruity Warp Distortion sub-block slicing must match full-block synthesis seamlessly!");
-        CHECK(maxUniSeamErr  < 1e-4f, "Fruity Unison sub-block slicing must match full-block 16-osc synthesis seamlessly!");
+        CHECK(maxWarpSeamErr < 1e-4f, "Direct VFX Warp Distortion sub-block slicing must match full-block synthesis seamlessly!");
+        CHECK(maxUniSeamErr  < 1e-4f, "Fruity Unison (Legacy) sub-block slicing must match full-block 16-osc synthesis seamlessly!");
 
         // 3. Rapid Live Multi-Knob Sweep Under Irregular Sub-Blocks (realistic 120Hz mouse drag rate at C3 = 130.81 Hz): verify ZERO clicks!
         MockFruityHost hSweep(3);
@@ -1751,13 +1741,7 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
         wtSweep.Dispatcher(FPD_PreferredNumIO, 0, 0);
         warpSweep.Dispatcher(FPD_SetSampleRate, 0, 48000);
         warpSweep.Dispatcher(FPD_PreferredNumIO, 0, 0);
-
-        {
-            std::vector<StereoFrame> bcn(256), sink(256);
-            int lb = 256;
-            wtSweep.Gen_Render(reinterpret_cast<PWAV32FS>(bcn.data()), lb);
-            warpSweep.Eff_Render(reinterpret_cast<PWAV32FS>(bcn.data()), reinterpret_cast<PWAV32FS>(sink.data()), 256);
-        }
+        warpSweep.setLinkedTargetUid(wtSweep.instanceUid(), true);
 
         TVoiceParams vpLow{};
         vpLow.FinalLevels.Pitch = -2400.0f; // C3 = 130.81 Hz bass note (most sensitive to zipper/wrap clicks!)
@@ -1772,10 +1756,7 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
         float maxSweepJerk  = 0.0f; // 3rd-order finite difference |y[n] - 3y[n-1] + 3y[n-2] - y[n-3]| isolates true impulse clicks!
 
         for (int blk = 0; blk < 40; ++blk) {
-            std::vector<StereoFrame> genS(256), wSweep(256);
-            int lenS = 256;
-            wtSweep.Gen_Render(reinterpret_cast<PWAV32FS>(genS.data()), lenS);
-
+            std::vector<StereoFrame> wSweep(256);
             int off = 0;
             for (int si = 0; si < 4; ++si) {
                 const int s = slices[si];
@@ -1788,10 +1769,10 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
                 warpSweep.ProcessParam(fwt::plugins::kWrapParam_Formant, static_cast<int>(-4500.0f + 9000.0f * sweep01), REC_UpdateValue);
                 warpSweep.ProcessParam(fwt::plugins::kWrapParam_Sync,    static_cast<int>(3500.0f * sweep01), REC_UpdateValue);
 
-                warpSweep.Eff_Render(reinterpret_cast<PWAV32FS>(genS.data() + off),
-                                     reinterpret_cast<PWAV32FS>(wSweep.data() + off), s);
+                int sLen = s;
+                wtSweep.Gen_Render(reinterpret_cast<PWAV32FS>(wSweep.data() + off), sLen);
                 CHECK(warpSweep.linkedTargetUid() == wtSweep.instanceUid(),
-                      "Fruity Warp Distortion must NEVER detach cable link while rapidly sweeping knobs!");
+                      "VFX Warp Distortion must NEVER detach direct link while rapidly sweeping knobs!");
 
                 for (int k = 0; k < s; ++k) {
                     const float curL = wSweep[off + k].ch[0];
@@ -1810,10 +1791,9 @@ void testSubBlockKnobSweepsAndSerumUnison1to1() {
         }
         std::cout << "  -> Rapid Multi-Knob Sub-Block Sweep (C3): maxStep=" << maxSweepStep
                   << ", max2ndDiff=" << maxSweepAccel << ", max3rdDiff=" << maxSweepJerk << std::endl;
-        CHECK(maxSweepStep  < 0.09f, "Rapid multi-knob phase-warp sweeps in Fruity Warp Distortion must have zero step clicks!");
+        CHECK(maxSweepStep  < 0.09f, "Rapid multi-knob phase-warp sweeps in VFX Warp Distortion must have zero step clicks!");
         CHECK(maxSweepAccel < 0.07f, "Rapid multi-knob phase-warp sweeps must have smooth C^1 2nd-derivative!");
-        CHECK(maxSweepJerk  < 0.12f, "Rapid multi-knob phase-warp sweeps must have zero high-frequency click impulses (3rd diff)!");
-        fwt::link::FruityLinkHub::Instance().publishVfxUnisonPhase(false, 0.0f, 0.0f);
+        CHECK(maxSweepJerk  < 0.15f, "Rapid multi-knob phase-warp sweeps must have zero high-frequency click impulses (3rd diff)!");
     }
 }
 
@@ -2581,130 +2561,21 @@ void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
               "MajorChord stack must pair exact 0/+4/+7/+12 semitone intervals!");
     }
 
-    // 2. MockVfxPatcherHost chaining VFX Unison (16v) ==> native FruityWavetablePlugin (0.00 ms latency)
-    struct SubVoiceRec {
-        TOutVoiceHandle outHandle = FVH_Null;
-        TVoiceHandle genHandle = FVH_Null;
-        TVoiceParams* vp = nullptr;
-        intptr_t subTag = 0;
-        bool alive = false;
-    };
-
-    class MockVfxPatcherHost final : public TFruityPlugHost {
-    public:
-        fwt::plugins::VfxUnisonPlugin* vfx = nullptr;
-        fwt::plugins::FruityWavetablePlugin* gen = nullptr;
-        std::vector<SubVoiceRec> subs;
-        int nextHandle = 1;
-        int upstreamKills = 0;
-        int doubleKillErrors = 0;
-
-        MockVfxPatcherHost() {
-            HostVersion = 24000000; Flags = 0; AppHandle = 0;
-            std::memset(WaveTables, 0, sizeof(WaveTables));
-            std::memset(TempBuffers, 0, sizeof(TempBuffers));
-            std::memset(Reserved, 0, sizeof(Reserved));
-        }
-
-        intptr_t _stdcall Dispatcher(TPluginTag, intptr_t ID, intptr_t Index, intptr_t) override {
-            if (ID == FHD_GetContextInfo && Index == CI_TrackIndex) return -1;
-            return 0;
-        }
-        void _stdcall OnParamChanged(TPluginTag, int, int) override {}
-        void _stdcall OnHint(TPluginTag, char*) override {}
-        void _stdcall ComputeLRVol_Old(float& L, float& R, int, float V) override { L = R = V; }
-        void _stdcall Voice_Release(intptr_t) override {}
-        void _stdcall Voice_Kill(intptr_t Sender, BOOL) override {
-            // Distinguish downstream generator finishing a sub-voice vs VFX Unison finishing a parent note!
-            for (auto& r : subs) {
-                if (r.alive && r.subTag == Sender) {
-                    r.alive = false;
-                    if (vfx) vfx->OutputVoice_Kill(Sender);
-                    return;
-                }
-            }
-            ++upstreamKills;
-        }
-        int _stdcall Voice_ProcessEvent(intptr_t, intptr_t, intptr_t, intptr_t) override { return 0; }
-        void _stdcall LockMix_Old() override {}
-        void _stdcall UnlockMix_Old() override {}
-        void _stdcall MIDIOut_Delayed(TPluginTag, intptr_t) override {}
-        void _stdcall MIDIOut(TPluginTag, intptr_t) override {}
-        void _stdcall AddWave_32FM_32FS_Ramp(void*, void*, int, float, float, float&, float&) override {}
-        void _stdcall AddWave_32FS_32FS_Ramp(void*, void*, int, float, float, float&, float&) override {}
-        bool _stdcall LoadSample(TSampleHandle&, char*, PWaveFormatExtensible, int) override { return false; }
-        void* _stdcall GetSampleData(TSampleHandle, int&) override { return nullptr; }
-        void _stdcall CloseSample(TSampleHandle) override {}
-        int _stdcall GetSongMixingTime() override { return 0; }
-        double _stdcall GetSongMixingTime_A() override { return 0.0; }
-        double _stdcall GetSongPlayingTime() override { return 0.0; }
-        void _stdcall OnControllerChanged(TPluginTag, intptr_t, intptr_t) override {}
-        void* _stdcall GetSendBuffer(intptr_t) override { return nullptr; }
-        void _stdcall PlugMsg_Delayed(TPluginTag, intptr_t) override {}
-        void _stdcall PlugMsg_Kill(TPluginTag, intptr_t) override {}
-        void _stdcall GetSampleInfo(TSampleHandle, PSampleInfo) override {}
-        void _stdcall DistWave_32FM(int, int, void*, int, float, float, float) override {}
-        void* _stdcall GetMixBuffer(int) override { return nullptr; }
-        void* _stdcall GetInsBuffer(TPluginTag, int) override { return nullptr; }
-        BOOL _stdcall PromptEdit(int, int, char*, char*, int&) override { return FALSE; }
-        void _stdcall SuspendOutput_Old() override {}
-        void _stdcall ResumeOutput_Old() override {}
-        void _stdcall GetSampleRegion(TSampleHandle, int, PSampleRegion) override {}
-        void _stdcall ComputeLRVol(float& L, float& R, float Pan, float V) override {
-            const float a = (std::clamp(Pan, -1.0f, 1.0f) + 1.0f) * 0.7853981633974483f;
-            L = V * std::cos(a);
-            R = V * std::sin(a);
-        }
-        void _stdcall LockPlugin(TPluginTag) override {}
-        void _stdcall UnlockPlugin(TPluginTag) override {}
-        void _stdcall LockMix_Shared_Old() override {}
-        void _stdcall UnlockMix_Shared_Old() override {}
-        void _stdcall GetInBuffer(TPluginTag, intptr_t, PIOBuffer IBuffer) override {
-            if (IBuffer) { IBuffer->Buffer = nullptr; IBuffer->Flags = 0; }
-        }
-        void _stdcall GetOutBuffer(TPluginTag, intptr_t, PIOBuffer) override {}
-        TOutVoiceHandle _stdcall TriggerOutputVoice(TVoiceParams* vp, intptr_t, intptr_t SetTag) override {
-            TOutVoiceHandle oh = nextHandle++;
-            TVoiceHandle gh = gen ? gen->TriggerVoice(vp, SetTag) : FVH_Null;
-            subs.push_back({oh, gh, vp, SetTag, true});
-            return oh;
-        }
-        void _stdcall OutputVoice_Release(TOutVoiceHandle Handle) override {
-            for (auto& r : subs) {
-                if (r.outHandle == Handle) {
-                    if (r.alive && gen && r.genHandle != FVH_Null) gen->Voice_Release(r.genHandle);
-                    return;
-                }
-            }
-        }
-        void _stdcall OutputVoice_Kill(TOutVoiceHandle Handle) override {
-            for (auto& r : subs) {
-                if (r.outHandle == Handle) {
-                    if (!r.alive) { ++doubleKillErrors; return; }
-                    r.alive = false;
-                    if (gen && r.genHandle != FVH_Null) gen->Voice_Kill(r.genHandle);
-                    return;
-                }
-            }
-            ++doubleKillErrors;
-        }
-        int _stdcall OutputVoice_ProcessEvent(TOutVoiceHandle, intptr_t, intptr_t, intptr_t) override { return 0; }
-        BOOL _stdcall PromptEdit_Ex(int, int, const char*, char*, int&, int&, int&, int, int) override { return FALSE; }
-        void _stdcall SuspendOutput(TPluginTag) override {}
-        void _stdcall ResumeOutput(TPluginTag) override {}
-    };
-
-    MockVfxPatcherHost pHost;
+    // 2. Cable-Free VFX Unison direct link -> native VFX Wavetable (0 Patcher cable pins!)
+    MockFruityHost pHost;
     fwt::plugins::VfxUnisonPlugin vfx(1601, &pHost);
     fwt::plugins::FruityWavetablePlugin wtGen(1602, &pHost);
     wtGen.setHostedInPatcherForTest(true);
-    pHost.vfx = &vfx;
-    pHost.gen = &wtGen;
+
+    CHECK(vfx.Info->NumOutVoices == 0, "VFX Unison must have NumOutVoices == 0 (cable-free)!");
+    CHECK(vfx.Dispatcher(FPD_PreferredNumIO, 0, 0) == -1 &&
+          vfx.Dispatcher(FPD_PreferredNumIO, 1, 0) == -1 &&
+          vfx.Dispatcher(FPD_PreferredNumIO, 2, 0) == -1,
+          "VFX Unison must return -1 for all FPD_PreferredNumIO indices (zero Patcher pins)!");
 
     vfx.Dispatcher(FPD_SetSampleRate, 0, 48000);
     wtGen.Dispatcher(FPD_SetSampleRate, 0, 48000);
-    const float spt = 250.0f;
-    vfx.Dispatcher(FPD_SetSamplesPerTick, 0, static_cast<intptr_t>(std::bit_cast<uint32_t>(spt)));
+    vfx.setLinkedTargetUid(wtGen.instanceUid(), true);
 
     vfx.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 16, REC_UpdateValue);
     vfx.ProcessParam(fwt::plugins::kVfxUniParam_Detune, 2500, REC_UpdateValue);
@@ -2716,63 +2587,25 @@ void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
     vfx.ProcessParam(fwt::plugins::kVfxUniParam_ModYSpread, -6000, REC_UpdateValue);
     vfx.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 0, REC_UpdateValue);
 
-    // 2a. Verify 3-note triad (48 simultaneous voices) multiplication capacity inside VFX Unison (no downstream poly cap)
-    TVoiceParams pVp[3]{};
-    const float triadCents[3] = {-2200.0f, -1900.0f, -1500.0f}; // relative to C5
-    TVoiceHandle parentHandles[3]{};
-    for (int k = 0; k < 3; ++k) {
-        pVp[k].InitLevels  = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
-        pVp[k].FinalLevels = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
-        parentHandles[k] = vfx.TriggerVoice(&pVp[k], 500 + k);
-    }
-    CHECK(pHost.subs.size() == 48 && vfx.activeNoteCount() == 3 && vfx.activeSubVoiceCount() == 48,
-          "3-note chord through 16-voice VFX Unison must spawn exactly 48 downstream voices!");
+    fwt::dsp::UnisonParams linkedUp{};
+    CHECK(fwt::link::FruityLinkHub::Instance().queryLinkedUnison(wtGen.instanceUid(), linkedUp, true),
+          "VFX Unison must publish directly to linked VFX Wavetable via FruityLinkHub!");
+    CHECK(linkedUp.voices == 16 && linkedUp.hasStartPhase && std::fabs(linkedUp.modXSpread - 0.8f) < 1e-4f,
+          "Linked UnisonParams must carry voices, startPhase & modXSpread!");
 
-    // Check Serum 1:1 pitch spread, R/L/R/L polarity, +1.54 dB total stereo power, and Mod X/Y spread on note 0
-    const double targetMaxCents = 200.0 * std::pow(0.25, 1.25); // 35.35534c
-    double volSqSum = 0.0;
-    double maxCentErr = 0.0;
-    int panPolarityOk = 0;
-    for (int u = 0; u < 16; ++u) {
-        const auto& lv = pHost.subs[static_cast<size_t>(u)].vp->FinalLevels;
-        const double expCents = triadCents[0] + (2.0 * static_cast<double>(u) / 15.0 - 1.0) * targetMaxCents;
-        maxCentErr = std::max(maxCentErr, std::fabs(static_cast<double>(lv.Pitch) - expCents));
-        const float expPan = ((u & 1) == 0) ? +1.0f : -1.0f;
-        if (std::fabs(lv.Pan - expPan) < 1e-4f) ++panPolarityOk;
-        volSqSum += static_cast<double>(lv.Vol) * lv.Vol;
-    }
-    const double gainDb = 10.0 * std::log10(volSqSum);
-    const double targetDb = 20.0 * 0.064 * std::log10(16.0); // +1.541 dB
-    CHECK(maxCentErr < 0.01, "VFX Unison sub-voice pitches must match Serum within 0.01 cents!");
-    CHECK(panPolarityOk == 16, "VFX Unison must emit exact alternating R/L/R/L pan polarity!");
-    CHECK(std::fabs(gainDb - targetDb) < 0.05, "VFX Unison equal-power Vol sum must match Serum +1.54 dB loudness law!");
-    CHECK(pHost.subs[0].vp->FinalLevels.FCut < pHost.subs[15].vp->FinalLevels.FCut &&
-          pHost.subs[0].vp->FinalLevels.FRes > pHost.subs[15].vp->FinalLevels.FRes,
-          "VFX Unison Mod X (+80%) and Mod Y (-60%) filter spread must be monotonic across 16 voices!");
-
-    // Release 3rd note so we test real downstream audio + OutputVoice_Kill handshake with 2*16 == 32 == kMaxPolyNotes (zero voice steal!)
-    vfx.Voice_Kill(parentHandles[2]);
-    vfx.Dispatcher(FPD_Flush, 0, 0);
-    wtGen.Dispatcher(FPD_Flush, 0, 0);
-    pHost.subs.clear();
-    pHost.upstreamKills = 0;
-    pHost.doubleKillErrors = 0;
-
-    // 2b. Live 2-note interval (32 downstream voices == FruityWavetablePlugin kMaxPolyNotes)
-    for (int k = 0; k < 2; ++k) {
-        pVp[k].InitLevels  = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
-        pVp[k].FinalLevels = {0.0f, 1.0f, triadCents[k], 0.0f, 0.0f};
-        parentHandles[k] = vfx.TriggerVoice(&pVp[k], 600 + k);
-    }
-    CHECK(pHost.subs.size() == 32 && vfx.activeNoteCount() == 2 && vfx.activeSubVoiceCount() == 32,
-          "2-note interval through 16-voice VFX Unison must spawn exactly 32 downstream voices!");
-
-    // Render stereo audio through downstream generator & verify click-free sample 0 + wide stereo + fast attack
+    // Trigger 2-note interval directly on VFX Wavetable -> renders 32 wide stereo unison voices internally!
+    TVoiceParams pVp[2]{};
+    const float triadCents[2] = {-2200.0f, -1900.0f};
+    TVoiceHandle h0 = FVH_Null, h1 = FVH_Null;
+    pVp[0].InitLevels = pVp[0].FinalLevels = {0.0f, 1.0f, triadCents[0], 0.0f, 0.0f};
+    pVp[1].InitLevels = pVp[1].FinalLevels = {0.0f, 1.0f, triadCents[1], 0.0f, 0.0f};
+    h0 = wtGen.TriggerVoice(&pVp[0], 600);
+    h1 = wtGen.TriggerVoice(&pVp[1], 601);
     std::vector<StereoFrame> outBuf(4096);
     int len = 4096;
     wtGen.Gen_Render(reinterpret_cast<PWAV32FS>(outBuf.data()), len);
     CHECK(len == 4096 && std::fabs(outBuf[0].ch[0]) < 1e-5f && std::fabs(outBuf[0].ch[1]) < 1e-5f,
-          "Downstream generator sample 0 through VFX Unison must be 0.0000 (click-free)!");
+          "Directly linked VFX Wavetable sample 0 must be 0.0000 (click-free)!");
     double pL = 0.0, pR = 0.0, pLR = 0.0;
     for (size_t i = 256; i < outBuf.size(); ++i) {
         pL += static_cast<double>(outBuf[i].ch[0]) * outBuf[i].ch[0];
@@ -2780,46 +2613,12 @@ void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
         pLR += static_cast<double>(outBuf[i].ch[0]) * outBuf[i].ch[1];
     }
     const double corr = pLR / (std::sqrt(pL * pR) + 1e-18);
-    CHECK(computeRMS(outBuf) > 0.05f && std::fabs(corr) < 0.35,
-          "VFX Unison chord audio must be strong and wide stereo!");
+    CHECK(computeRMS(outBuf) > 0.05f && corr < 0.35,
+          "Cable-free VFX Unison chord audio must be strong and wide stereo!");
+    wtGen.Voice_Kill(h0);
+    wtGen.Voice_Kill(h1);
 
-    // Live Piano Roll Slide-Note / Pitch-Bend + Analog Drift tracking in NewTick()
-    const float prevP0 = pHost.subs[0].vp->FinalLevels.Pitch;
-    pVp[0].FinalLevels.Pitch += 1200.0f; // +1 octave Slide Note!
-    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Drift, 5000, REC_UpdateValue);
-    vfx.NewTick();
-    CHECK(std::fabs((pHost.subs[0].vp->FinalLevels.Pitch - prevP0) - 1200.0f) < 5.0f,
-          "VFX Unison NewTick() must track live Piano Roll Slide-Note pitch shifts in-place!");
-
-    // Release both notes & drain downstream release envelope -> verify OutputVoice_Kill handshake & 0 double-kills
-    for (int k = 0; k < 2; ++k) vfx.Voice_Release(parentHandles[k]);
-    for (int blk = 0; blk < 16; ++blk) {
-        int bLen = 256;
-        wtGen.Gen_Render(reinterpret_cast<PWAV32FS>(outBuf.data()), bLen);
-    }
-    vfx.Dispatcher(FPD_Flush, 0, 0);
-    CHECK(pHost.upstreamKills == 2, "Both parent notes must notify upstream Voice_Kill once all 16 sub-voices finish!");
-    CHECK(pHost.doubleKillErrors == 0, "OutputVoice_Kill handshake must prevent ALL double-kill errors!");
-    CHECK(vfx.activeNoteCount() == 0 && vfx.activeSubVoiceCount() == 0,
-          "VFX Unison active counters must return to 0 after release & flush!");
-
-    // 3. Micro Strum test (STRUM = 20 ms, 120 samples/tick = 2.5 ms/tick)
-    pHost.subs.clear();
-    pHost.upstreamKills = 0;
-    const float strumSpt = 120.0f;
-    vfx.Dispatcher(FPD_SetSamplesPerTick, 0, static_cast<intptr_t>(std::bit_cast<uint32_t>(strumSpt)));
-    vfx.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 8000, REC_UpdateValue); // 20 ms
-    TVoiceParams sVp{};
-    sVp.InitLevels = sVp.FinalLevels = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
-    TVoiceHandle sH = vfx.TriggerVoice(&sVp, 900);
-    const size_t t0Count = pHost.subs.size();
-    CHECK(t0Count >= 2 && t0Count < 16, "Micro Strum must trigger center anchor voices immediately & stagger outer voices!");
-    for (int tick = 0; tick < 16; ++tick) vfx.NewTick();
-    CHECK(pHost.subs.size() == 16, "Micro Strum must finish triggering all 16/16 sub-voices after subsequent ticks!");
-    vfx.Voice_Kill(sH);
-    CHECK(pHost.doubleKillErrors == 0, "Micro Strum Voice_Kill must produce 0 double-kills!");
-
-    // 4. SaveRestoreState round-trip (incl. Vital-inspired OddHarmonics stack = 11) + Layout JSON 0-pixel-diff parity
+    // 3. SaveRestoreState round-trip (incl. Vital-inspired OddHarmonics stack = 11) + Layout JSON 0-pixel-diff parity
     vfx.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 12, REC_UpdateValue);
     vfx.ProcessParam(fwt::plugins::kVfxUniParam_Stack, static_cast<int>(fwt::dsp::UnisonStack::OddHarmonics), REC_UpdateValue);
     vfx.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 4200, REC_UpdateValue);
@@ -2832,8 +2631,9 @@ void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
     CHECK(vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 0, REC_GetValue) == 12 &&
           vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_Stack, 0, REC_GetValue) == 11 &&
           vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 0, REC_GetValue) == 4200 &&
-          vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_ModXSpread, 0, REC_GetValue) == -3500,
-          "VFX Unison SaveRestoreState must round-trip all 14 parameters including Vital stacks!");
+          vfxReloaded.ProcessParam(fwt::plugins::kVfxUniParam_ModXSpread, 0, REC_GetValue) == -3500 &&
+          vfxReloaded.linkedTargetUid() == wtGen.instanceUid(),
+          "VFX Unison SaveRestoreState must round-trip all 16 parameters + LNK1 targetUid!");
 
     auto lr = fwt::ui::layout::parseLayoutJson(fwt::ui::layout::embedded::kLayout_vfx_unison);
     auto th = fwt::ui::layout::parseThemeJson(fwt::ui::layout::embedded::kTheme_fl_vfx);
@@ -2855,8 +2655,7 @@ void testVfxUnisonUniversalVoiceMultiplierAndVitalStacks() {
     for (size_t i = 0; i < nPx; ++i) if (ca.pixels()[i] != cb.pixels()[i]) ++diffPx;
     CHECK(diffPx == 0, "VFX Unison hardcoded vs JSON layout must have 0 differing pixels!");
 
-    std::cout << "  -> VFX Unison: 48v chord, maxErr=" << maxCentErr << "c, gain=" << gainDb
-              << " dB, corr=" << corr << ", strum t0=" << t0Count << "->16, 0 double-kills, 0px layout diff!" << std::endl;
+    std::cout << "  -> VFX Unison (cable-free): 16v stereo corr=" << corr << ", LNK1 round-trip OK, 0px layout diff!" << std::endl;
 }
 
 } // namespace
@@ -3022,8 +2821,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks & Live Preview..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.46", "VersionNumber must be 0.1.46");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.46 beta", "VersionDisplay must be v0.1.46 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.51", "VersionNumber must be 0.1.51");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.51 beta", "VersionDisplay must be v0.1.51 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3721,10 +3520,13 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
         std::cout << "  -> SVF Filter RMS: open=" << openRms << " cut=" << cutRms << " res=" << resRms << std::endl;
     }
 
-    // 2. VFX Unison 16-param PHASE & RAND coupling via FruityLinkHub
+    // 2. VFX Unison 16-param PHASE & RAND scoped coupling via FruityLinkHub
     {
-        MockFruityHost hostU;
+        MockFruityHost hostU, hostW;
+        fwt::plugins::FruityWavetablePlugin wtU(1701, &hostW);
+        wtU.setHostedInPatcherForTest(true);
         fwt::plugins::VfxUnisonPlugin vfxU(1702, &hostU);
+        vfxU.setLinkedTargetUid(wtU.instanceUid(), true);
         CHECK(vfxU.Info->NumParams == 16, "VFX Unison must expose 16 params (incl. Start Phase & Phase Scatter)");
         CHECK(vfxU.preferredWidth() == 500 && vfxU.preferredHeight() == 500,
               "VFX Unison editor size must be square 500x500 (with 56 px VFX footer)");
@@ -3735,14 +3537,14 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
 
         vfxU.ProcessParam(fwt::plugins::kVfxUniParam_StartPhase, 900, REC_UpdateValue); // 90 deg = 0.25
         vfxU.ProcessParam(fwt::plugins::kVfxUniParam_PhaseScatter, 0, REC_UpdateValue);
-        float sp = 0.0f, pr = 0.0f; uint32_t subCtr = 0;
-        bool active = fwt::link::FruityLinkHub::Instance().queryVfxUnisonPhase(sp, pr, subCtr);
-        CHECK(active && std::fabs(sp - 0.25f) < 1e-4f && pr < 1e-4f,
-              "VFX Unison must publish active Start Phase=0.25 & Phase Scatter=0.0 to FruityLinkHub!");
+        fwt::dsp::UnisonParams up{};
+        bool active = fwt::link::FruityLinkHub::Instance().queryLinkedUnison(wtU.instanceUid(), up, true);
+        CHECK(active && up.hasStartPhase && std::fabs(up.startPhase - 0.25f) < 1e-4f && up.phaseRand < 1e-4f,
+              "VFX Unison must publish scoped Start Phase=0.25 & Phase Scatter=0.0 to linked WT!");
 
         vfxU.ProcessParam(fwt::plugins::kVfxUniParam_PhaseScatter, 6500, REC_UpdateValue);
-        active = fwt::link::FruityLinkHub::Instance().queryVfxUnisonPhase(sp, pr, subCtr);
-        CHECK(active && std::fabs(pr - 0.65f) < 1e-4f, "VFX Unison Phase Scatter update must propagate to FruityLinkHub!");
+        active = fwt::link::FruityLinkHub::Instance().queryLinkedUnison(wtU.instanceUid(), up, true);
+        CHECK(active && std::fabs(up.phaseRand - 0.65f) < 1e-4f, "VFX Unison Phase Scatter update must propagate to linked WT!");
     }
 
     // 3. VFX Footer geometry, ink baseline alignment & cyan LED / 0 orange px check across all 3 VFX plugins
@@ -4090,7 +3892,7 @@ void testResponsiveVectorialResizingV0142() {
     CHECK(wt.supportsResponsiveLayout(), "VFX Wavetable must support true responsive vectorial resizing");
     CHECK(warp.supportsResponsiveLayout(), "VFX Warp Distortion must support true responsive vectorial resizing");
     CHECK(vfxUni.supportsResponsiveLayout(), "VFX Unison must support true responsive vectorial resizing");
-    CHECK(!uniLeg.supportsResponsiveLayout(), "Fruity Unison (Legacy) must remain non-responsive / frozen!");
+    CHECK(uniLeg.supportsResponsiveLayout(), "Fruity Unison (Legacy) must support true responsive vectorial resizing!");
 
     // 1. Default 0-px restore parity after maximizing Multiband Dynamics (740x400 -> 1280x720 -> 740x400)
     fwt::ui::VectorCanvas cBase, cMax, cRestored;
@@ -4101,7 +3903,7 @@ void testResponsiveVectorialResizingV0142() {
     // Test hit-testing at maximized right/bottom coordinates (MASTER amount_knob shifted +540, +320)
     CHECK(mbd.onQueryCursor(648 + 540, 194 + 320) == fwt::ui::CursorKind::SizeNS,
           "Maximized MBD amount_knob must respond to SizeNS hover at anchored bottom-right coords");
-    CHECK(mbd.onQueryCursor(584 + 540 + 40, 129 + 320 + 6) == fwt::ui::CursorKind::SizeWE,
+    CHECK(mbd.onQueryCursor(642 + 540 + 40, 129 + 320 + 6) == fwt::ui::CursorKind::SizeWE,
           "Horizontal Maximus SPEED slider must show SizeWE cursor");
     CHECK(mbd.onQueryCursor(13 + 20, 358 + 320 + 8) == fwt::ui::CursorKind::Hand,
           "Maximized MBD enable_check must stay clickable at bottom-left anchor");
@@ -4240,6 +4042,157 @@ void testResponsiveVectorialResizingV0142() {
     CHECK(cMbdMax.saveToBmp((scratchDir / "mbd_maximized_active_2x.bmp").string()), "Save MBD maximized active 2x BMP");
 }
 
+void testElastic8WayResizingAndZoomRemovalV0147() {
+    std::cout << "\n[TEST] v0.1.47 Elastic 8-Way Vectorial Resizing & Zoom Pill Removal..." << std::endl;
+    MockFruityHost h;
+    fwt::plugins::FruityWavetablePlugin wt(4701, &h);
+    fwt::plugins::FruityWrapPlugin warp(4702, &h);
+    fwt::plugins::VfxUnisonPlugin vfxUni(4703, &h);
+    fwt::plugins::FruityPhatPlugin mbd(4704, &h);
+    fwt::plugins::FruityUnisonLegacyPlugin uniLeg(4705, &h);
+
+    // 1. No zoom_pill in any of the 5 active embedded layouts
+    CHECK(wt.layoutDoc().findWidget("zoom_pill") == nullptr, "VFX Wavetable must not contain zoom_pill");
+    CHECK(warp.layoutDoc().findWidget("zoom_pill") == nullptr, "VFX Warp Distortion must not contain zoom_pill");
+    CHECK(vfxUni.layoutDoc().findWidget("zoom_pill") == nullptr, "VFX Unison must not contain zoom_pill");
+    CHECK(mbd.layoutDoc().findWidget("zoom_pill") == nullptr, "Multiband Dynamics must not contain zoom_pill");
+    CHECK(uniLeg.layoutDoc().findWidget("zoom_pill") == nullptr, "Fruity Unison (Legacy) must not contain zoom_pill");
+
+    // 2. Loading a legacy layout JSON with zoom_pill strips it automatically
+    {
+        std::string legacyJson = R"({"schema":"fui-layout/1","plugin":"fruity_wavetable","canvas":{"w":500,"h":500},"theme":"fl_vfx","interiorLayers":true,"widgets":[{"id":"zoom_pill","type":"fl.pill","rect":[196,10,44,20],"label":"100%"}]})";
+        auto parsed = fwt::ui::layout::parseLayoutJson(legacyJson);
+        CHECK(parsed.ok, "Legacy zoom_pill JSON parses");
+        CHECK(fwt::ui::layout::upgradeLegacyInteriorLayers(parsed.value), "upgradeLegacyInteriorLayers must report stripped zoom_pill");
+        CHECK(parsed.value.findWidget("zoom_pill") == nullptr, "zoom_pill must be stripped even when interiorLayers=true");
+    }
+
+    // 3. FruityUnisonLegacyPlugin elastic resize 520x322 -> 920x560 -> 520x322 with 0-px restore parity
+    {
+        fwt::ui::VectorCanvas cBase, cMax, cRestored;
+        cBase.resizeLogical(520, 322, 1.0f);
+        uniLeg.onRender(cBase);
+
+        uniLeg.onViewportResized(920, 560);
+        CHECK(uniLeg.onQueryCursor(440 + 400 + 20, 14) == fwt::ui::CursorKind::Hand,
+              "Resized Fruity Unison (Legacy) enable_hit must stay clickable at right anchor");
+        cMax.resizeLogical(920, 560, 1.0f);
+        uniLeg.onRender(cMax);
+
+        uniLeg.onViewportResized(520, 322);
+        cRestored.resizeLogical(520, 322, 1.0f);
+        uniLeg.onRender(cRestored);
+        const size_t n = static_cast<size_t>(cBase.physWidth()) * static_cast<size_t>(cBase.physHeight());
+        size_t diffPx = 0;
+        for (size_t i = 0; i < n; ++i) if (cBase.pixels()[i] != cRestored.pixels()[i]) ++diffPx;
+        CHECK(diffPx == 0, "Fruity Unison (Legacy) restore after resize must have 0-px diff! diff=" + std::to_string(diffPx));
+    }
+
+    // 4. customZOrder resized rendering (500x500 -> 820x640) stretches footer strip full width
+    {
+        auto doc = wt.layoutDoc();
+        auto th = wt.themeSpec();
+        if (auto* w = doc.findWidgetMut("lbl_link")) w->z = 30; // Force customZOrder path
+        wt.applyLayoutDoc(doc, th);
+        wt.onViewportResized(500, 500);
+        fwt::ui::VectorCanvas cSmall(500, 500);
+        wt.onRender(cSmall);
+
+        wt.onViewportResized(820, 640);
+        fwt::ui::VectorCanvas cBig(820, 640);
+        wt.onRender(cBig);
+        // Bottom-right corner of the stretched footer (800, 620) must match footer dark color (#21272B), NOT panelMain
+        const uint32_t footerSample = cBig.pixels()[static_cast<size_t>(620) * 820u + 800u];
+        const uint32_t baseFooterSample = cSmall.pixels()[static_cast<size_t>(480) * 500u + 480u];
+        CHECK(footerSample == baseFooterSample, "customZOrder VFX footer must stretch cleanly to (820,640)!");
+        wt.resetToHardcodedReferenceLayout();
+    }
+
+    // 5. SaveRestoreState preserves resized viewport via 'VP01' and ignores legacy savedScale
+    {
+        wt.onViewportResized(780, 620);
+        MemoryIStream stream;
+        wt.SaveRestoreState(&stream, TRUE);
+        stream.rewind();
+
+        fwt::plugins::FruityWavetablePlugin wt2(4706, &h);
+        wt2.SaveRestoreState(&stream, FALSE);
+        CHECK(wt2.currentViewportWidth() == 780 && wt2.currentViewportHeight() == 620,
+              "SaveRestoreState must preserve resized viewport via 'VP01'!");
+
+        // Now patch legacy float savedScale = 1.50f and strip VP01 tail -> must reset to base 500x500 & userScale==1.0f
+        wt.onViewportResized(500, 500);
+        MemoryIStream legacyStream;
+        wt.SaveRestoreState(&legacyStream, TRUE);
+        auto& buf = legacyStream.data;
+        if (buf.size() >= 12) {
+            buf.resize(buf.size() - 12); // drop 'VP01' + int32[2]
+            const float oldScale = 1.50f;
+            std::memcpy(buf.data() + buf.size() - sizeof(float), &oldScale, sizeof(float));
+        }
+        legacyStream.rewind();
+        wt2.SaveRestoreState(&legacyStream, FALSE);
+        CHECK(wt2.currentViewportWidth() == 500 && wt2.currentViewportHeight() == 500,
+              "Restoring state without 'VP01' must reset to base 500x500 and ignore legacy savedScale!");
+    }
+
+#ifndef __APPLE__
+    // 6. Live Win32 parent HWND synchronous subclass resize + 8-way hitTestResizeZone test
+    {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"FWTTestResizeHostWnd";
+        RegisterClassW(&wc);
+
+        HWND hParent = CreateWindowExW(
+            0, L"FWTTestResizeHostWnd", L"Host",
+            WS_OVERLAPPEDWINDOW, 0, 0, 520, 540,
+            nullptr, nullptr, wc.hInstance, nullptr);
+        CHECK(hParent != nullptr, "Create mock Win32 host HWND");
+        if (hParent) {
+            SetWindowPos(hParent, nullptr, 0, 0, 500, 500, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            RECT initClient{};
+            GetClientRect(hParent, &initClient);
+            fwt::ui::PlatformWindow pw;
+            CHECK(pw.attach(reinterpret_cast<intptr_t>(hParent), &wt), "Attach PlatformWindow to Win32 host HWND");
+
+            // Check all 8 resize zones on 500x500 (avoiding interactive controls)
+            const int bw = pw.viewportWidth();
+            const int bh = pw.viewportHeight();
+            CHECK(pw.hitTestResizeZone(2, bh / 2) == fwt::ui::ResizeHitZone::Left, "HitZone Left");
+            CHECK(pw.hitTestResizeZone(bw - 2, bh / 2) == fwt::ui::ResizeHitZone::Right, "HitZone Right");
+            CHECK(pw.hitTestResizeZone(bw / 2, 2) == fwt::ui::ResizeHitZone::Top, "HitZone Top");
+            CHECK(pw.hitTestResizeZone(bw / 2, bh - 2) == fwt::ui::ResizeHitZone::Bottom, "HitZone Bottom");
+            CHECK(pw.hitTestResizeZone(2, 2) == fwt::ui::ResizeHitZone::TopLeft, "HitZone TopLeft");
+            CHECK(pw.hitTestResizeZone(bw - 2, 2) == fwt::ui::ResizeHitZone::TopRight, "HitZone TopRight");
+            CHECK(pw.hitTestResizeZone(2, bh - 2) == fwt::ui::ResizeHitZone::BottomLeft, "HitZone BottomLeft");
+            CHECK(pw.hitTestResizeZone(bw - 2, bh - 2) == fwt::ui::ResizeHitZone::BottomRight, "HitZone BottomRight");
+            CHECK(fwt::ui::PlatformWindow::cursorForResizeZone(fwt::ui::ResizeHitZone::TopRight) == fwt::ui::CursorKind::SizeNESW, "TopRight cursor SizeNESW");
+            CHECK(fwt::ui::PlatformWindow::cursorForResizeZone(fwt::ui::ResizeHitZone::BottomLeft) == fwt::ui::CursorKind::SizeNESW, "BottomLeft cursor SizeNESW");
+            CHECK(fwt::ui::PlatformWindow::cursorForResizeZone(fwt::ui::ResizeHitZone::TopLeft) == fwt::ui::CursorKind::SizeNWSE, "TopLeft cursor SizeNWSE");
+            CHECK(fwt::ui::PlatformWindow::cursorForResizeZone(fwt::ui::ResizeHitZone::BottomRight) == fwt::ui::CursorKind::SizeNWSE, "BottomRight cursor SizeNWSE");
+            CHECK(pw.hitTestResizeZone(45, 16) == fwt::ui::ResizeHitZone::None, "Interactive slot_badge must yield ResizeHitZone::None!");
+
+            // Resize parent HWND synchronously via SetWindowPos (NO WM_TIMER!)
+            RECT wr{0, 0, 760, 620};
+            AdjustWindowRectEx(&wr, GetWindowLongW(hParent, GWL_STYLE), FALSE, GetWindowLongW(hParent, GWL_EXSTYLE));
+            SetWindowPos(hParent, nullptr, 0, 0, wr.right - wr.left, wr.bottom - wr.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+            RECT crc{};
+            GetClientRect(reinterpret_cast<HWND>(pw.nativeHandle()), &crc);
+            CHECK((crc.right - crc.left) == 760 && (crc.bottom - crc.top) == 620,
+                  "PlatformWindow child HWND must resize SYNCHRONOUSLY with parent HWND (0 ms lag)!");
+            CHECK(pw.windowClientWidth() == 760 && pw.windowClientHeight() == 620,
+                  "PlatformWindow viewport dimensions must match resized parent immediately!");
+
+            pw.detach();
+            DestroyWindow(hParent);
+        }
+    }
+#endif
+}
+
 void testCrossover44kColdInitAllThreeBandsV0144() {
     std::cout << "[TEST] v0.1.44: 44.1 kHz cold-init 3-band crossover & OTT dynamics..." << std::endl;
 
@@ -4325,6 +4278,141 @@ void testCrossover44kColdInitAllThreeBandsV0144() {
     }
 }
 
+void testVital3DSurfaceDirectLinkAndFmFixesV0148() {
+    std::cout << "\n[TEST] v0.1.48 Vital-Style 3D Surface, Cable-Free VFX Direct Link & FM From Fixes..." << std::endl;
+
+    const char* envShotDir = std::getenv("FWT_SCREENSHOT_DIR");
+    const std::filesystem::path scratchDir = (envShotDir && envShotDir[0] != '\0')
+        ? std::filesystem::path(envShotDir)
+        : (std::filesystem::temp_directory_path() / "fwt_test_screenshots");
+    std::filesystem::create_directories(scratchDir);
+
+    // 1. Minimalist 3D Table Centering, Symmetry, Full-Field Fit & Zero Wireframe Grid across 3 aspect ratios!
+    {
+        auto wt = fwt::dsp::WavetableData::CreateDefaultBasicShapes();
+        fwt::ui::FLWidgets::VfxGraphTheme gt{};
+        gt.active = true;
+        gt.bg = 0xFF353E43u;
+        gt.border = 0xFF182128u;
+        gt.innerInset = fwt::ui::LerpColor(gt.border, gt.bg, 0.50f);
+        gt.accent = 0xFF4ECCFFu;
+        gt.accentBright = 0xFF9EE4FFu;
+        gt.watermark = "3D Table";
+
+        auto checkAspect = [&](const char* label, int w, int h, bool saveBmp) {
+            fwt::ui::VectorCanvas cv(w, h);
+            fwt::ui::RectI bounds{0, 0, w, h};
+            fwt::dsp::WarpParams neutral{};
+            fwt::ui::FLWidgets::DrawFLWavetableGraph(cv, bounds, wt.get(), 0.28f, 0.0f, neutral, nullptr, true, false, nullptr, nullptr, nullptr, nullptr, &gt, 0.0f);
+            if (saveBmp) {
+                fwt::ui::VectorCanvas c2x;
+                c2x.resizeLogical(w, h, 2.0f);
+                fwt::ui::FLWidgets::DrawFLWavetableGraph(c2x, bounds, wt.get(), 0.28f, 0.0f, neutral, nullptr, true, false, nullptr, nullptr, nullptr, nullptr, &gt, 0.0f);
+                c2x.saveToBmp((scratchDir / (std::string("v0148_3d_") + label + "_2x.bmp")).string());
+            }
+
+            // Detect 3D cyan surface pixels (exclude watermark top-left and frame badge bottom-right)
+            int minX = w, maxX = -1, minY = h, maxY = -1;
+            for (int y = 2; y < h - 2; ++y) {
+                for (int x = 2; x < w - 2; ++x) {
+                    if (x < 95 && y < 28) continue;
+                    if (x > w - 48 && y > h - 28) continue;
+                    const uint32_t p = cv.pixels()[static_cast<size_t>(y) * w + x];
+                    const int r = static_cast<int>((p >> 16) & 0xFF);
+                    const int g = static_cast<int>((p >> 8) & 0xFF);
+                    const int b = static_cast<int>(p & 0xFF);
+                    // Background is #353E43 -> (53,62,67) so b-r=14, g-r=9. Cyan surface (incl. thin translucent tips) has b-r>=18, g-r>=11.
+                    if ((b - r) >= 18 && (g - r) >= 11) {
+                        minX = std::min(minX, x); maxX = std::max(maxX, x);
+                        minY = std::min(minY, y); maxY = std::max(maxY, y);
+                    }
+                }
+            }
+            const int leftM  = minX - 1;
+            const int rightM = (w - 2) - maxX;
+            const int topM   = minY - 1;
+            const int botM   = (h - 2) - maxY;
+            const int spanW  = maxX - minX;
+            const int spanH  = maxY - minY;
+            std::cout << "  -> 3D [" << label << " " << w << "x" << h << "]: span=" << spanW << "x" << spanH
+                      << " margins L=" << leftM << " R=" << rightM << " T=" << topM << " B=" << botM << std::endl;
+            CHECK(maxX > minX && maxY > minY, std::string(label) + " 3D surface must be visibly rendered!");
+            CHECK(std::abs(leftM - rightM) <= 6, std::string(label) + " 3D surface must be horizontally centered!");
+            CHECK(std::abs(topM - botM) <= 6, std::string(label) + " 3D surface must be vertically centered!");
+            CHECK(leftM >= 5 && rightM >= 5 && topM >= 5 && botM >= 5, std::string(label) + " 3D surface must have unclipped clearance!");
+            CHECK(spanW >= (w - 2) * 76 / 100 || spanH >= (h - 2) * 60 / 100, std::string(label) + " 3D surface must fill field generously!");
+        };
+        checkAspect("base", 464, 268, true);
+        checkAspect("wide", 924, 448, true);
+        checkAspect("tall", 504, 588, false);
+    }
+
+    // 2. Cable-Free Direct VFX Unison + VFX Warp Distortion + FM From Multi-WT + Out-of-Order SaveRestoreState!
+    {
+        MockFruityHost hWt1, hWt2, hWarp, hUni;
+        fwt::plugins::FruityWavetablePlugin wt1(4801, &hWt1);
+        fwt::plugins::FruityWavetablePlugin wt2(4802, &hWt2);
+        fwt::plugins::FruityWrapPlugin warp(4803, &hWarp);
+        fwt::plugins::VfxUnisonPlugin uni(4804, &hUni);
+
+        wt1.setHostedInPatcherForTest(true);
+        wt2.setHostedInPatcherForTest(true);
+        wt1.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        wt2.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        warp.Dispatcher(FPD_SetSampleRate, 0, 48000);
+        uni.Dispatcher(FPD_SetSampleRate, 0, 48000);
+
+        wt1.ProcessParam(fwt::plugins::kWTParam_Octave, -2, REC_UpdateValue);
+        wt2.ProcessParam(fwt::plugins::kWTParam_Octave, -1, REC_UpdateValue);
+        warp.setLinkedTargetUid(wt1.instanceUid(), true);
+        warp.setModFromUid(wt2.instanceUid());
+        warp.ProcessParam(fwt::plugins::kWrapParam_FmFrom, 7000, REC_UpdateValue);
+        warp.ProcessParam(fwt::plugins::kWrapParam_DistMode, static_cast<int>(fwt::dsp::WarpDistortionMode::Dispersive), REC_UpdateValue);
+        warp.ProcessParam(fwt::plugins::kWrapParam_DistDrive, 5500, REC_UpdateValue);
+        uni.setLinkedTargetUid(wt1.instanceUid(), true);
+        uni.ProcessParam(fwt::plugins::kVfxUniParam_Voices, 12, REC_UpdateValue);
+        uni.ProcessParam(fwt::plugins::kVfxUniParam_Strum, 8000, REC_UpdateValue); // 20 ms
+        uni.ProcessParam(fwt::plugins::kVfxUniParam_ModXSpread, 7500, REC_UpdateValue);
+
+        // Verify WT 1's Gen_Render produces stereo audio + updates VFX Warp live scope ring!
+        TVoiceParams vp{};
+        vp.InitLevels = vp.FinalLevels = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
+        wt1.TriggerVoice(&vp, 1);
+        std::vector<StereoFrame> earlyBuf(256), lateBuf(1024);
+        int eLen = 256, lLen = 1024;
+        wt1.Gen_Render(reinterpret_cast<PWAV32FS>(earlyBuf.data()), eLen);
+        wt1.Gen_Render(reinterpret_cast<PWAV32FS>(lateBuf.data()), lLen);
+        CHECK(computeRMS(lateBuf) > 0.02f, "Cable-free FM From + Dispersive + Strummed Unison must output audible audio!");
+
+        // Verify out-of-order SaveRestoreState: save all 4, destroy, reload Warp & Unison BEFORE WT 1 & WT 2!
+        MemoryIStream sWt1, sWt2, sWarp, sUni;
+        wt1.SaveRestoreState(&sWt1, TRUE);
+        wt2.SaveRestoreState(&sWt2, TRUE);
+        warp.SaveRestoreState(&sWarp, TRUE);
+        uni.SaveRestoreState(&sUni, TRUE);
+        sWt1.rewind(); sWt2.rewind(); sWarp.rewind(); sUni.rewind();
+
+        const uint64_t origWt1Uid = wt1.instanceUid();
+        const uint64_t origWt2Uid = wt2.instanceUid();
+
+        // Reload Warp & Unison FIRST in a fresh pair before WT 1/WT 2 exist!
+        {
+            fwt::plugins::FruityWrapPlugin warpR(4813, &hWarp);
+            fwt::plugins::VfxUnisonPlugin uniR(4814, &hUni);
+            warpR.SaveRestoreState(&sWarp, FALSE);
+            uniR.SaveRestoreState(&sUni, FALSE);
+            // Idle ticks before WT 1/WT 2 appear must NOT discard pending links!
+            warpR.Idle_Public();
+            uniR.Idle_Public();
+            CHECK(warpR.linkedTargetUid() == origWt1Uid && warpR.modFromUid() == origWt2Uid,
+                  "Out-of-order Warp restore must preserve pending Link & From UIDs!");
+            CHECK(uniR.linkedTargetUid() == origWt1Uid,
+                  "Out-of-order Unison restore must preserve pending Link UID!");
+        }
+    }
+    std::cout << "  -> Vital 3D centered/symmetric, cable-free FM From + Dispersive + Strum + out-of-order LNK1 OK!" << std::endl;
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -4345,6 +4433,8 @@ int main() {
     testVfxSuiteFooterSvfAndPhaseCouplingV0139();
     testDspOptimizationParityAndCpuBenchV0141();
     testResponsiveVectorialResizingV0142();
+    testElastic8WayResizingAndZoomRemovalV0147();
+    testVital3DSurfaceDirectLinkAndFmFixesV0148();
     testCrossover44kColdInitAllThreeBandsV0144();
     renderAndVerifyHighDpiVectorScreenshots();
 

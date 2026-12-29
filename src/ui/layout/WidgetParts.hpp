@@ -15,6 +15,14 @@
 
 namespace fwt::ui::layout {
 
+inline Color multiplyColorAlpha(Color c, float opacity01) noexcept {
+    const float op = std::clamp(opacity01, 0.0f, 1.0f);
+    if (op >= 0.999f) return c;
+    const uint32_t a = (c >> 24) & 0xFFu;
+    const uint32_t na = static_cast<uint32_t>(std::lround(static_cast<float>(a) * op));
+    return (c & 0x00FFFFFFu) | (na << 24);
+}
+
 inline Color resolvePartColor(const ThemeSpec& theme, const nlohmann::ordered_json& obj,
                               const char* key, Color fallback, int selectedBand = 0) noexcept {
     if (!obj.is_object()) return fallback;
@@ -63,6 +71,9 @@ inline FLWidgets::KnobLabelStyle resolveKnobLabelStyle(
         }
         if (auto it = w.props.find("labelHidden"); it != w.props.end() && it->is_boolean()) {
             st.hidden = it->get<bool>(); st.overridden = true;
+        }
+        if (auto it = w.props.find("textOpacity"); it != w.props.end() && it->is_number()) {
+            st.textOpacity = std::clamp(it->get<float>(), 0.0f, 1.0f); st.overridden = true;
         }
     }
     const std::string lc = w.propString("labelColor", w.propString("textColor", ""));
@@ -119,6 +130,9 @@ inline FLWidgets::KnobLabelStyle resolveKnobLabelStyle(
         if (lbl->contains("hidden") && (*lbl)["hidden"].is_boolean()) {
             st.hidden = (*lbl)["hidden"].get<bool>();
         }
+        if (lbl->contains("opacity") && (*lbl)["opacity"].is_number()) {
+            st.textOpacity = std::clamp((*lbl)["opacity"].get<float>(), 0.0f, 1.0f);
+        }
     }
 
     if (const auto* pol = w.findPart("polarity"); pol && pol->is_object()) {
@@ -143,6 +157,7 @@ struct TextWidgetStyle {
     bool hasAlign = false;
     QuickFontStyle font{QuickFontFace::OpenSansCondLight, 12.0f, 1.0f, 0.50f, 0.0f, 0.35f};
     Color color = 0xFFC2C7CCu;
+    float textOpacity = 1.0f;
     TextAlign align = TextAlign::Left;
     float offsetX = 0.0f;
     float offsetY = 0.0f;
@@ -209,6 +224,11 @@ inline TextWidgetStyle resolveTextWidgetStyle(
         }
         if (auto it = w.props.find("offsetY"); it != w.props.end() && it->is_number()) {
             out.offsetY = it->get<float>(); if (out.offsetY != 0.0f) out.overridden = true;
+        }
+        if (auto it = w.props.find("textOpacity"); it != w.props.end() && it->is_number()) {
+            out.textOpacity = std::clamp(it->get<float>(), 0.0f, 1.0f);
+            out.color = multiplyColorAlpha(out.color, out.textOpacity);
+            if (out.textOpacity < 0.999f) { out.hasColor = true; out.overridden = true; }
         }
     }
     return out;
@@ -277,6 +297,9 @@ inline FLWidgets::ControlSurfaceStyle resolveControlSurfaceStyle(
         if (auto it = w.props.find("aspect"); it != w.props.end() && it->is_number()) {
             st.font.aspect = std::clamp(it->get<float>(), 0.4f, 2.0f); st.hasFont = true; st.overridden = true;
         }
+        if (auto it = w.props.find("textOpacity"); it != w.props.end() && it->is_number()) {
+            st.textOpacity = std::clamp(it->get<float>(), 0.0f, 1.0f); st.overridden = true;
+        }
     }
 
     // Resolve editable sub-layers ("parts") so Studio offset/font/color/visibility edits take real effect everywhere!
@@ -336,6 +359,9 @@ inline FLWidgets::ControlSurfaceStyle resolveControlSurfaceStyle(
             st.font.aspect = std::clamp((*lblPart)["aspect"].get<float>(), 0.4f, 2.0f); st.hasFont = true;
         }
         if (lblPart->contains("hidden") && (*lblPart)["hidden"].is_boolean()) st.labelHidden = (*lblPart)["hidden"].get<bool>();
+        if (lblPart->contains("opacity") && (*lblPart)["opacity"].is_number()) {
+            st.textOpacity = std::clamp((*lblPart)["opacity"].get<float>(), 0.0f, 1.0f);
+        }
     }
     auto applyAuxPart = [&](const char* key, bool isLed) {
         if (const auto* ap = w.findPart(key); ap && ap->is_object()) {
@@ -571,6 +597,9 @@ inline FLWidgets::ReadoutParts resolveReadoutParts(
         if (auto it = w.props.find("textOffsetY"); it != w.props.end() && it->is_number()) {
             p.valueOffsetY = it->get<float>(); if (p.valueOffsetY != 0.0f) p.overridden = true;
         }
+        if (auto it = w.props.find("textOpacity"); it != w.props.end() && it->is_number()) {
+            p.textOpacity = std::clamp(it->get<float>(), 0.0f, 1.0f); p.overridden = true;
+        }
     }
     if (const auto* l = w.findPart("label"); l && l->is_object()) {
         p.overridden = true;
@@ -627,6 +656,7 @@ inline FLWidgets::ReadoutParts resolveReadoutParts(
         else if (v->contains("tracking") && (*v)["tracking"].is_number()) p.tracking = std::clamp((*v)["tracking"].get<float>(), -2.0f, 8.0f);
         p.valueColor = resolvePartColor(theme, *v, "color", p.valueColor, selectedBand);
         if (v->contains("hidden") && (*v)["hidden"].is_boolean()) p.valueHidden = (*v)["hidden"].get<bool>();
+        if (v->contains("opacity") && (*v)["opacity"].is_number()) p.textOpacity = std::clamp((*v)["opacity"].get<float>(), 0.0f, 1.0f);
     }
     if (const auto* ch = w.findPart("chevrons"); ch && ch->is_object()) {
         p.overridden = true;
@@ -721,6 +751,97 @@ inline FLWidgets::UnisonGraphParts resolveUnisonGraphParts(
         if (br->contains("hidden") && (*br)["hidden"].is_boolean()) p.barsHidden = (*br)["hidden"].get<bool>();
     }
     return p;
+}
+
+inline void resolveSubLayerPartJson(
+    const nlohmann::ordered_json* obj,
+    const ThemeSpec& theme,
+    FLWidgets::SubLayerPartSpec& out,
+    bool& customZFlag,
+    int selectedBand = 0)
+{
+    if (!obj || !obj->is_object()) return;
+    if (obj->contains("hidden") && (*obj)["hidden"].is_boolean()) out.hidden = (*obj)["hidden"].get<bool>();
+    if (obj->contains("z") && (*obj)["z"].is_number_integer()) {
+        const int nz = (*obj)["z"].get<int>();
+        if (nz != out.z) customZFlag = true;
+        out.z = nz;
+    }
+    if (obj->contains("offsetX") && (*obj)["offsetX"].is_number()) out.offsetX = (*obj)["offsetX"].get<float>();
+    if (obj->contains("offsetY") && (*obj)["offsetY"].is_number()) out.offsetY = (*obj)["offsetY"].get<float>();
+    if (obj->contains("scale") && (*obj)["scale"].is_number()) out.scale = std::clamp((*obj)["scale"].get<float>(), 0.3f, 3.0f);
+    if (obj->contains("radius") && (*obj)["radius"].is_number()) out.cornerRadius = std::clamp((*obj)["radius"].get<float>(), 0.0f, 32.0f);
+    out.color = resolvePartColor(theme, *obj, "color", out.color, selectedBand);
+    out.bgColor = resolvePartColor(theme, *obj, "bgColor", out.bgColor, selectedBand);
+    out.borderColor = resolvePartColor(theme, *obj, "borderColor", out.borderColor, selectedBand);
+    if (obj->contains("opacity") && (*obj)["opacity"].is_number()) out.textOpacity = std::clamp((*obj)["opacity"].get<float>(), 0.0f, 1.0f);
+    if (obj->contains("fontFace") && (*obj)["fontFace"].is_string()) {
+        QuickFontFace pf = out.font.face;
+        if (parseQuickFontFace((*obj)["fontFace"].get<std::string>(), pf)) { out.font.face = pf; out.hasFont = true; }
+    }
+    if (obj->contains("fontSize") && (*obj)["fontSize"].is_number()) {
+        float fs = (*obj)["fontSize"].get<float>();
+        if (fs >= 2.0f) { out.font.heightPx = std::clamp(fs, 2.0f, 72.0f); out.hasFont = true; }
+    }
+    if (obj->contains("fontWeight") && (*obj)["fontWeight"].is_number()) {
+        out.font.weight = std::clamp((*obj)["fontWeight"].get<float>(), 0.0f, 1.5f); out.hasFont = true;
+    }
+    if (obj->contains("italic") && (*obj)["italic"].is_number()) {
+        out.font.italic = std::clamp((*obj)["italic"].get<float>(), -1.0f, 1.0f); out.hasFont = true;
+    }
+    if (obj->contains("letterSpacing") && (*obj)["letterSpacing"].is_number()) {
+        out.font.xSpacing = std::clamp((*obj)["letterSpacing"].get<float>(), -2.0f, 8.0f); out.hasFont = true;
+    }
+}
+
+inline FLWidgets::PhatOttMatrixStyle resolveOttMatrixStyle(const WidgetSpec& w, const ThemeSpec& theme, int selectedBand = 0) {
+    FLWidgets::PhatOttMatrixStyle ms;
+    if (w.props.is_object()) {
+        auto itH = w.props.find("colHeaders");
+        if (itH != w.props.end() && itH->is_array()) {
+            for (size_t i = 0; i < 4 && i < itH->size(); ++i)
+                if ((*itH)[i].is_string()) ms.colHeaders[i] = (*itH)[i].get<std::string>();
+        }
+        ms.headerFontSize = std::clamp(w.propFloat("headerFontSize", ms.headerFontSize), 2.5f, 48.0f);
+        ms.valueFontSize  = std::clamp(w.propFloat("valueFontSize",  ms.valueFontSize),  2.5f, 48.0f);
+        ms.subFontSize    = std::clamp(w.propFloat("subFontSize",    ms.subFontSize),    2.5f, 48.0f);
+        std::string uc = w.propString("upwardColor", "");
+        std::string dc = w.propString("downwardColor", "");
+        std::string gc = w.propString("gainBarColor", "");
+        if (!uc.empty()) ms.upwardColor   = theme.resolveColor(uc, ms.upwardColor, selectedBand);
+        if (!dc.empty()) ms.downwardColor = theme.resolveColor(dc, ms.downwardColor, selectedBand);
+        if (!gc.empty()) ms.gainBarColor  = theme.resolveColor(gc, ms.gainBarColor, selectedBand);
+    }
+    static const char* const kPartKeys[FLWidgets::PhatOttMatrixStyle::Count] = {
+        "surface", "header_strip", "grid_lines", "col_headers", "legend_dots", "ruler",
+        "bars_track", "boost_badge", "below_values", "above_values", "att_rel_values"
+    };
+    for (int i = 0; i < FLWidgets::PhatOttMatrixStyle::Count; ++i) {
+        resolveSubLayerPartJson(w.findPart(kPartKeys[i]), theme, ms.parts[i], ms.hasCustomZ, selectedBand);
+    }
+    return ms;
+}
+
+inline FLWidgets::PhatMonitorStyle resolveMonitorStyle(const WidgetSpec& w, const ThemeSpec& theme, int selectedBand = 0) {
+    FLWidgets::PhatMonitorStyle ms;
+    static const char* const kPartKeys[FLWidgets::PhatMonitorStyle::Count] = {
+        "surface", "grid_lines", "zero_line", "scale_labels", "traces"
+    };
+    for (int i = 0; i < FLWidgets::PhatMonitorStyle::Count; ++i) {
+        resolveSubLayerPartJson(w.findPart(kPartKeys[i]), theme, ms.parts[i], ms.hasCustomZ, selectedBand);
+    }
+    return ms;
+}
+
+inline FLWidgets::WrapDistScopeStyle resolveDistScopeStyle(const WidgetSpec& w, const ThemeSpec& theme, int selectedBand = 0) {
+    FLWidgets::WrapDistScopeStyle ds;
+    static const char* const kPartKeys[FLWidgets::WrapDistScopeStyle::Count] = {
+        "surface", "grid", "watermark", "curve"
+    };
+    for (int i = 0; i < FLWidgets::WrapDistScopeStyle::Count; ++i) {
+        resolveSubLayerPartJson(w.findPart(kPartKeys[i]), theme, ds.parts[i], ds.hasCustomZ, selectedBand);
+    }
+    return ds;
 }
 
 inline bool isStaticBackdropLayerType(std::string_view type) noexcept {

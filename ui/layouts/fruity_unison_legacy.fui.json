@@ -213,15 +213,6 @@
       "group": "topbar"
     },
     {
-      "id": "zoom_pill",
-      "type": "fl.pill",
-      "rect": [390, 7, 44, 22],
-      "label": "100%",
-      "cursor": "Hand",
-      "z": 20,
-      "group": "topbar"
-    },
-    {
       "id": "enable_hit",
       "type": "fl.checkbox",
       "rect": [440, 7, 72, 22],

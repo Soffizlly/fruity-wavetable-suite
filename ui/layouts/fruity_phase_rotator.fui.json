@@ -133,7 +133,7 @@
     {
       "id": "band_rack",
       "type": "pr.bandRack",
-      "rect": [568, 38, 204, 263],
+      "rect": [568, 38, 204, 262],
       "cursor": "Arrow",
       "z": 10,
       "group": "rack",
@@ -192,7 +192,7 @@
     {
       "id": "tab_delay",
       "type": "fl.tab",
-      "rect": [208, 6, 56, 25],
+      "rect": [208, 6, 56, 26],
       "label": "DELAY",
       "cursor": "Hand",
       "z": 20,
@@ -204,7 +204,7 @@
     {
       "id": "tab_phase",
       "type": "fl.tab",
-      "rect": [266, 6, 56, 25],
+      "rect": [266, 6, 56, 26],
       "label": "PHASE",
       "cursor": "Hand",
       "z": 20,
@@ -213,7 +213,7 @@
     {
       "id": "tab_impulse",
       "type": "fl.tab",
-      "rect": [324, 6, 64, 25],
+      "rect": [324, 6, 64, 26],
       "label": "IMPULSE",
       "cursor": "Hand",
       "z": 20,
@@ -339,7 +339,7 @@
     {
       "id": "band_topo_drop",
       "type": "fl.dropdown",
-      "rect": [226, 315, 96, 18],
+      "rect": [226, 315, 94, 18],
       "label": "KHS 2nd",
       "bind": { "param": "Band 1 Topology", "bipolar": false, "perSelectedBand": true },
       "cursor": "Hand",
@@ -349,7 +349,7 @@
     {
       "id": "band_freq_knob",
       "type": "fl.knob",
-      "center": [35, 372],
+      "center": [37, 372],
       "radius": 12.5,
       "label": "FREQ",
       "arcColor": "@band.selected",
@@ -364,7 +364,7 @@
     {
       "id": "band_amount_knob",
       "type": "fl.knob",
-      "center": [87, 372],
+      "center": [89, 372],
       "radius": 12.5,
       "label": "AMOUNT",
       "arcColor": "@band.selected",
@@ -379,7 +379,7 @@
     {
       "id": "band_pinch_knob",
       "type": "fl.knob",
-      "center": [139, 372],
+      "center": [141, 372],
       "radius": 12.5,
       "label": "PINCH",
       "arcColor": "@band.selected",
@@ -394,7 +394,7 @@
     {
       "id": "band_spread_knob",
       "type": "fl.knob",
-      "center": [191, 372],
+      "center": [193, 372],
       "radius": 12.5,
       "label": "SPREAD",
       "arcColor": "@band.selected",
@@ -409,7 +409,7 @@
     {
       "id": "band_stereo_knob",
       "type": "fl.knob",
-      "center": [243, 372],
+      "center": [245, 372],
       "radius": 12.5,
       "label": "STEREO",
       "arcColor": "@band.selected",
@@ -424,7 +424,7 @@
     {
       "id": "band_mix_knob",
       "type": "fl.knob",
-      "center": [295, 372],
+      "center": [297, 372],
       "radius": 12.5,
       "label": "MIX",
       "arcColor": "@band.selected",
@@ -483,8 +483,8 @@
     {
       "id": "subsafe_knob",
       "type": "fl.knob",
-      "center": [363, 372],
-      "radius": 12,
+      "center": [361, 372],
+      "radius": 12.5,
       "label": "SUBSAFE",
       "arcColor": "@accent",
       "bind": { "param": "Sub-Safe Freq", "bipolar": false },
@@ -498,8 +498,8 @@
     {
       "id": "pitch_knob",
       "type": "fl.knob",
-      "center": [411, 372],
-      "radius": 12,
+      "center": [408, 372],
+      "radius": 12.5,
       "label": "PITCH",
       "arcColor": "@accent",
       "bind": { "param": "Pitch Follow", "bipolar": false },
@@ -513,8 +513,8 @@
     {
       "id": "env_depth_knob",
       "type": "fl.knob",
-      "center": [465, 372],
-      "radius": 12,
+      "center": [469, 372],
+      "radius": 12.5,
       "label": "DEPTH",
       "arcColor": "@accent",
       "bind": { "param": "Env Depth", "bipolar": true },
@@ -529,8 +529,8 @@
     {
       "id": "env_att_knob",
       "type": "fl.knob",
-      "center": [515, 372],
-      "radius": 12,
+      "center": [520, 372],
+      "radius": 12.5,
       "label": "ATT",
       "arcColor": "@accent",
       "bind": { "param": "Env Attack", "bipolar": false },
@@ -545,8 +545,8 @@
     {
       "id": "env_rel_knob",
       "type": "fl.knob",
-      "center": [565, 372],
-      "radius": 12,
+      "center": [570, 372],
+      "radius": 12.5,
       "label": "REL",
       "arcColor": "@accent",
       "bind": { "param": "Env Release", "bipolar": false },
@@ -561,8 +561,8 @@
     {
       "id": "lfo_depth_knob",
       "type": "fl.knob",
-      "center": [465, 372],
-      "radius": 12,
+      "center": [469, 372],
+      "radius": 12.5,
       "label": "DEPTH",
       "arcColor": "@accent",
       "bind": { "param": "LFO Depth", "bipolar": true },
@@ -577,8 +577,8 @@
     {
       "id": "lfo_rate_knob",
       "type": "fl.knob",
-      "center": [515, 372],
-      "radius": 12,
+      "center": [520, 372],
+      "radius": 12.5,
       "label": "RATE",
       "arcColor": "@accent",
       "bind": { "param": "LFO Rate", "bipolar": false },
@@ -593,7 +593,7 @@
     {
       "id": "lfo_dst_drop",
       "type": "fl.dropdown",
-      "rect": [539, 364, 56, 20],
+      "rect": [540, 364, 54, 20],
       "label": "TARGET",
       "bind": { "param": "LFO Target", "bipolar": false },
       "cursor": "Hand",
@@ -618,7 +618,7 @@
     {
       "id": "ceil_btn",
       "type": "fl.pill",
-      "rect": [684, 315, 40, 18],
+      "rect": [686, 315, 40, 18],
       "label": "CEIL",
       "arcColor": "@accent",
       "bind": { "param": "Soft Ceiling", "bipolar": false },
@@ -629,7 +629,7 @@
     {
       "id": "dc_btn",
       "type": "fl.pill",
-      "rect": [728, 315, 36, 18],
+      "rect": [730, 315, 36, 18],
       "label": "DC",
       "arcColor": "@accent",
       "bind": { "param": "DC Blocker", "bipolar": false },
@@ -640,7 +640,7 @@
     {
       "id": "master_mix_knob",
       "type": "fl.knob",
-      "center": [639, 372],
+      "center": [646, 372],
       "radius": 13.5,
       "label": "MIX",
       "arcColor": "@accent",
@@ -655,7 +655,7 @@
     {
       "id": "master_out_knob",
       "type": "fl.knob",
-      "center": [695, 372],
+      "center": [706, 372],
       "radius": 13.5,
       "label": "OUT",
       "arcColor": "@accent",
@@ -670,7 +670,7 @@
     {
       "id": "stereo_meter",
       "type": "pr.stereoMeter",
-      "rect": [736, 344, 22, 74],
+      "rect": [744, 344, 22, 74],
       "cursor": "Arrow",
       "z": 30,
       "group": "master"

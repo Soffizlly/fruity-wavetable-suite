@@ -73,6 +73,8 @@ public:
     bool supportsResponsiveLayout() const noexcept override { return true; }
     int minViewportWidth() const noexcept override { return m_canvasW; }
     int minViewportHeight() const noexcept override { return m_canvasH; }
+    int currentViewportWidth() const noexcept override { return m_viewportW; }
+    int currentViewportHeight() const noexcept override { return m_viewportH; }
     void onViewportResized(int logicalW, int logicalH) noexcept override;
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
@@ -112,31 +114,31 @@ public:
 
 private:
     struct ResolvedWTLayout {
-        ui::RectI slotBadge{42, 5, 46, 19};
-        ui::RectI wrapPill{94, 5, 46, 19};
-        ui::RectI unisonPill{144, 5, 52, 19};
-        ui::RectI zoomPill{216, 5, 44, 19};
-        ui::RectI enableHit{268, 4, 72, 20};
-        ui::RectI tab2D{358, 4, 82, 24};
-        ui::RectI tab3D{432, 4, 82, 24};
+        ui::RectI slotBadge{36, 8, 48, 22};
+        ui::RectI wrapPill{88, 8, 48, 22};
+        ui::RectI unisonPill{140, 8, 52, 22};
+        ui::RectI zoomPill{216, 8, 44, 22};
+        ui::RectI enableHit{421, 463, 66, 18};
+        ui::RectI tab2D{326, 8, 90, 30};
+        ui::RectI tab3D{402, 8, 90, 30};
 
-        ui::RectI openBtn{8, 35, 24, 22};
-        ui::RectI wtDropdown{34, 35, 162, 22};
-        ui::RectI prevBtn{198, 35, 20, 22};
-        ui::RectI nextBtn{219, 35, 20, 22};
-        ui::RectI octBox{272, 35, 38, 22};
-        ui::RectI semBox{338, 35, 38, 22};
-        ui::RectI finBox{402, 35, 42, 22};
-        ui::RectI crsBox{472, 35, 40, 22};
+        ui::RectI openBtn{18, 45, 22, 22};
+        ui::RectI wtDropdown{44, 45, 120, 22};
+        ui::RectI prevBtn{168, 45, 16, 22};
+        ui::RectI nextBtn{186, 45, 16, 22};
+        ui::RectI octBox{241, 45, 36, 22};
+        ui::RectI semBox{314, 45, 36, 22};
+        ui::RectI finBox{379, 45, 36, 22};
+        ui::RectI crsBox{446, 45, 36, 22};
 
-        ui::RectI graph{8, 66, 504, 202};
+        ui::RectI graph{18, 81, 464, 253};
 
-        ui::RectI panelPhase{8, 274, 166, 80};
-        ui::RectI panelOut{180, 274, 332, 80};
+        ui::RectI panelPhase{18, 342, 152, 84};
+        ui::RectI panelOut{178, 342, 304, 84};
 
-        float knobX[3]{91.0f, 263.0f, 429.0f};
-        float knobY[3]{311.0f, 311.0f, 311.0f};
-        float knobR[3]{13.0f, 13.0f, 13.0f};
+        float knobX[3]{94.0f, 254.0f, 406.0f};
+        float knobY[3]{387.0f, 387.0f, 387.0f};
+        float knobR[3]{13.5f, 13.5f, 13.5f};
         ui::Color knobArc[3]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
         std::string knobLbl[3]{"WT POS", "PAN", "LEVEL"};
         bool knobHidden[3]{};
@@ -150,10 +152,10 @@ private:
         ui::FLWidgets::ReadoutParts pitchBoxParts[4]{};
         bool customZOrder = false;
 
-        float lblLinkX = 11.22f, lblLinkY = 7.38f; std::string lblLink = "Link";
-        float titlePhaseX = 16.0f, titlePhaseY = 278.0f; std::string titlePhase = "WAVETABLE";
-        float titleOutX = 188.0f, titleOutY = 278.0f; std::string titleOut = "OUTPUT";
-        float versionX = 510.0f, versionY = 367.0f;
+        float lblLinkX = 7.0f, lblLinkY = 11.0f; std::string lblLink = "Link";
+        float titlePhaseX = 26.0f, titlePhaseY = 348.0f; std::string titlePhase = "Phase & Table";
+        float titleOutX = 186.0f, titleOutY = 348.0f; std::string titleOut = "Output";
+        float versionX = 490.0f, versionY = 450.0f;
         bool versionHidden = false;
         std::string wrapPillLbl = "Warp", unisonPillLbl = "Unison", tab2DLbl = "2D Wave", tab3DLbl = "3D Table";
         std::string openLbl = "...", prevLbl = "<", nextLbl = ">";

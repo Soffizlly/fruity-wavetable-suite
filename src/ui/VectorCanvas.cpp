@@ -98,15 +98,15 @@ public:
         }
     }
 
-    const CachedGlyph* getGlyph(uint32_t codepoint, float pixelHeight, FontRole role) {
+    const CachedGlyph* getGlyph(uint32_t codepoint, float pixelHeight, FontRole role, int subXBin = 0) {
         int slot = resolveSlot(role);
-        return getGlyphEx(slot, codepoint, pixelHeight, 1.0f, 0.0f);
+        return getGlyphEx(slot, codepoint, pixelHeight, 1.0f, 0.0f, subXBin);
     }
 
-    const CachedGlyph* getQuickGlyph(uint32_t codepoint, const QuickFontStyle& style, float renderScale) {
+    const CachedGlyph* getQuickGlyph(uint32_t codepoint, const QuickFontStyle& style, float renderScale, int subXBin = 0) {
         int slot = resolveQuickSlot(style.face);
         float effPx = computeEffectiveStbHeight(slot, style.heightPx * renderScale);
-        return getGlyphEx(slot, codepoint, effPx, style.aspect, style.weight);
+        return getGlyphEx(slot, codepoint, effPx, style.aspect, style.weight, subXBin);
     }
 
     float getBaselineOffset(float pixelHeight, FontRole role) {
@@ -175,14 +175,30 @@ private:
         return dfmHeight * (emScale / pxScale);
     }
 
-    const CachedGlyph* getGlyphEx(int slot, uint32_t codepoint, float effPixelHeight, float aspect, float weight) {
+    static uint8_t applyTextCoverageGamma(uint8_t cov) noexcept {
+        static const std::array<uint8_t, 256> kLut = []() {
+            std::array<uint8_t, 256> t{};
+            t[0] = 0;
+            for (int i = 1; i < 255; ++i) {
+                const float lin = static_cast<float>(i) / 255.0f;
+                t[static_cast<size_t>(i)] = static_cast<uint8_t>(
+                    std::clamp(static_cast<int>(std::lround(std::pow(lin, 1.0f / 1.38f) * 255.0f)), 0, 255));
+            }
+            t[255] = 255;
+            return t;
+        }();
+        return kLut[cov];
+    }
+
+    const CachedGlyph* getGlyphEx(int slot, uint32_t codepoint, float effPixelHeight, float aspect, float weight, int subXBin = 0) {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (slot < 0 || slot >= kNumSlots || !m_loaded[slot]) return nullptr;
 
-        if (m_cache.size() > 8192) {
+        if (m_cache.size() > 16384) {
             m_cache.clear();
         }
 
+        const int bin = subXBin & 3;
         int hTenths = std::clamp(static_cast<int>(std::lround(effPixelHeight * 10.0f)), 15, 4000);
         int aspPct  = std::clamp(static_cast<int>(std::lround(aspect * 100.0f)), 40, 250);
         int wgtPct  = std::clamp(static_cast<int>(std::lround(weight * 20.0f)), 0, 25);
@@ -191,7 +207,8 @@ private:
                        (static_cast<uint64_t>(hTenths) << 40) |
                        (static_cast<uint64_t>(aspPct) << 30) |
                        (static_cast<uint64_t>(wgtPct) << 24) |
-                       static_cast<uint64_t>(codepoint & 0xFFFFFFu);
+                       (static_cast<uint64_t>(bin) << 22) |
+                       static_cast<uint64_t>(codepoint & 0x3FFFFFu);
         auto it = m_cache.find(key);
         if (it != m_cache.end()) {
             return &it->second;
@@ -205,12 +222,13 @@ private:
 
         float scaleY = stbtt_ScaleForPixelHeight(&info, static_cast<float>(hTenths) * 0.1f);
         float scaleX = scaleY * (static_cast<float>(aspPct) * 0.01f);
+        const float shiftX = static_cast<float>(bin) * 0.25f;
 
         int adv = 0, lsb = 0;
         stbtt_GetGlyphHMetrics(&info, glyphIdx, &adv, &lsb);
 
         int w = 0, h = 0, xoff = 0, yoff = 0;
-        unsigned char* bmp = stbtt_GetGlyphBitmap(&info, scaleX, scaleY, glyphIdx, &w, &h, &xoff, &yoff);
+        unsigned char* bmp = stbtt_GetGlyphBitmapSubpixel(&info, scaleX, scaleY, shiftX, 0.0f, glyphIdx, &w, &h, &xoff, &yoff);
 
         CachedGlyph cg;
         cg.width = w;
@@ -230,12 +248,19 @@ private:
                         float a0 = (c < w) ? static_cast<float>(bmp[r * w + c]) : 0.0f;
                         float aL = (c > 0) ? static_cast<float>(bmp[r * w + (c - 1)]) : 0.0f;
                         float outA = std::min(255.0f, std::max(a0, a0 * (1.0f - embolden) + std::max(a0, aL) * embolden) + aL * (embolden * 0.25f));
-                        cg.alpha[static_cast<size_t>(r) * nw + c] = static_cast<uint8_t>(std::lround(std::clamp(outA, 0.0f, 255.0f)));
+                        uint8_t u8 = static_cast<uint8_t>(std::lround(std::clamp(outA, 0.0f, 255.0f)));
+                        cg.alpha[static_cast<size_t>(r) * nw + c] = (slot != 5 && slot != 6) ? applyTextCoverageGamma(u8) : u8;
                     }
                 }
                 cg.advance += embolden * 0.65f;
             } else {
-                cg.alpha.assign(bmp, bmp + (w * h));
+                const size_t cnt = static_cast<size_t>(w) * static_cast<size_t>(h);
+                cg.alpha.resize(cnt);
+                if (slot != 5 && slot != 6) {
+                    for (size_t idx = 0; idx < cnt; ++idx) cg.alpha[idx] = applyTextCoverageGamma(bmp[idx]);
+                } else {
+                    std::memcpy(cg.alpha.data(), bmp, cnt);
+                }
             }
         }
         if (bmp) {
@@ -1302,6 +1327,166 @@ void VectorCanvas::fill3DRibbonBetweenSlices(
     }
 }
 
+void VectorCanvas::fillTranslucent3DSurface(
+    const PointF* gridPts,
+    const Color* quadColors,
+    int slicesZ,
+    int ptsU) noexcept
+{
+    if (!gridPts || !quadColors || slicesZ < 2 || ptsU < 2) return;
+    if (m_clip.w <= 0 || m_clip.h <= 0) return;
+
+    const float s = m_scale;
+    const size_t totalVerts = static_cast<size_t>(slicesZ) * static_cast<size_t>(ptsU);
+
+    thread_local std::vector<int64_t> fxBuf;
+    thread_local std::vector<int64_t> fyBuf;
+    fxBuf.resize(totalVerts);
+    fyBuf.resize(totalVerts);
+
+    float minX = gridPts[0].x * s;
+    float maxX = minX;
+    float minY = gridPts[0].y * s;
+    float maxY = minY;
+    for (size_t i = 0; i < totalVerts; ++i) {
+        const float px = gridPts[i].x * s;
+        const float py = gridPts[i].y * s;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+        fxBuf[i] = static_cast<int64_t>(std::llround(px * 16.0f));
+        fyBuf[i] = static_cast<int64_t>(std::llround(py * 16.0f));
+    }
+
+    const int bx0 = std::max(m_clip.x, static_cast<int>(std::floor(minX)));
+    const int by0 = std::max(m_clip.y, static_cast<int>(std::floor(minY)));
+    const int bx1 = std::min(m_clip.right(), static_cast<int>(std::ceil(maxX)) + 1);
+    const int by1 = std::min(m_clip.bottom(), static_cast<int>(std::ceil(maxY)) + 1);
+    const int bw = bx1 - bx0;
+    const int bh = by1 - by0;
+    if (bw <= 0 || bh <= 0) return;
+
+    // 4x Rotated-Grid Supersampling (RGSS) in 28.4 fixed-point (1/16 px units)
+    static constexpr int64_t kOffX[4] = { 2, 10,  6, 14 };
+    static constexpr int64_t kOffY[4] = { 6,  2, 14, 10 };
+
+    thread_local std::vector<uint32_t> subBuf;
+    subBuf.resize(static_cast<size_t>(bw) * static_cast<size_t>(bh) * 4u);
+
+    for (int row = 0; row < bh; ++row) {
+        const uint32_t* srcRow = m_pixels.data() + static_cast<size_t>(by0 + row) * static_cast<size_t>(m_width) + static_cast<size_t>(bx0);
+        uint32_t* dstRow = subBuf.data() + static_cast<size_t>(row) * static_cast<size_t>(bw) * 4u;
+        for (int col = 0; col < bw; ++col) {
+            const uint32_t p = srcRow[col];
+            const size_t base = static_cast<size_t>(col) * 4u;
+            dstRow[base + 0] = p;
+            dstRow[base + 1] = p;
+            dstRow[base + 2] = p;
+            dstRow[base + 3] = p;
+        }
+    }
+
+    auto rasterTri = [&](int64_t x0, int64_t y0, int64_t x1, int64_t y1, int64_t x2, int64_t y2,
+                         uint32_t sr, uint32_t sg, uint32_t sb, uint32_t sa) noexcept {
+        int64_t area2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if (area2 == 0) return;
+        if (area2 < 0) {
+            std::swap(x1, x2);
+            std::swap(y1, y2);
+        }
+
+        const int64_t tMinX = std::min({x0, x1, x2});
+        const int64_t tMaxX = std::max({x0, x1, x2});
+        const int64_t tMinY = std::min({y0, y1, y2});
+        const int64_t tMaxY = std::max({y0, y1, y2});
+
+        const int px0 = std::max(bx0, static_cast<int>(tMinX >> 4));
+        const int px1 = std::min(bx1, static_cast<int>((tMaxX + 15) >> 4) + 1);
+        const int py0 = std::max(by0, static_cast<int>(tMinY >> 4));
+        const int py1 = std::min(by1, static_cast<int>((tMaxY + 15) >> 4) + 1);
+        if (px0 >= px1 || py0 >= py1) return;
+
+        const int64_t dx0 = x1 - x0, dy0 = y1 - y0;
+        const int64_t dx1 = x2 - x1, dy1 = y2 - y1;
+        const int64_t dx2 = x0 - x2, dy2 = y0 - y2;
+
+        // Exact D3D/OpenGL top-left fill rule for Y-down screen space with area2 > 0
+        const int64_t b0 = (dy0 < 0 || (dy0 == 0 && dx0 > 0)) ? 0 : -1;
+        const int64_t b1 = (dy1 < 0 || (dy1 == 0 && dx1 > 0)) ? 0 : -1;
+        const int64_t b2 = (dy2 < 0 || (dy2 == 0 && dx2 > 0)) ? 0 : -1;
+
+        const uint32_t invA = 255u - sa;
+        const uint32_t srA = sr * sa;
+        const uint32_t sgA = sg * sa;
+        const uint32_t sbA = sb * sa;
+
+        for (int py = py0; py < py1; ++py) {
+            const int64_t baseY = static_cast<int64_t>(py) << 4;
+            uint32_t* rowPtr = subBuf.data() + static_cast<size_t>(py - by0) * static_cast<size_t>(bw) * 4u;
+            for (int px = px0; px < px1; ++px) {
+                const int64_t baseX = static_cast<int64_t>(px) << 4;
+                uint32_t* sp = rowPtr + static_cast<size_t>(px - bx0) * 4u;
+                for (int k = 0; k < 4; ++k) {
+                    const int64_t sx = baseX + kOffX[k];
+                    const int64_t sy = baseY + kOffY[k];
+                    const int64_t e0 = dx0 * (sy - y0) - dy0 * (sx - x0) + b0;
+                    if (e0 < 0) continue;
+                    const int64_t e1 = dx1 * (sy - y1) - dy1 * (sx - x1) + b1;
+                    if (e1 < 0) continue;
+                    const int64_t e2 = dx2 * (sy - y2) - dy2 * (sx - x2) + b2;
+                    if (e2 < 0) continue;
+                    const uint32_t dst = sp[k];
+                    const uint32_t outR = (srA + ((dst >> 16) & 0xFFu) * invA + 127u) >> 8;
+                    const uint32_t outG = (sgA + ((dst >> 8)  & 0xFFu) * invA + 127u) >> 8;
+                    const uint32_t outB = (sbA + ( dst        & 0xFFu) * invA + 127u) >> 8;
+                    sp[k] = 0xFF000000u | (outR << 16) | (outG << 8) | outB;
+                }
+            }
+        }
+    };
+
+    // Strict back-to-front painter's order (z = slicesZ-1 back .. z = 0 front)
+    for (int sz = slicesZ - 2; sz >= 0; --sz) {
+        const int row0 = sz * ptsU;
+        const int row1 = (sz + 1) * ptsU;
+        const int qRow = sz * (ptsU - 1);
+        for (int i = 0; i < ptsU - 1; ++i) {
+            const Color col = quadColors[qRow + i];
+            const uint32_t sa = (col >> 24) & 0xFFu;
+            if (sa == 0) continue;
+            const uint32_t sr = (col >> 16) & 0xFFu;
+            const uint32_t sg = (col >> 8)  & 0xFFu;
+            const uint32_t sb =  col        & 0xFFu;
+
+            const size_t i00 = static_cast<size_t>(row0 + i);
+            const size_t i10 = static_cast<size_t>(row0 + i + 1);
+            const size_t i01 = static_cast<size_t>(row1 + i);
+            const size_t i11 = static_cast<size_t>(row1 + i + 1);
+
+            rasterTri(fxBuf[i00], fyBuf[i00], fxBuf[i10], fyBuf[i10], fxBuf[i11], fyBuf[i11], sr, sg, sb, sa);
+            rasterTri(fxBuf[i00], fyBuf[i00], fxBuf[i11], fyBuf[i11], fxBuf[i01], fyBuf[i01], sr, sg, sb, sa);
+        }
+    }
+
+    // Resolve 4x RGSS sub-samples back to canvas
+    for (int row = 0; row < bh; ++row) {
+        const uint32_t* srcRow = subBuf.data() + static_cast<size_t>(row) * static_cast<size_t>(bw) * 4u;
+        uint32_t* dstRow = m_pixels.data() + static_cast<size_t>(by0 + row) * static_cast<size_t>(m_width) + static_cast<size_t>(bx0);
+        for (int col = 0; col < bw; ++col) {
+            const size_t base = static_cast<size_t>(col) * 4u;
+            const uint32_t p0 = srcRow[base + 0];
+            const uint32_t p1 = srcRow[base + 1];
+            const uint32_t p2 = srcRow[base + 2];
+            const uint32_t p3 = srcRow[base + 3];
+            const uint32_t r = (((p0 >> 16) & 0xFFu) + ((p1 >> 16) & 0xFFu) + ((p2 >> 16) & 0xFFu) + ((p3 >> 16) & 0xFFu) + 2u) >> 2;
+            const uint32_t g = (((p0 >> 8)  & 0xFFu) + ((p1 >> 8)  & 0xFFu) + ((p2 >> 8)  & 0xFFu) + ((p3 >> 8)  & 0xFFu) + 2u) >> 2;
+            const uint32_t b = (( p0        & 0xFFu) + ( p1        & 0xFFu) + ( p2        & 0xFFu) + ( p3        & 0xFFu) + 2u) >> 2;
+            dstRow[col] = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+    }
+}
+
 float VectorCanvas::measureTextWidthRole(const std::string& text, float fontSizePx, FontRole role) noexcept {
     if (text.empty()) return 0.0f;
     const float s = m_scale;
@@ -1339,36 +1524,57 @@ void VectorCanvas::drawTextRole(
     // Gentle max 0.08 slant only if explicitly requested via FLSectionSlant (zero aggressive italic!)
     const float slantShear = (role == FontRole::FLSectionSlant) ? 0.08f : 0.0f;
 
+    int baseRow = static_cast<int>(std::lround(baselineY));
+    thread_local std::vector<uint16_t> rowCov;
     size_t i = 0;
     while (i < text.size()) {
         uint32_t cp = nextUtf8(text, i);
-        const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
-        if (!g) continue;
-
-        float gxBase = cursorX + static_cast<float>(g->xoff);
-        int gy0 = static_cast<int>(std::lround(baselineY)) + g->yoff;
-
-        for (int row = 0; row < g->height; ++row) {
-            float distAboveBase = static_cast<float>(-g->yoff - row);
-            float exactX = gxBase + distAboveBase * slantShear;
-            int ixBase = static_cast<int>(std::floor(exactX));
-            float subFrac = exactX - static_cast<float>(ixBase);
-
-            for (int col = 0; col < g->width; ++col) {
-                uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
-                if (ga == 0) continue;
-                if (slantShear > 0.01f || subFrac > 0.02f) {
-                    uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
-                    uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
-                    if (a0 > 0) blendPixel(ixBase + col, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a0 + 127u) / 255u)));
-                    if (a1 > 0) blendPixel(ixBase + col + 1, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a1 + 127u) / 255u)));
-                } else {
-                    uint8_t finalA = static_cast<uint8_t>((baseA * ga + 127u) / 255u);
-                    blendPixel(ixBase + col, gy0 + row, WithAlpha(color, finalA));
+        if (std::fabs(slantShear) <= 0.005f) {
+            int ix0 = static_cast<int>(std::floor(cursorX));
+            int subBin = static_cast<int>(std::floor((cursorX - static_cast<float>(ix0)) * 4.0f + 0.5f));
+            if (subBin >= 4) { subBin = 0; ++ix0; }
+            const CachedGlyph* g = fe.getGlyph(cp, physPxH, role, subBin);
+            if (!g) continue;
+            const int gx0 = ix0 + g->xoff;
+            const int gy0 = baseRow + g->yoff;
+            for (int row = 0; row < g->height; ++row) {
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0) continue;
+                    const uint8_t finalA = static_cast<uint8_t>((baseA * ga + 127u) / 255u);
+                    if (finalA > 0) blendPixel(gx0 + col, gy0 + row, WithAlpha(color, finalA));
                 }
             }
+            cursorX += g->advance;
+        } else {
+            const CachedGlyph* g = fe.getGlyph(cp, physPxH, role, 0);
+            if (!g) continue;
+            const float gxBase = cursorX + static_cast<float>(g->xoff);
+            const int gy0 = baseRow + g->yoff;
+            rowCov.resize(static_cast<size_t>(g->width + 1));
+            for (int row = 0; row < g->height; ++row) {
+                std::fill(rowCov.begin(), rowCov.end(), 0u);
+                const float distAboveBase = static_cast<float>(-g->yoff - row);
+                const float exactX = gxBase + distAboveBase * slantShear;
+                const int ixBase = static_cast<int>(std::floor(exactX));
+                const float subFrac = exactX - static_cast<float>(ixBase);
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0) continue;
+                    const uint16_t a0 = static_cast<uint16_t>(std::lround(static_cast<float>(ga) * (1.0f - subFrac)));
+                    const uint16_t a1 = static_cast<uint16_t>(std::lround(static_cast<float>(ga) * subFrac));
+                    rowCov[static_cast<size_t>(col)] += a0;
+                    rowCov[static_cast<size_t>(col + 1)] += a1;
+                }
+                for (int col = 0; col <= g->width; ++col) {
+                    const uint8_t cov = static_cast<uint8_t>(std::min<uint16_t>(255u, rowCov[static_cast<size_t>(col)]));
+                    if (cov == 0) continue;
+                    const uint8_t finalA = static_cast<uint8_t>((baseA * cov + 127u) / 255u);
+                    if (finalA > 0) blendPixel(ixBase + col, gy0 + row, WithAlpha(color, finalA));
+                }
+            }
+            cursorX += g->advance;
         }
-        cursorX += g->advance;
     }
 }
 
@@ -1469,37 +1675,59 @@ TextMetricsF VectorCanvas::measureQuickTextMetrics(
         }
     };
 
+    thread_local std::vector<uint16_t> rowCov;
     float cursorX = startCursorX;
     size_t i = 0;
     while (i < utf8Text.size()) {
         uint32_t cp = nextUtf8(utf8Text, i);
-        const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
-        if (!g) {
-            cursorX += style.heightPx * s * 0.5f + spacingPhys;
-            continue;
-        }
-        const float gxBase = cursorX + static_cast<float>(g->xoff);
-        const int gy0 = baseRow + g->yoff;
-        for (int row = 0; row < g->height; ++row) {
-            const float distAboveBase = static_cast<float>(-g->yoff - row);
-            const float exactX = gxBase + distAboveBase * shear;
-            const int ixBase = static_cast<int>(std::floor(exactX));
-            const float subFrac = exactX - static_cast<float>(ixBase);
-            const bool doSub = (std::fabs(shear) > 0.005f || subFrac > 0.02f);
-            for (int col = 0; col < g->width; ++col) {
-                const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
-                if (ga == 0u) continue;
-                if (doSub) {
-                    const uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
-                    const uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
-                    recordPx(ixBase + col, gy0 + row, a0);
-                    recordPx(ixBase + col + 1, gy0 + row, a1);
-                } else {
-                    recordPx(ixBase + col, gy0 + row, ga);
+        if (std::fabs(shear) <= 0.005f) {
+            int ix0 = static_cast<int>(std::floor(cursorX));
+            int subBin = static_cast<int>(std::floor((cursorX - static_cast<float>(ix0)) * 4.0f + 0.5f));
+            if (subBin >= 4) { subBin = 0; ++ix0; }
+            const CachedGlyph* g = fe.getQuickGlyph(cp, style, s, subBin);
+            if (!g) {
+                cursorX += style.heightPx * s * 0.5f + spacingPhys;
+                continue;
+            }
+            const int gx0 = ix0 + g->xoff;
+            const int gy0 = baseRow + g->yoff;
+            for (int row = 0; row < g->height; ++row) {
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0u) continue;
+                    recordPx(gx0 + col, gy0 + row, ga);
                 }
             }
+            cursorX += g->advance + spacingPhys;
+        } else {
+            const CachedGlyph* g = fe.getQuickGlyph(cp, style, s, 0);
+            if (!g) {
+                cursorX += style.heightPx * s * 0.5f + spacingPhys;
+                continue;
+            }
+            const float gxBase = cursorX + static_cast<float>(g->xoff);
+            const int gy0 = baseRow + g->yoff;
+            rowCov.resize(static_cast<size_t>(g->width + 1));
+            for (int row = 0; row < g->height; ++row) {
+                std::fill(rowCov.begin(), rowCov.end(), 0u);
+                const float distAboveBase = static_cast<float>(-g->yoff - row);
+                const float exactX = gxBase + distAboveBase * shear;
+                const int ixBase = static_cast<int>(std::floor(exactX));
+                const float subFrac = exactX - static_cast<float>(ixBase);
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0u) continue;
+                    rowCov[static_cast<size_t>(col)] += static_cast<uint16_t>(std::lround(static_cast<float>(ga) * (1.0f - subFrac)));
+                    rowCov[static_cast<size_t>(col + 1)] += static_cast<uint16_t>(std::lround(static_cast<float>(ga) * subFrac));
+                }
+                for (int col = 0; col <= g->width; ++col) {
+                    const uint8_t cov = static_cast<uint8_t>(std::min<uint16_t>(255u, rowCov[static_cast<size_t>(col)]));
+                    if (cov == 0u) continue;
+                    recordPx(ixBase + col, gy0 + row, cov);
+                }
+            }
+            cursorX += g->advance + spacingPhys;
         }
-        cursorX += g->advance + spacingPhys;
     }
 
     if (!hasAny) {
@@ -1600,34 +1828,53 @@ TextMetricsF VectorCanvas::measureRoleTextMetrics(
         }
     };
 
+    thread_local std::vector<uint16_t> rowCov;
     float cursorX = startCursorX;
     size_t i = 0;
     while (i < text.size()) {
         uint32_t cp = nextUtf8(text, i);
-        const CachedGlyph* g = fe.getGlyph(cp, physPxH, role);
-        if (!g) continue;
-        const float gxBase = cursorX + static_cast<float>(g->xoff);
-        const int gy0 = baseRow + g->yoff;
-        for (int row = 0; row < g->height; ++row) {
-            const float distAboveBase = static_cast<float>(-g->yoff - row);
-            const float exactX = gxBase + distAboveBase * slantShear;
-            const int ixBase = static_cast<int>(std::floor(exactX));
-            const float subFrac = exactX - static_cast<float>(ixBase);
-            const bool doSub = (slantShear > 0.01f || subFrac > 0.02f);
-            for (int col = 0; col < g->width; ++col) {
-                const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
-                if (ga == 0u) continue;
-                if (doSub) {
-                    const uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
-                    const uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
-                    recordPx(ixBase + col, gy0 + row, a0);
-                    recordPx(ixBase + col + 1, gy0 + row, a1);
-                } else {
-                    recordPx(ixBase + col, gy0 + row, ga);
+        if (std::fabs(slantShear) <= 0.005f) {
+            int ix0 = static_cast<int>(std::floor(cursorX));
+            int subBin = static_cast<int>(std::floor((cursorX - static_cast<float>(ix0)) * 4.0f + 0.5f));
+            if (subBin >= 4) { subBin = 0; ++ix0; }
+            const CachedGlyph* g = fe.getGlyph(cp, physPxH, role, subBin);
+            if (!g) continue;
+            const int gx0 = ix0 + g->xoff;
+            const int gy0 = baseRow + g->yoff;
+            for (int row = 0; row < g->height; ++row) {
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0u) continue;
+                    recordPx(gx0 + col, gy0 + row, ga);
                 }
             }
+            cursorX += g->advance;
+        } else {
+            const CachedGlyph* g = fe.getGlyph(cp, physPxH, role, 0);
+            if (!g) continue;
+            const float gxBase = cursorX + static_cast<float>(g->xoff);
+            const int gy0 = baseRow + g->yoff;
+            rowCov.resize(static_cast<size_t>(g->width + 1));
+            for (int row = 0; row < g->height; ++row) {
+                std::fill(rowCov.begin(), rowCov.end(), 0u);
+                const float distAboveBase = static_cast<float>(-g->yoff - row);
+                const float exactX = gxBase + distAboveBase * slantShear;
+                const int ixBase = static_cast<int>(std::floor(exactX));
+                const float subFrac = exactX - static_cast<float>(ixBase);
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0u) continue;
+                    rowCov[static_cast<size_t>(col)] += static_cast<uint16_t>(std::lround(static_cast<float>(ga) * (1.0f - subFrac)));
+                    rowCov[static_cast<size_t>(col + 1)] += static_cast<uint16_t>(std::lround(static_cast<float>(ga) * subFrac));
+                }
+                for (int col = 0; col <= g->width; ++col) {
+                    const uint8_t cov = static_cast<uint8_t>(std::min<uint16_t>(255u, rowCov[static_cast<size_t>(col)]));
+                    if (cov == 0u) continue;
+                    recordPx(ixBase + col, gy0 + row, cov);
+                }
+            }
+            cursorX += g->advance;
         }
-        cursorX += g->advance;
     }
 
     if (!hasAny) {
@@ -1701,39 +1948,61 @@ void VectorCanvas::drawQuickText(
     const float shear = style.italic;
     const float spacingPhys = style.xSpacing * s;
 
+    int baseRow = static_cast<int>(std::lround(baselineY));
+    thread_local std::vector<uint16_t> rowCov;
     size_t i = 0;
     while (i < utf8Text.size()) {
         uint32_t cp = nextUtf8(utf8Text, i);
-        const CachedGlyph* g = fe.getQuickGlyph(cp, style, s);
-        if (!g) {
-            cursorX += style.heightPx * s * 0.5f + spacingPhys;
-            continue;
-        }
-
-        float gxBase = cursorX + static_cast<float>(g->xoff);
-        int gy0 = static_cast<int>(std::lround(baselineY)) + g->yoff;
-
-        for (int row = 0; row < g->height; ++row) {
-            float distAboveBase = static_cast<float>(-g->yoff - row);
-            float exactX = gxBase + distAboveBase * shear;
-            int ixBase = static_cast<int>(std::floor(exactX));
-            float subFrac = exactX - static_cast<float>(ixBase);
-
-            for (int col = 0; col < g->width; ++col) {
-                uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
-                if (ga == 0) continue;
-                if (std::fabs(shear) > 0.005f || subFrac > 0.02f) {
-                    uint8_t a0 = static_cast<uint8_t>(static_cast<float>(ga) * (1.0f - subFrac));
-                    uint8_t a1 = static_cast<uint8_t>(static_cast<float>(ga) * subFrac);
-                    if (a0 > 0) blendPixel(ixBase + col, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a0 + 127u) / 255u)));
-                    if (a1 > 0) blendPixel(ixBase + col + 1, gy0 + row, WithAlpha(color, static_cast<uint8_t>((baseA * a1 + 127u) / 255u)));
-                } else {
-                    uint8_t finalA = static_cast<uint8_t>((baseA * ga + 127u) / 255u);
-                    blendPixel(ixBase + col, gy0 + row, WithAlpha(color, finalA));
+        if (std::fabs(shear) <= 0.005f) {
+            int ix0 = static_cast<int>(std::floor(cursorX));
+            int subBin = static_cast<int>(std::floor((cursorX - static_cast<float>(ix0)) * 4.0f + 0.5f));
+            if (subBin >= 4) { subBin = 0; ++ix0; }
+            const CachedGlyph* g = fe.getQuickGlyph(cp, style, s, subBin);
+            if (!g) {
+                cursorX += style.heightPx * s * 0.5f + spacingPhys;
+                continue;
+            }
+            const int gx0 = ix0 + g->xoff;
+            const int gy0 = baseRow + g->yoff;
+            for (int row = 0; row < g->height; ++row) {
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0) continue;
+                    const uint8_t finalA = static_cast<uint8_t>((baseA * ga + 127u) / 255u);
+                    if (finalA > 0) blendPixel(gx0 + col, gy0 + row, WithAlpha(color, finalA));
                 }
             }
+            cursorX += g->advance + spacingPhys;
+        } else {
+            const CachedGlyph* g = fe.getQuickGlyph(cp, style, s, 0);
+            if (!g) {
+                cursorX += style.heightPx * s * 0.5f + spacingPhys;
+                continue;
+            }
+            const float gxBase = cursorX + static_cast<float>(g->xoff);
+            const int gy0 = baseRow + g->yoff;
+            rowCov.resize(static_cast<size_t>(g->width + 1));
+            for (int row = 0; row < g->height; ++row) {
+                std::fill(rowCov.begin(), rowCov.end(), 0u);
+                const float distAboveBase = static_cast<float>(-g->yoff - row);
+                const float exactX = gxBase + distAboveBase * shear;
+                const int ixBase = static_cast<int>(std::floor(exactX));
+                const float subFrac = exactX - static_cast<float>(ixBase);
+                for (int col = 0; col < g->width; ++col) {
+                    const uint8_t ga = g->alpha[static_cast<size_t>(row) * g->width + col];
+                    if (ga == 0) continue;
+                    rowCov[static_cast<size_t>(col)] += static_cast<uint16_t>(std::lround(static_cast<float>(ga) * (1.0f - subFrac)));
+                    rowCov[static_cast<size_t>(col + 1)] += static_cast<uint16_t>(std::lround(static_cast<float>(ga) * subFrac));
+                }
+                for (int col = 0; col <= g->width; ++col) {
+                    const uint8_t cov = static_cast<uint8_t>(std::min<uint16_t>(255u, rowCov[static_cast<size_t>(col)]));
+                    if (cov == 0) continue;
+                    const uint8_t finalA = static_cast<uint8_t>((baseA * cov + 127u) / 255u);
+                    if (finalA > 0) blendPixel(ixBase + col, gy0 + row, WithAlpha(color, finalA));
+                }
+            }
+            cursorX += g->advance + spacingPhys;
         }
-        cursorX += g->advance + spacingPhys;
     }
 }
 

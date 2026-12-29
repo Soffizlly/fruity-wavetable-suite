@@ -385,7 +385,7 @@ bool WidgetSpec::isInteractive() const noexcept {
     if (type == "fl.panel" || type == "fl.native.panel" || type == "fl.native.bevel" ||
         type == "fl.native.label" || type == "fl.accentBar" || type == "fl.divider" ||
         type == "fl.gradient" || type == "fl.text" || type == "fl.sectionTitle" ||
-        type == "fl.versionCorner" || type == "pr.stereoMeter") {
+        type == "fl.versionCorner" || type == "pr.stereoMeter" || type == "mbd.splitArrows") {
         return false;
     }
     return true;
@@ -565,6 +565,7 @@ const char* cursorKindToString(CursorKind k) noexcept {
         case CursorKind::SizeWE:   return "SizeWE";
         case CursorKind::SizeNWSE: return "SizeNWSE";
         case CursorKind::Hand:     return "Hand";
+        case CursorKind::SizeNESW: return "SizeNESW";
         default:                   return "Arrow";
     }
 }
@@ -575,6 +576,7 @@ bool parseCursorKind(std::string_view s, CursorKind& out) noexcept {
     if (s == "SizeWE")   { out = CursorKind::SizeWE; return true; }
     if (s == "SizeNWSE") { out = CursorKind::SizeNWSE; return true; }
     if (s == "Hand")     { out = CursorKind::Hand; return true; }
+    if (s == "SizeNESW") { out = CursorKind::SizeNESW; return true; }
     return false;
 }
 
@@ -755,7 +757,19 @@ Color ThemeSpec::darkestSurfaceColor() const noexcept {
 }
 
 bool upgradeLegacyInteriorLayers(LayoutDoc& doc) {
-    if (doc.interiorLayers) return false;
+    bool strippedRetired = false;
+    if (doc.plugin != "fruity_phase_rotator") {
+        const size_t beforeCnt = doc.widgets.size();
+        doc.widgets.erase(
+            std::remove_if(doc.widgets.begin(), doc.widgets.end(),
+                           [](const WidgetSpec& w) { return w.id == "zoom_pill"; }),
+            doc.widgets.end());
+        if (doc.widgets.size() != beforeCnt) {
+            doc.rebuildIndex();
+            strippedRetired = true;
+        }
+    }
+    if (doc.interiorLayers) return strippedRetired;
     const std::string& p = doc.plugin;
     const bool isWt = (p == "fruity_wavetable");
     const bool isPr = (p == "fruity_phase_rotator");
@@ -818,6 +832,7 @@ bool upgradeLegacyInteriorLayers(LayoutDoc& doc) {
         addStrip("top_tab_strip",     {0, 0, cw, 32},                 "@tabStripBg",   0);
         addDivider("top_tab_divider", {0, 32, cw, 1},                 "@grooveDark",   2);
     } else if (isWr || isUn) {
+        addStrip("top_tab_strip",     {0, 0, cw, 38},                 "@tabStripBg",   0);
         addStrip("toolbar_strip",     {0, 0, cw, 36},                 "@panelToolbar", 0);
         addDivider("toolbar_divider", {0, 35, cw, 1},                 "@grooveDark",   2);
         const int deckH = (doc.findWidget("vfx_footer_strip") != nullptr && ch > 92) ? (ch - 56 - 36) : std::max(1, ch - 36);
@@ -835,6 +850,7 @@ bool upgradeLegacyInteriorLayers(LayoutDoc& doc) {
             col3    = vb->propInt("col3Right", col3);
             col4    = vb->propInt("col4Right", col4);
         }
+        addStrip("deck_bg",              {0, deckY, cw, deckH},                              "@synthPanel",    0);
         addStrip("side_bay_left",        {0, deckY, std::max(1, col1), deckH},               "@darkRight",     1);
         addStrip("side_bay_right",       {col4, deckY, std::max(1, cw - col4), deckH},       "@darkRight",     1);
         addDivider("side_div_left",      {col1, deckY, 1, deckH},                            "@dividerDark",   3);
@@ -843,10 +859,21 @@ bool upgradeLegacyInteriorLayers(LayoutDoc& doc) {
         addStrip("section_hdr_strip",    {0, headerY, cw, headerH},                          "@visualBevel",   4);
         addDivider("section_hdr_top_line", {0, headerY, cw, 1},                              "@headerTopLine", 4);
         addDivider("section_hdr_bot_line", {0, headerY + headerH - 1, cw, 1},                "@headerBotLine", 4);
+        addDivider("toolbar_sep",        {52, 128, 1, 14},                                   "#3B4449",        4);
         addDivider("hdr_col_div_1",      {col1, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
         addDivider("hdr_col_div_2",      {col2, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
         addDivider("hdr_col_div_3",      {col3, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
         addDivider("hdr_col_div_4",      {col4, headerY + 1, 1, std::max(1, headerH - 2)},   "@headerColDiv",  4);
+        if (doc.findWidget("high_split_arrows") == nullptr) {
+            auto w = makeBase("high_split_arrows", "mbd.splitArrows", {128, 222, 7, 30}, "#849398", 15);
+            w.group = "split_input";
+            toPrepend.push_back(std::move(w));
+        }
+        if (doc.findWidget("low_split_arrows") == nullptr) {
+            auto w = makeBase("low_split_arrows", "mbd.splitArrows", {128, 278, 7, 30}, "#849398", 15);
+            w.group = "split_input";
+            toPrepend.push_back(std::move(w));
+        }
     }
 
     if (!toPrepend.empty()) {

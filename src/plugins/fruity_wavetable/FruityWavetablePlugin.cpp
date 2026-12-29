@@ -715,8 +715,12 @@ void _stdcall FruityWavetablePlugin::SaveRestoreState(IStream* Stream, BOOL Save
             Stream->Write(pathStr.data(), pathLen, &written);
         }
 
-        float uiScale = m_window.userScale();
+        float uiScale = 1.0f;
         Stream->Write(&uiScale, sizeof(uiScale), &written);
+        const uint32_t vpMagic = 0x56503031u; // 'VP01'
+        const int32_t vpDims[2] = { static_cast<int32_t>(m_viewportW), static_cast<int32_t>(m_viewportH) };
+        Stream->Write(&vpMagic, sizeof(vpMagic), &written);
+        Stream->Write(vpDims, sizeof(vpDims), &written);
     } else {
         ULONG readBytes = 0;
         uint32_t magic = 0, ver = 0;
@@ -777,8 +781,22 @@ void _stdcall FruityWavetablePlugin::SaveRestoreState(IStream* Stream, BOOL Save
         if (ver >= 3u) {
             float savedScale = 1.0f;
             if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
-                m_window.setUserScale(savedScale, m_window.isOpen());
+                m_window.setUserScale(1.0f, false);
             }
+            uint32_t vpMagic = 0;
+            int32_t vpDims[2]{m_canvasW, m_canvasH};
+            if (SUCCEEDED(Stream->Read(&vpMagic, sizeof(vpMagic), &readBytes)) && readBytes == sizeof(vpMagic) &&
+                vpMagic == 0x56503031u &&
+                SUCCEEDED(Stream->Read(vpDims, sizeof(vpDims), &readBytes)) && readBytes == sizeof(vpDims)) {
+                onViewportResized(vpDims[0], vpDims[1]);
+                m_window.setViewportSize(m_viewportW, m_viewportH, m_window.isOpen());
+            } else {
+                onViewportResized(m_canvasW, m_canvasH);
+                m_window.setViewportSize(m_canvasW, m_canvasH, m_window.isOpen());
+            }
+        } else {
+            onViewportResized(m_canvasW, m_canvasH);
+            m_window.setViewportSize(m_canvasW, m_canvasH, m_window.isOpen());
         }
 
         syncToLinkHub();
@@ -846,6 +864,7 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
         if (m_hubSlot >= 0) {
             hub.publishWavetableRenderBlock(m_hubSlot, 0ULL, nullptr);
         }
+        hub.publishLinkedWrapScope(m_instanceUid, nullptr, 0);
         Length = 0;
         return;
     }
@@ -875,13 +894,15 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
             if (m_hubSlot >= 0) {
                 hub.publishWavetableRenderBlock(m_hubSlot, 0ULL, nullptr);
             }
+            hub.publishLinkedWrapScope(m_instanceUid, nullptr, 0);
             Length = 0;
         }
         return;
     }
 
-    // In Cable-First Architecture (v0.1.9), Fruity Warp Distortion & Fruity Unison process audio downstream
-    // on the Patcher yellow cable / Mixer insert slot, so Gen_Render outputs clean generator voices without double-processing!
+    // Cable-free VFX modules (VFX Warp Distortion & VFX Unison) set legacySynthLinkMode == 1,
+    // so Gen_Render synthesizes them directly inside the Wavetable voice engine with zero audio cables!
+    // (Fruity Unison (Legacy) keeps legacySynthLinkMode == 0 and runs downstream on yellow audio cables.)
     link::LinkedSynthesisState synthLinked;
     hub.queryLinkedState(m_instanceUid, synthLinked, true);
 
@@ -918,6 +939,9 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
         const auto* outStereo = reinterpret_cast<const float (*)[2]>(DestBuffer);
         const uint64_t blockHash = link::CableTracer::ComputeAudioBlockHash(outStereo, Length);
         hub.publishWavetableRenderBlock(m_hubSlot, blockHash, &voiceSnap, outStereo, Length);
+        if (synthLinked.hasLinkedWrap) {
+            hub.publishLinkedWrapScope(m_instanceUid, outStereo, Length);
+        }
     }
 
     if (m_host) {
@@ -930,23 +954,11 @@ void _stdcall FruityWavetablePlugin::Gen_Render(PWAV32FS DestBuffer, int& Length
 TVoiceHandle _stdcall FruityWavetablePlugin::TriggerVoice(PVoiceParams VoiceParams, intptr_t SetTag) {
     if (!VoiceParams) return FVH_Null;
     dsp::UnisonParams liveUni{};
-    if (!link::FruityLinkHub::Instance().queryLinkedUnison(m_instanceUid, liveUni)) {
+    if (!link::FruityLinkHub::Instance().queryLinkedUnison(m_instanceUid, liveUni, /*onlyLegacySynthMode=*/true)) {
         liveUni.enabled = false;
         liveUni.voices = 1;
     }
     dsp::OscCoreParams core = buildCoreParams();
-    float vfxStartPhase = 0.0f;
-    float vfxPhaseRand  = 1.0f;
-    uint32_t vfxSubIdx  = 0;
-    if (link::FruityLinkHub::Instance().queryVfxUnisonPhase(vfxStartPhase, vfxPhaseRand, vfxSubIdx)) {
-        // Delegate straight to OscillatorEngine's Fisher-Yates stratified phase distribution
-        // centered around VFX Unison's Start Phase (0% = locked punch, 100% = wide uncorrelated stereo!).
-        core.phaseOffset = dsp::wrapPhase01(vfxStartPhase);
-        core.randPhase   = std::clamp(vfxPhaseRand, 0.0f, 1.0f);
-        if (vfxPhaseRand < 0.02f) {
-            liveUni.phaseRand = 0.0f;
-        }
-    }
     int slot = m_engine.triggerVoice(
         SetTag,
         VoiceParams,
@@ -1239,9 +1251,8 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             ui::QuickFontStyle st = (ov && ps.hasFont) ? ps.font
                 : ui::QuickFontStyle{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, linked ? 0.65f : 0.45f, 0.0f, 0.40f};
             ui::Color fg = (ov && ps.textColor != 0) ? ps.textColor : (linked ? 0xFF1A1D21 : 0xFF7D838A);
-            float ty = (ov && ps.hasFont)
-                ? (static_cast<float>(r.y) + (static_cast<float>(r.h) - (st.heightPx + 2.0f)) * 0.5f + ps.textOffsetY)
-                : (static_cast<float>(r.y) + 2.5f + (ov ? ps.textOffsetY : 0.0f));
+            fg = ui::layout::multiplyColorAlpha(fg, ov ? ps.textOpacity : 1.0f);
+            float ty = ui::FLWidgets::OpticalCapCenterTextY(r.centerY(), st, c.scale(), "H") + (ov ? ps.textOffsetY : 0.0f);
             c.drawQuickText(r.centerX() + (ov ? ps.textOffsetX : 0.0f), ty, txt, fg, st, ui::TextAlign::Center);
         }
     };
@@ -1282,14 +1293,20 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             gt.watermark = m_view3D ? "3D Table" : "2D Wave";
             gtPtr = &gt;
         }
+        const float carrierSemis = static_cast<float>(core.octave * 12 + core.semitones)
+                                 + core.coarseSemis + core.fineCents * 0.01f;
+        const float effPhaseOffset = (ls.hasLinkedUnison && ls.unison.enabled && ls.unison.hasStartPhase)
+            ? dsp::wrapPhase01(ls.unison.startPhase)
+            : core.phaseOffset;
         ui::FLWidgets::DrawFLWavetableGraph(
             c, m_rl.graph, wtSnap.get(),
-            core.wtPos, core.phaseOffset,
+            core.wtPos, effPhaseOffset,
             ls.warp, ls.hasLinkedUnison ? &ls.unison : nullptr,
             m_view3D, m_dragHovering, extPreviewPtr,
             shaperFn, shaperCtx,
             m_rl.graphParts.overridden ? &m_rl.graphParts : nullptr,
-            gtPtr);
+            gtPtr,
+            carrierSemis);
     };
 
     auto drawKnobAt = [&](int i) {
@@ -1326,7 +1343,16 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         const size_t prefixCnt = ui::layout::computeStaticPrefixCount(zSorted);
         auto drawOne = [&](const ui::layout::WidgetSpec& w) {
             const std::string& id = w.id;
-            if (id == "panel_phase") ui::layout::drawStyledFlatPanel(c, m_rl.panelPhase, m_rl.panelMainCol, m_rl.panelStyle[0]);
+            if (id == "top_tab_strip") drawInteriorById("top_tab_strip", 0, 0, dW, 0);
+            else if (id == "toolbar_strip") drawInteriorById("toolbar_strip", 0, 0, dW, dH);
+            else if (id == "vfx_footer_strip") drawInteriorById("vfx_footer_strip", 0, dH, dW, 0);
+            else if (id == "top_tab_divider") drawInteriorById("top_tab_divider", 0, 0, dW, 0);
+            else if (id == "toolbar_divider") drawInteriorById("toolbar_divider", 0, 0, dW, 0);
+            else if (id == "deck_lighting") drawInteriorById("deck_lighting", 0, 0, dW, dH);
+            else if (id == "vfx_footer_divider") drawInteriorById("vfx_footer_divider", 0, dH, dW, 0);
+            else if (id == "vfx_brand_vfx") drawInteriorById("vfx_brand_vfx", 0, dH, 0, 0);
+            else if (id == "vfx_brand_title") drawInteriorById("vfx_brand_title", 0, dH, 0, 0);
+            else if (id == "panel_phase") ui::layout::drawStyledFlatPanel(c, m_rl.panelPhase, m_rl.panelMainCol, m_rl.panelStyle[0]);
             else if (id == "panel_out") ui::layout::drawStyledFlatPanel(c, m_rl.panelOut, m_rl.panelMainCol, m_rl.panelStyle[1]);
             else if (id == "lbl_link") drawWTLabel(0, m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f);
             else if (id == "title_phase") drawWTTitle(0, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
@@ -1335,8 +1361,8 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "slot_badge") ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_rl.slotBadgeLblOverride.empty() ? m_instanceLabel : m_rl.slotBadgeLblOverride, true, m_rl.slotBadgeStyle.overridden ? &m_rl.slotBadgeStyle : nullptr);
             else if (id == "wrap_pill") drawLinkPill(m_rl.wrapPill, m_rl.wrapPillLbl, m_uiHasWrap.load(), m_rl.wrapPillStyle);
             else if (id == "unison_pill") drawLinkPill(m_rl.unisonPill, m_rl.unisonPillLbl, m_uiHasUnison.load(), m_rl.unisonPillStyle);
-            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, enabled, false, m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr, nullptr);
-            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, enabled, m_hoverEnable, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
+            else if (id == "zoom_pill") {}
+            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, 1.0f, false, m_rl.enableHit, enabled, m_hoverEnable, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
             else if (id == "tab_2d") ui::FLWidgets::DrawFLTab(c, m_rl.tab2D, m_rl.tab2DLbl, !m_view3D, m_rl.accentCol, m_rl.tab2DStyle.overridden ? &m_rl.tab2DStyle : nullptr);
             else if (id == "tab_3d") ui::FLWidgets::DrawFLTab(c, m_rl.tab3D, m_rl.tab3DLbl, m_view3D, m_rl.accentCol, m_rl.tab3DStyle.overridden ? &m_rl.tab3DStyle : nullptr);
             else if (id == "open_btn") ui::FLWidgets::DrawFLStepButton(c, m_rl.openBtn, m_rl.openLbl, false, m_rl.openBtnParts.overridden ? &m_rl.openBtnParts : nullptr);
@@ -1358,7 +1384,11 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             else ui::layout::LayoutRenderer::renderSingleWidget(c, w, m_themeSpec, 0, false);
         };
 
-        const uint64_t kCustomZKey = 0x57545F5A505F3031ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
+        const uint64_t kCustomZKey = 0x57545F5A505F3031ULL
+            ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL)
+            ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL)
+            ^ (static_cast<uint64_t>(m_viewportW) << 32)
+            ^ static_cast<uint64_t>(m_viewportH);
         if (!c.restoreBackdrop(kCustomZKey)) {
             c.clear(m_rl.panelMainCol);
             for (size_t k = 0; k < prefixCnt; ++k) drawOne(*zSorted[k]);
@@ -1372,12 +1402,12 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     if (!m_rl.topHidden[1]) drawLinkPill(m_rl.wrapPill,   m_rl.wrapPillLbl,   m_uiHasWrap.load(),   m_rl.wrapPillStyle);
     if (!m_rl.topHidden[2]) drawLinkPill(m_rl.unisonPill, m_rl.unisonPillLbl, m_uiHasUnison.load(), m_rl.unisonPillStyle);
 
-    if (!m_rl.topHidden[3] || !m_rl.topHidden[4])
+    if (!m_rl.topHidden[4])
         ui::FLWidgets::DrawFLTopEnableAndZoom(
             c,
-            m_rl.topHidden[3] ? ui::RectI{} : m_rl.zoomPill, m_window.userScale(), m_rl.topHidden[3] ? false : m_hoverZoom,
-            m_rl.topHidden[4] ? ui::RectI{} : m_rl.enableHit, enabled, m_rl.topHidden[4] ? false : m_hoverEnable,
-            m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
+            ui::RectI{}, 1.0f, false,
+            m_rl.enableHit, enabled, m_hoverEnable,
+            nullptr,
             m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
 
     if (m_view3D) {
@@ -1448,10 +1478,6 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         setParamFromUI(kWTParam_Enabled, m_params[kWTParam_Enabled].load() ? 0 : 1);
         return;
     }
-    if (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) {
-        m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.bottom());
-        return;
-    }
 
     if (!m_rl.topHidden[5] && m_rl.tab2D.contains(x, y)) {
         m_view3D = false;
@@ -1465,12 +1491,14 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
     }
 
     if (!m_rl.topHidden[1] && m_rl.wrapPill.contains(x, y)) {
-        bool claimed = link::FruityLinkHub::Instance().claimModuleForWavetable(m_instanceUid, link::LinkRole::Wrap);
+        bool nowLinked = false;
+        bool ok = link::FruityLinkHub::Instance().toggleOrClaimModuleForWavetable(m_instanceUid, link::LinkRole::Wrap, nowLinked);
         if (m_host) {
             char msg[128]{};
             std::snprintf(msg, sizeof(msg), "%s",
-                          claimed ? "Linked Fruity Warp Distortion to this Wavetable"
-                                  : "Route to a Mixer track (or Patcher cable) with Fruity Warp Distortion to link");
+                          !ok ? "Open VFX Warp Distortion in Patcher to link"
+                              : (nowLinked ? "Linked VFX Warp Distortion to this Wavetable"
+                                           : "Unlinked VFX Warp Distortion from this Wavetable"));
             m_host->OnHint(HostTag, msg);
         }
         Idle_Public();
@@ -1478,11 +1506,14 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         return;
     }
     if (!m_rl.topHidden[2] && m_rl.unisonPill.contains(x, y)) {
-        bool claimed = link::FruityLinkHub::Instance().claimModuleForWavetable(m_instanceUid, link::LinkRole::Unison);
+        bool nowLinked = false;
+        bool ok = link::FruityLinkHub::Instance().toggleOrClaimModuleForWavetable(m_instanceUid, link::LinkRole::Unison, nowLinked);
         if (m_host) {
             char msg[128]{};
             std::snprintf(msg, sizeof(msg), "%s",
-                          claimed ? "Linked Fruity Unison to this Wavetable" : "Route to a Mixer track (or Patcher cable) with Fruity Unison to link");
+                          !ok ? "Open VFX Unison in Patcher to link"
+                              : (nowLinked ? "Linked VFX Unison to this Wavetable"
+                                           : "Unlinked VFX Unison from this Wavetable"));
             m_host->OnHint(HostTag, msg);
         }
         Idle_Public();
@@ -1755,11 +1786,10 @@ void FruityWavetablePlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
 
     int hov = hitTestParam(x, y);
     bool hovEn = !m_rl.topHidden[4] && m_rl.enableHit.contains(x, y);
-    bool hovZm = !m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y);
-    if (hov != m_hoveredParam || hovEn != m_hoverEnable || hovZm != m_hoverZoom) {
+    if (hov != m_hoveredParam || hovEn != m_hoverEnable) {
         m_hoveredParam = hov;
         m_hoverEnable  = hovEn;
-        m_hoverZoom    = hovZm;
+        m_hoverZoom    = false;
         if (hov >= 0) sendParamHint(hov);
         m_window.requestRepaint();
     }
@@ -1837,7 +1867,6 @@ ui::CursorKind FruityWavetablePlugin::onQueryCursor(int x, int y) const noexcept
         if ((!m_rl.topHidden[0] && m_rl.slotBadge.contains(x, y)) ||
             (!m_rl.topHidden[1] && m_rl.wrapPill.contains(x, y)) ||
             (!m_rl.topHidden[2] && m_rl.unisonPill.contains(x, y)) ||
-            (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) ||
             (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) ||
             (!m_rl.topHidden[5] && m_rl.tab2D.contains(x, y)) ||
             (!m_rl.topHidden[6] && m_rl.tab3D.contains(x, y)) ||

@@ -96,6 +96,12 @@ public:
     void fillWaveformToZero(const PointF* pts, int count, float zeroY, Color nearCurveColor, Color nearZeroColor) noexcept;
     void fillSliceOcclusionSkirt(const PointF* pts, int count, float fixedFloorY, Color fillColor) noexcept;
     void fill3DRibbonBetweenSlices(const PointF* backPts, const PointF* frontPts, int count, Color litColor, Color shadeColor) noexcept;
+    // Watertight 4x-RGSS translucent 3D triangle mesh surface (back-to-front, zero interior seams)
+    void fillTranslucent3DSurface(
+        const PointF* gridPts,   // [slicesZ * ptsU] logical coords, z=0 (front) .. slicesZ-1 (back)
+        const Color* quadColors, // [(slicesZ - 1) * (ptsU - 1)] ARGB translucent color per quad
+        int slicesZ,
+        int ptsU) noexcept;
 
     // Typography supporting official FL Studio fonts at native physical High-DPI resolution
     void drawText(float x, float y, const std::string& text, float fontSizePx,

@@ -101,6 +101,10 @@ struct ActivePolyVoice {
     std::array<float, kMaxUnisonVoices> subPhases{};
     std::array<float, kMaxUnisonVoices> subModPhases{};
     std::array<float, kMaxUnisonVoices> subDriftPhases{};
+    std::array<int,   kMaxUnisonVoices> subStrumDelay{};
+    std::array<float, kMaxUnisonVoices> subStrumEnv{};
+    std::array<float, kMaxUnisonVoices> subSvfIc1{};
+    std::array<float, kMaxUnisonVoices> subSvfIc2{};
     std::array<float, kMaxUnisonVoices> subPrevOut1{};
     std::array<float, kMaxUnisonVoices> subPrevOut2{};
     std::array<float, kMaxUnisonVoices> subModPrevOut1{};
@@ -192,6 +196,27 @@ private:
     float m_declickTailL = 0.0f;
     float m_declickTailR = 0.0f;
 
+    // 2-pole C1 WarpParams smoother & 2x-oversampled stereo post-distortion state (cable-free VFX Warp Distortion)
+    WarpParams m_smoothWpStage1{};
+    WarpParams m_smoothWp{};
+    float m_smoothMix = 1.0f;
+    float m_smoothOutLin = 1.0f;
+    float m_smoothWarpEnable = 0.0f;
+    bool  m_warpSmoothInit = false;
+
+    std::array<float, 8> m_dispApL{};
+    std::array<float, 8> m_dispApR{};
+    float m_svfIc1L = 0.0f, m_svfIc2L = 0.0f;
+    float m_svfIc1R = 0.0f, m_svfIc2R = 0.0f;
+    float m_upPrevL = 0.0f, m_upPrevR = 0.0f;
+    float m_downLpL = 0.0f, m_downLpR = 0.0f;
+    float m_decimAccum = 1.0f;
+    float m_decimHoldL = 0.0f, m_decimHoldR = 0.0f;
+    float m_dcPrevInL = 0.0f, m_dcPrevOutL = 0.0f;
+    float m_dcPrevInR = 0.0f, m_dcPrevOutR = 0.0f;
+    float m_toneLowL  = 0.0f, m_toneLowR  = 0.0f;
+
+    void resetWarpPostState() noexcept;
     float nextRand01() noexcept;
 };
 

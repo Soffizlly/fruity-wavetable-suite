@@ -16,7 +16,7 @@
 namespace fwt::link {
 
 constexpr int kMaxLinkedInstances = 64;
-constexpr uint64_t kHubAbiMagic = 0x4657544855423131ULL; // "FWTHUB11" (VFX Unison Phase/Scatter coupling + Sub-Block-Exact Cable Tracer)
+constexpr uint64_t kHubAbiMagic = 0x4657544855423132ULL; // "FWTHUB12" (Cable-free VFX direct synth Link + live scope + Sub-Block Cable Tracer)
 
 enum class LinkRole : int {
     Wrap = 0,
@@ -88,7 +88,11 @@ struct alignas(64) SharedWrapSlot {
     std::atomic<uint64_t> lastOutAudioBlockHash{0};  // Allows chained Unison downstream to trace through Warp Distortion!
     std::atomic<int32_t>  lastOutAudioFrames{0};
     std::atomic<int32_t>  downstreamBeaconSlot{-1};
-    std::atomic<uint32_t> legacySynthLinkMode{0};    // 1 only if explicitly forced into legacy synth-internal link mode
+    std::atomic<uint32_t> legacySynthLinkMode{0};    // 1 for cable-free VFX direct synth link mode
+    std::atomic<uint32_t> externalClaimGen{0};
+    std::atomic<uint32_t> scopeWriteIdx{0};
+    std::atomic<uint32_t> scopeActive{0};
+    std::array<std::atomic<float>, 128> scopeRing{};
     std::atomic<uint64_t> creationOrder{0};
     std::atomic<intptr_t> editorHwnd{0};
     std::atomic<void*>    repaintCtx{nullptr};
@@ -106,6 +110,7 @@ struct alignas(64) SharedUnisonSlot {
     std::atomic<int32_t>  lastOutAudioFrames{0};
     std::atomic<int32_t>  downstreamBeaconSlot{-1};
     std::atomic<uint32_t> legacySynthLinkMode{0};
+    std::atomic<uint32_t> externalClaimGen{0};
     std::atomic<uint64_t> creationOrder{0};
     std::atomic<intptr_t> editorHwnd{0};
     std::atomic<void*>    repaintCtx{nullptr};
@@ -202,7 +207,11 @@ public:
     void unregisterWrap(int slot, uint64_t uid) noexcept;
     void setWrapEditorHwnd(int slot, intptr_t hwnd, void* repaintCtx = nullptr, EditorRepaintCallbackFn repaintFn = nullptr) noexcept;
     uint64_t getWrapTargetUid(int slot) const noexcept;
+    uint32_t getWrapExternalClaimGen(int slot) const noexcept;
     void updateWrap(int slot, uint64_t targetWtUid, uint64_t modFromWtUid, const dsp::WarpParams& wp, bool legacySynthMode = false) noexcept;
+    void publishLinkedWrapScope(uint64_t wavetableUid, const float (*stereoBuf)[2], int numFrames) noexcept;
+    bool readWrapLinkedScope(int wrapSlot, std::array<float, 128>& outWave, bool& outHasSignal, uint32_t& outGen) const noexcept;
+    int getLinkedWavetableActiveVoices(uint64_t wavetableUid) const noexcept;
     void publishWrapOutputHash(
         int slot,
         uint64_t outBlockHash,
@@ -216,6 +225,7 @@ public:
     void unregisterUnison(int slot, uint64_t uid) noexcept;
     void setUnisonEditorHwnd(int slot, intptr_t hwnd, void* repaintCtx = nullptr, EditorRepaintCallbackFn repaintFn = nullptr) noexcept;
     uint64_t getUnisonTargetUid(int slot) const noexcept;
+    uint32_t getUnisonExternalClaimGen(int slot) const noexcept;
     void updateUnison(int slot, uint64_t targetWtUid, const dsp::UnisonParams& up, bool legacySynthMode = false) noexcept;
     void publishUnisonOutputHash(
         int slot,
@@ -234,6 +244,7 @@ public:
         uint64_t preferredWavetableUid = 0) const noexcept;
 
     bool claimModuleForWavetable(uint64_t wavetableUid, LinkRole role) noexcept;
+    bool toggleOrClaimModuleForWavetable(uint64_t wavetableUid, LinkRole role, bool& outNowLinked) noexcept;
 
     std::vector<WavetableSlotInfo> listScopedWavetables(
         uint64_t callerExplicitScopeId,

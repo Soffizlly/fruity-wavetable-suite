@@ -94,6 +94,8 @@ public:
     bool supportsResponsiveLayout() const noexcept override { return true; }
     int minViewportWidth() const noexcept override { return m_canvasW; }
     int minViewportHeight() const noexcept override { return m_canvasH; }
+    int currentViewportWidth() const noexcept override { return m_viewportW; }
+    int currentViewportHeight() const noexcept override { return m_viewportH; }
     void onViewportResized(int logicalW, int logicalH) noexcept override;
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
@@ -138,16 +140,17 @@ private:
         ui::RectI targetDrop{34, 7, 130, 22};
         ui::RectI fromDrop{202, 7, 126, 22};
         ui::RectI globalPolarityBox{370, 7, 96, 22};
-        ui::RectI resetBtn{474, 7, 46, 22};
+        ui::RectI resetBtn{504, 8, 48, 22};
         ui::RectI zoomPill{626, 7, 46, 22};
         ui::RectI enableHit{610, 376, 62, 20};
-        ui::RectI phasePanel{8, 42, 396, 174};
-        ui::RectI fmPanel{8, 222, 128, 118};
-        ui::RectI amPanel{142, 222, 128, 118};
-        ui::RectI rmPanel{276, 222, 128, 118};
-        ui::RectI distPanel{410, 42, 262, 298};
-        ui::RectI distModeDrop{544, 46, 120, 20};
-        ui::RectI distScope{420, 72, 242, 90};
+        ui::RectI phasePanel{17, 47, 304, 182};
+        ui::RectI shaperPanel{329, 47, 214, 182};
+        ui::RectI fmPanel{17, 237, 170, 114};
+        ui::RectI amPanel{195, 237, 170, 114};
+        ui::RectI rmPanel{373, 237, 170, 114};
+        ui::RectI distPanel{17, 359, 526, 128};
+        ui::RectI distModeDrop{420, 51, 115, 20};
+        ui::RectI distScope{337, 79, 198, 142};
 
         float knobX[kWrapParam_Count]{};
         float knobY[kWrapParam_Count]{};
@@ -167,27 +170,29 @@ private:
         std::string polNames[3]{"-/+", "+", "-"};
         std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
-        bool panelBevel[5]{true, true, true, true, true};
-        ui::Color panelCols[5]{ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain};
-        ui::FLWidgets::ControlSurfaceStyle panelStyle[5]{};
+        bool panelBevel[6]{true, true, true, true, true, true};
+        ui::Color panelCols[6]{ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain};
+        ui::FLWidgets::ControlSurfaceStyle panelStyle[6]{};
         ui::FLWidgets::ControlSurfaceStyle targetDropStyle{}, fromDropStyle{}, distModeDropStyle{};
         ui::FLWidgets::ControlSurfaceStyle polBoxStyle{}, zoomPillStyle{}, enableStyle{};
         ui::layout::TextWidgetStyle lblStyle[3]{};
-        ui::layout::TextWidgetStyle titleStyle[5]{};
+        ui::layout::TextWidgetStyle titleStyle[6]{};
         float distCurveWidth = 1.75f;
+        ui::FLWidgets::WrapDistScopeStyle distScopeStyle{};
 
-        float lblLinkX = 8.0f, lblLinkY = 10.5f, lblFromX = 172.0f, lblFromY = 10.5f, lblRangeX = 336.0f, lblRangeY = 10.5f;
-        std::string lblLink = "Link", lblFrom = "From", lblRange = "Range", resetLbl = "Reset";
-        float titlePhaseX = 18.0f, titlePhaseY = 47.0f; std::string titlePhase = "PHASE WARP";
-        float titleFmX = 18.0f, titleFmY = 227.0f; std::string titleFm = "FM MOD";
-        float titleAmX = 152.0f, titleAmY = 227.0f; std::string titleAm = "AM MOD";
-        float titleRmX = 286.0f, titleRmY = 227.0f; std::string titleRm = "RM MOD";
-        float titleDistX = 420.0f, titleDistY = 47.0f; std::string titleDist = "DISTORTION";
-        float versionX = 670.0f, versionY = 355.0f;
+        float lblLinkX = 7.0f, lblLinkY = 11.0f, lblFromX = 177.0f, lblFromY = 11.0f, lblRangeX = 353.0f, lblRangeY = 11.0f;
+        std::string lblLink = "Link", lblFrom = "From", lblRange = "Range", resetLbl = "RESET";
+        float titlePhaseX = 25.0f, titlePhaseY = 53.0f; std::string titlePhase = "Phase Warp";
+        float titleFmX = 25.0f, titleFmY = 243.0f; std::string titleFm = "FM Mod";
+        float titleAmX = 203.0f, titleAmY = 243.0f; std::string titleAm = "AM Mod";
+        float titleRmX = 381.0f, titleRmY = 243.0f; std::string titleRm = "RM Mod";
+        float titleDistX = 337.0f, titleDistY = 52.0f; std::string titleDist = "Waveshaper";
+        float titlePostX = 25.0f, titlePostY = 365.0f; std::string titlePost = "Distortion";
+        float versionX = 550.0f, versionY = 510.0f;
         bool versionHidden = false;
-        bool panelHidden[5]{}; // phase, fm, am, rm, dist
+        bool panelHidden[6]{}; // phase, fm, am, rm, dist, shaper
         bool lblHidden[3]{};   // link, from, range
-        bool titleHidden[5]{}; // phase, fm, am, rm, dist
+        bool titleHidden[6]{}; // phase, fm, am, rm, dist, post
         bool topHidden[6]{};   // target, from, pol, reset, zoom, enable
         bool distModeHidden = false, distScopeHidden = false;
 
@@ -233,9 +238,13 @@ private:
     std::atomic<uint64_t> m_modFromWtUid{0};
     std::atomic<int>      m_scInputIndex{1}; // Default 1: Patcher Pin 2 or FL Mixer Sidechain Input 1
     std::atomic<bool>     m_manualTargetOverride{false};
+    std::atomic<bool>     m_manualUnlinked{false};
     std::atomic<bool>     m_cableAutoLinked{false};
     std::atomic<bool>     m_effRenderActive{false};
     std::atomic<bool>     m_hasActiveSidechainAudio{false};
+    uint32_t m_lastSeenClaimGen = 0;
+    int m_pendingRestoreTicks = 0;
+    bool m_lastSyncedFromAvail = false;
     int m_silentUnplugBlocks = 0;
 
     std::array<std::atomic<int>, kWrapParam_Count> m_params{};

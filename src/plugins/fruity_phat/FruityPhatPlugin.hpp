@@ -102,6 +102,8 @@ public:
     bool supportsResponsiveLayout() const noexcept override { return true; }
     int minViewportWidth() const noexcept override { return m_canvasW; }
     int minViewportHeight() const noexcept override { return m_canvasH; }
+    int currentViewportWidth() const noexcept override { return m_viewportW; }
+    int currentViewportHeight() const noexcept override { return m_viewportH; }
     void onViewportResized(int logicalW, int logicalH) noexcept override;
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
@@ -148,58 +150,58 @@ private:
         ui::RectI visOutBtn{5, 48, 18, 14};
         ui::RectI visAnaBtn{5, 62, 18, 14};
         ui::RectI visAllBtn{5, 76, 18, 14};
-        ui::RectI speedTrack{4, 95, 20, 43};
+        ui::RectI speedTrack{642, 128, 88, 14};
         ui::RectI monitorBounds{28, 4, 708, 134};
-        int headerY = 142, headerH = 18, deckY = 160, deckH = 240;
-        int col1Right = 88, col2Right = 224, col3Right = 552, col4Right = 616;
+        int headerY = 146, headerH = 18, deckY = 164, deckH = 236;
+        int col1Right = 88, col2Right = 225, col3Right = 552, col4Right = 617;
 
-        ui::RectI extScCheck{9, 166, 48, 18};
-        ui::RectI scListenBtn{59, 163, 22, 22};
-        ui::RectI scDigiWheel{10, 200, 68, 20};
-        float scKnobX = 44.0f, scGainY = 244.0f, scMixY = 298.0f, scGainR = 17.5f, scMixR = 17.5f;
+        ui::RectI extScCheck{11, 171, 43, 18};
+        ui::RectI scListenBtn{55, 170, 20, 20};
+        ui::RectI scDigiWheel{10, 209, 68, 20};
+        float scKnobX = 44.0f, scGainY = 256.0f, scMixY = 316.0f, scGainR = 18.0f, scMixR = 18.0f;
         float scMixX = 44.0f;
-        ui::RectI activeBevel{8, 337, 72, 46};
-        ui::RectI enableCheck{13, 341, 62, 18};
+        ui::RectI activeBevel{8, 354, 72, 26};
+        ui::RectI enableCheck{19, 358, 50, 18};
         ui::RectI zoomPill{14, 363, 60, 17};
 
-        ui::RectI highStateTile{94, 181, 48, 22}, highSoloTile{143, 181, 18, 22};
-        ui::RectI highSplitDigi{94, 214, 67, 20};
-        ui::RectI midStateTile{94, 245, 48, 22}, midSoloTile{143, 245, 18, 22};
-        ui::RectI lowSplitDigi{94, 278, 67, 20};
-        ui::RectI lowStateTile{94, 310, 48, 22}, lowSoloTile{143, 310, 18, 22};
-        float bandInKnobX[3]{194.0f, 194.0f, 194.0f}; // idx 0=HIGH, 1=MID, 2=LOW
-        float bandInKnobY[3]{194.0f, 256.0f, 318.0f};
-        float bandInKnobR[3]{18.5f, 18.5f, 18.5f};
-        ui::RectI kneeSwitch{95, 364, 58, 28};
-        ui::RectI rmsSwitch{162, 364, 56, 28};
+        ui::RectI highStateTile{98, 198, 48, 22}, highSoloTile{147, 198, 18, 22};
+        ui::RectI highSplitDigi{98, 227, 67, 20};
+        ui::RectI midStateTile{98, 254, 48, 22}, midSoloTile{147, 254, 18, 22};
+        ui::RectI lowSplitDigi{98, 283, 67, 20};
+        ui::RectI lowStateTile{98, 310, 48, 22}, lowSoloTile{147, 310, 18, 22};
+        float bandInKnobX[3]{198.0f, 198.0f, 198.0f}; // idx 0=HIGH, 1=MID, 2=LOW
+        float bandInKnobY[3]{206.0f, 263.0f, 320.0f};
+        float bandInKnobR[3]{18.0f, 18.0f, 18.0f};
+        ui::RectI kneeSwitch{107, 366, 54, 28};
+        ui::RectI rmsSwitch{169, 366, 54, 28};
 
-        ui::RectI centerIsland{229, 165, 318, 229};
-        ui::RectI ottMatrix{234, 170, 308, 192};
-        ui::RectI slopeTabs{229, 374, 120, 20};
-        ui::RectI linCircleBtn{358, 367, 24, 24};
-        ui::RectI ceilCheck{390, 370, 68, 18};
-        ui::RectI presetBadge{464, 371, 76, 17};
+        ui::RectI centerIsland{231, 169, 316, 226};
+        ui::RectI ottMatrix{236, 174, 306, 190};
+        ui::RectI slopeTabs{236, 370, 108, 20};
+        ui::RectI linCircleBtn{357, 370, 20, 20};
+        ui::RectI ceilCheck{389, 371, 56, 18};
+        ui::RectI presetBadge{456, 370, 86, 20};
 
-        float bandOutKnobX[3]{584.0f, 584.0f, 584.0f}; // idx 0=HIGH, 1=MID, 2=LOW
-        float bandOutKnobY[3]{194.0f, 256.0f, 318.0f};
-        float bandOutKnobR[3]{18.5f, 18.5f, 18.5f};
-        ui::RectI linkCheck{557, 370, 54, 18};
+        float bandOutKnobX[3]{585.0f, 585.0f, 585.0f}; // idx 0=HIGH, 1=MID, 2=LOW
+        float bandOutKnobY[3]{206.0f, 263.0f, 320.0f};
+        float bandOutKnobR[3]{18.0f, 18.0f, 18.0f};
+        ui::RectI linkCheck{566, 371, 38, 18};
 
-        ui::RectI macroSubIsland{622, 229, 112, 65};
-        float masterKnobX[6]{648.0f, 708.0f, 648.0f, 708.0f, 648.0f, 708.0f};
-        float masterKnobY[6]{191.0f, 191.0f, 253.0f, 253.0f, 321.0f, 321.0f};
-        float masterKnobR[6]{18.5f, 18.5f, 18.5f, 18.5f, 18.5f, 18.5f};
-        ui::RectI mixDigiWheel{640, 370, 42, 21};
-        ui::RectI storeCircleBtn{686, 368, 24, 24};
-        ui::RectI flipCircleBtn{712, 368, 24, 24};
+        ui::RectI macroSubIsland{623, 231, 112, 68};
+        float masterKnobX[6]{649.0f, 709.0f, 649.0f, 709.0f, 649.0f, 709.0f};
+        float masterKnobY[6]{194.0f, 194.0f, 258.0f, 258.0f, 322.0f, 322.0f};
+        float masterKnobR[6]{18.0f, 18.0f, 18.0f, 18.0f, 18.0f, 18.0f};
+        ui::RectI mixDigiWheel{647, 370, 40, 20};
+        ui::RectI storeCircleBtn{691, 370, 20, 20};
+        ui::RectI flipCircleBtn{715, 370, 20, 20};
 
         // Headers & static texts
-        float hdrX[5]{44.0f, 156.0f, 388.0f, 584.0f, 678.0f};
-        float hdrY[5]{144.5f, 144.5f, 144.5f, 144.5f, 144.5f};
+        float hdrX[5]{44.0f, 157.0f, 389.0f, 585.0f, 679.0f};
+        float hdrY[5]{148.5f, 148.5f, 148.5f, 148.5f, 148.5f};
         std::string hdrText[5]{"SIDECHAIN", "SPLIT & INPUT", "DYNAMICS", "OUTPUT", "MASTER"};
-        float sourceLblX = 44.0f, sourceLblY = 188.0f;
+        float sourceLblX = 44.0f, sourceLblY = 195.0f;
         std::string sourceLbl = "SOURCE";
-        float mixLblX = 620.0f, mixLblY = 374.5f;
+        float mixLblX = 623.0f, mixLblY = 374.0f;
         std::string mixLbl = "MIX";
         float versionX = 44.0f, versionY = 385.5f;
         bool versionHidden = false;
@@ -258,6 +260,7 @@ private:
         ui::QuickFontStyle presetPillFont{ui::QuickFontFace::OpenSansCondLight, 11.0f, 1.0f, 0.50f, 0.0f, 0.45f};
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         ui::FLWidgets::PhatOttMatrixStyle matrixStyle{};
+        ui::FLWidgets::PhatMonitorStyle monitorStyle{};
         std::string kneeLabels[2]{"SOFT", "HARD"};
         std::string rmsLabels[2]{"RMS", "PEAK"};
         std::string slopeLabels[3]{"12dB", "24dB", "48dB"};
@@ -276,6 +279,9 @@ private:
         ui::FLWidgets::ControlSurfaceStyle zoomPillStyle{}, presetBadgeStyle{}, bandTileStyle[3]{};
         ui::FLWidgets::ControlSurfaceStyle kneeStyle{}, rmsStyle{}, slopeTabsStyle{}, linBtnStyle{};
         ui::FLWidgets::ControlSurfaceStyle toolbarBtnStyle[6]{};
+        ui::FLWidgets::ControlSurfaceStyle scListenStyle{}, storeBtnStyle{}, flipBtnStyle{};
+        ui::FLWidgets::ControlSurfaceStyle soloTileStyle[3]{};
+        ui::FLWidgets::ControlSurfaceStyle speedStyle{};
         bool customZOrder = false;
     };
 

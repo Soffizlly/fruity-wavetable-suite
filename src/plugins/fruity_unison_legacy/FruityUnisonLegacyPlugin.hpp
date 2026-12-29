@@ -75,6 +75,12 @@ public:
 
     int preferredWidth() const noexcept override { return m_canvasW; }
     int preferredHeight() const noexcept override { return m_canvasH; }
+    bool supportsResponsiveLayout() const noexcept override { return true; }
+    int minViewportWidth() const noexcept override { return m_canvasW; }
+    int minViewportHeight() const noexcept override { return m_canvasH; }
+    int currentViewportWidth() const noexcept override { return m_viewportW; }
+    int currentViewportHeight() const noexcept override { return m_viewportH; }
+    void onViewportResized(int logicalW, int logicalH) noexcept override;
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
     void onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) override;
@@ -164,16 +170,20 @@ private:
         bool customZOrder = false;
     };
 
+    ResolvedUnisonLegacyLayout m_baseRl;
     ResolvedUnisonLegacyLayout m_rl;
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;
     int m_canvasW = kEditorWidth;
     int m_canvasH = kEditorHeight;
+    int m_viewportW = kEditorWidth;
+    int m_viewportH = kEditorHeight;
 #ifdef FWT_DEV_HOT_RELOAD
     ui::layout::DevLayoutHotReloader m_devReloader{"fruity_unison_legacy"};
 #endif
     void resolveLayoutFromDoc() noexcept;
+    void applyResponsiveViewport() noexcept;
 
     TFruityPlugHost* m_host = nullptr;
     bool m_inPatcher = false;

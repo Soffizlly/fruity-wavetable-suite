@@ -37,6 +37,13 @@ struct SubPartHit {
     bool isExternalPart = false; // true when part lies outside w.boundingRect() (e.g. "Oct"/"Sem"/"Fin"/"Crs", knob "label", "polarity")
 };
 
+// Returns false when a Rect/Point widget has no drawn outer background/border box at rest
+// (e.g. Point text, borderless toolbar icon buttons, checkboxes, enable LEDs, switch selectors).
+bool hasVisibleWidgetOuterBox(
+    const LayoutDoc& doc,
+    const ThemeSpec& theme,
+    const WidgetSpec& w) noexcept;
+
 // Exact float logical tight bounds (and optional typographic em-box + baseline when widget/sub-part is text)
 // matching each plugin's real renderer at renderScale (0.75x..4.0x).
 RectF computeWidgetTightRectF(

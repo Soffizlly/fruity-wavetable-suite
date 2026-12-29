@@ -52,6 +52,12 @@ struct UnisonParams {
     UnisonStack stack = UnisonStack::Off;
     UnisonMode mode = UnisonMode::Linear;
     bool enabled = true;
+    float startPhase = 0.0f;    // 0..1 (VFX Unison PHASE 0..360 deg)
+    float strumMs = 0.0f;       // 0..25.0 ms sample-accurate stagger
+    float modXSpread = 0.0f;    // -1..+1 per-sub-voice SVF Lowpass Cutoff spread
+    float modYSpread = 0.0f;    // -1..+1 per-sub-voice SVF Resonance spread
+    float voiceLevel = 1.0f;    // 0..1.5 output voice level scale
+    bool hasStartPhase = false; // true when populated by VFX Unison
 };
 
 struct UnisonVoiceDescriptor {

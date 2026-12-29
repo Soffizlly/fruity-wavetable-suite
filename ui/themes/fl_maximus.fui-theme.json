@@ -47,10 +47,10 @@
     "sectionHdr": {
       "face": "Arial",
       "heightPx": 11.5,
-      "aspect": 0.94,
-      "weight": 0.45,
+      "aspect": 0.9399999976158142,
+      "weight": 0.44999998807907104,
       "italic": 0.0,
-      "xSpacing": 0.65
+      "xSpacing": 0.6499999761581421
     },
     "subHdr": {
       "face": "OpenSansCondLight",
@@ -58,21 +58,21 @@
       "aspect": 1.0,
       "weight": 0.5,
       "italic": 0.0,
-      "xSpacing": 0.45
+      "xSpacing": 0.44999998807907104
     },
     "zoomPill": {
       "face": "OpenSansCondLight",
       "heightPx": 10.5,
       "aspect": 1.0,
-      "weight": 0.55,
+      "weight": 0.550000011920929,
       "italic": 0.0,
-      "xSpacing": 0.35
+      "xSpacing": 0.3499999940395355
     },
     "bandTile": {
       "face": "Arial",
       "heightPx": 11.0,
-      "aspect": 0.96,
-      "weight": 0.3,
+      "aspect": 0.9599999785423279,
+      "weight": 0.30000001192092896,
       "italic": 0.0,
       "xSpacing": 0.25
     },
@@ -82,7 +82,7 @@
       "aspect": 1.0,
       "weight": 0.5,
       "italic": 0.0,
-      "xSpacing": 0.45
+      "xSpacing": 0.44999998807907104
     }
   }
 }

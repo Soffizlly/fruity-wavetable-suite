@@ -51,8 +51,7 @@ char gVfxUniShortName[] = "VFX Unison";
 #endif
 
 constexpr int kVfxBaseFlags =
-    FPF_GetNoteInput | FPF_WantNewTick | FPF_NoProcess |
-    FPF_NewVoiceParams | FPF_CantSmartDisable | FPF_VFX;
+    FPF_Type_Effect | FPF_NoProcess | FPF_CantSmartDisable | FPF_VFX;
 
 #ifdef __APPLE__
 constexpr int kVfxPlugFlags = kVfxBaseFlags | FPF_MacNeedsNSView;
@@ -66,11 +65,16 @@ TFruityPlugInfo gVfxUnisonPlugInfo = {
     gVfxUniShortName,
     kVfxPlugFlags,
     kVfxUniParam_Count,
-    0,  // DefPoly = 0 (infinite polyphony managed by host/Patcher)
+    0,  // DefPoly = 0
     0,  // NumOutCtrls = 0
-    1,  // NumOutVoices = 1 (green VFX voice output cable!)
+    0,  // NumOutVoices = 0 (cable-free direct Link to VFX Wavetable)
     {0}
 };
+
+void repaintUnisonFromHubCallback(void* ctx) noexcept {
+    if (!ctx) return;
+    static_cast<ui::PlatformWindow*>(ctx)->requestRepaint();
+}
 
 namespace VfxLayout {
     constexpr int kBottomParamIds[8] = {
@@ -358,7 +362,7 @@ void VfxUnisonPlugin::resolveLayoutFromDoc() noexcept {
     if (const auto* w = m_layoutDoc.findWidget("enable_hit"))  r.enableStyle     = ui::layout::resolveControlSurfaceStyle(*w, m_themeSpec, kDefPillSt, 0, false);
 
     static const std::vector<std::pair<const char*, int>> kDefZ = {
-        {"toolbar_strip", 0}, {"vfx_footer_strip", 0},
+        {"top_tab_strip", 0}, {"toolbar_strip", 0}, {"vfx_footer_strip", 0},
         {"core_panel", 1}, {"stereo_panel", 1}, {"motion_panel", 1},
         {"toolbar_divider", 2}, {"deck_lighting", 2}, {"vfx_footer_divider", 2},
         {"lbl_cable", 5}, {"lbl_stack", 5}, {"lbl_mode", 5},
@@ -403,16 +407,27 @@ VfxUnisonPlugin::VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost)
     }
 #endif
 
-    if (m_host) {
+    m_mixerTrackIdx = core::QueryHostMixerTrackIndex(m_host, HostTag);
+    auto& hub = link::FruityLinkHub::Instance();
+    m_instanceUid = hub.generateUid();
+    m_hubSlot = hub.registerUnison(m_instanceUid);
+    if (m_host != nullptr) {
+        ensureAutoLink();
         m_host->Dispatcher(HostTag, FHD_WantIdle, 0, 2);
     }
-    syncPhaseToLinkHub();
+    syncToLinkHub();
 }
 
 VfxUnisonPlugin::~VfxUnisonPlugin() {
-    link::FruityLinkHub::Instance().publishVfxUnisonPhase(false, 0.0f, 0.0f);
+    if (m_hubSlot >= 0) {
+        link::FruityLinkHub::Instance().setUnisonEditorHwnd(m_hubSlot, 0, nullptr, nullptr);
+    }
     m_window.detach();
     killAllVoices();
+    if (m_hubSlot >= 0) {
+        link::FruityLinkHub::Instance().unregisterUnison(m_hubSlot, m_instanceUid);
+        m_hubSlot = -1;
+    }
 }
 
 void _stdcall VfxUnisonPlugin::DestroyObject() {
@@ -429,21 +444,80 @@ dsp::UnisonParams VfxUnisonPlugin::buildUnisonParams() const noexcept {
     up.panFan         = static_cast<float>(m_params[kVfxUniParam_PanFan].load(std::memory_order_relaxed)) * 0.0001f;
     up.phaseRand      = static_cast<float>(m_params[kVfxUniParam_PhaseScatter].load(std::memory_order_relaxed)) * 0.0001f;
     up.drift          = static_cast<float>(m_params[kVfxUniParam_Drift].load(std::memory_order_relaxed)) * 0.0001f;
-    up.warpSpread     = static_cast<float>(m_params[kVfxUniParam_ModXSpread].load(std::memory_order_relaxed)) * 0.0001f;
-    up.wtPosSpread    = static_cast<float>(m_params[kVfxUniParam_ModYSpread].load(std::memory_order_relaxed)) * 0.0001f;
+    up.warpSpread     = 0.0f;
+    up.wtPosSpread    = 0.0f;
     up.stack          = static_cast<dsp::UnisonStack>(std::clamp(m_params[kVfxUniParam_Stack].load(std::memory_order_relaxed), 0, dsp::kUnisonStackMax));
     up.mode           = static_cast<dsp::UnisonMode>(std::clamp(m_params[kVfxUniParam_Mode].load(std::memory_order_relaxed), 0, 4));
     up.enabled        = (m_params[kVfxUniParam_Enabled].load(std::memory_order_relaxed) != 0);
+    up.startPhase     = std::clamp(static_cast<float>(m_params[kVfxUniParam_StartPhase].load(std::memory_order_relaxed)) / 3600.0f, 0.0f, 1.0f);
+    up.strumMs        = static_cast<float>(m_params[kVfxUniParam_Strum].load(std::memory_order_relaxed)) * (kMaxStrumMs * 0.0001f);
+    up.modXSpread     = static_cast<float>(m_params[kVfxUniParam_ModXSpread].load(std::memory_order_relaxed)) * 0.0001f;
+    up.modYSpread     = static_cast<float>(m_params[kVfxUniParam_ModYSpread].load(std::memory_order_relaxed)) * 0.0001f;
+    up.voiceLevel     = voiceLevelMultiplier();
+    up.hasStartPhase  = true;
     return up;
 }
 
+void VfxUnisonPlugin::ensureAutoLink() noexcept {
+    if (m_host == nullptr) return;
+    if (m_manualUnlinked.load(std::memory_order_relaxed) ||
+        m_manualTargetOverride.load(std::memory_order_relaxed) ||
+        m_pendingRestoreTicks > 0) {
+        return;
+    }
+    auto& hub = link::FruityLinkHub::Instance();
+    uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+    if (curTgt == 0 || !hub.isWavetableActive(curTgt)) {
+        const uint64_t def = hub.findDefaultTargetWavetable(m_patcherWindowId, m_mixerTrackIdx, link::LinkRole::Unison);
+        if (def != 0) {
+            m_targetWtUid.store(def, std::memory_order_relaxed);
+            syncToLinkHub();
+        }
+    }
+}
+
+void VfxUnisonPlugin::setLinkedTargetUid(uint64_t targetUid, bool manualOverride) noexcept {
+    m_targetWtUid.store(targetUid, std::memory_order_relaxed);
+    if (manualOverride) {
+        if (targetUid == 0) {
+            m_manualUnlinked.store(true, std::memory_order_relaxed);
+            m_manualTargetOverride.store(false, std::memory_order_relaxed);
+        } else {
+            m_manualUnlinked.store(false, std::memory_order_relaxed);
+            m_manualTargetOverride.store(true, std::memory_order_relaxed);
+        }
+    } else {
+        m_manualUnlinked.store(false, std::memory_order_relaxed);
+        m_manualTargetOverride.store(false, std::memory_order_relaxed);
+    }
+    m_pendingRestoreTicks = 0;
+    syncToLinkHub();
+}
+
+std::string VfxUnisonPlugin::resolveScopedLabel(uint64_t uid, const char* fallback) const {
+    if (uid == 0) return fallback;
+    auto& hub = link::FruityLinkHub::Instance();
+    if (!hub.isWavetableActive(uid)) return fallback;
+    auto scoped = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, uid);
+    for (const auto& w : scoped) {
+        if (w.uid == uid) return w.displayName;
+    }
+    return hub.getWavetableDisplayLabel(uid);
+}
+
+void VfxUnisonPlugin::syncToLinkHub() noexcept {
+    if (m_hubSlot >= 0) {
+        link::FruityLinkHub::Instance().updateUnison(
+            m_hubSlot,
+            m_targetWtUid.load(std::memory_order_relaxed),
+            buildUnisonParams(),
+            /*legacySynthMode=*/true);
+    }
+    syncPhaseToLinkHub();
+}
+
 void VfxUnisonPlugin::syncPhaseToLinkHub() const noexcept {
-    const bool enabled = (m_params[kVfxUniParam_Enabled].load(std::memory_order_relaxed) != 0);
-    const float startPhase01 = std::clamp(
-        static_cast<float>(m_params[kVfxUniParam_StartPhase].load(std::memory_order_relaxed)) / 3600.0f, 0.0f, 1.0f);
-    const float rand01 = std::clamp(
-        static_cast<float>(m_params[kVfxUniParam_PhaseScatter].load(std::memory_order_relaxed)) * 0.0001f, 0.0f, 1.0f);
-    link::FruityLinkHub::Instance().publishVfxUnisonPhase(enabled, startPhase01, rand01);
+    // Kept as a no-op stub for ABI safety; phase & scatter travel strictly per-linked-WT via updateUnison().
 }
 
 float VfxUnisonPlugin::voiceLevelMultiplier() const noexcept {
@@ -543,11 +617,17 @@ intptr_t _stdcall VfxUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intpt
     switch (ID) {
         case FPD_ShowEditor:
             if (Value == 0) {
+                link::FruityLinkHub::Instance().setUnisonEditorHwnd(m_hubSlot, 0, nullptr, nullptr);
                 m_window.detach();
                 EditorHandle = 0;
             } else {
+                const int trk = core::QueryHostMixerTrackIndex(m_host, HostTag);
+                if (trk >= 0) m_mixerTrackIdx = trk;
+                ensureAutoLink();
                 m_window.attach(Value, this);
                 EditorHandle = (HWND)(m_window.nativeHandle());
+                link::FruityLinkHub::Instance().setUnisonEditorHwnd(
+                    m_hubSlot, m_window.nativeHandle(), &m_window, &repaintUnisonFromHubCallback);
                 if (m_host) {
                     m_host->Dispatcher(HostTag, FHD_EditorResized, 0, 0);
                 }
@@ -581,10 +661,9 @@ intptr_t _stdcall VfxUnisonPlugin::Dispatcher(intptr_t ID, intptr_t Index, intpt
             return 0;
 
         case FPD_PreferredNumIO:
-            if (Index == 0) return -1; // No audio inputs
-            if (Index == 1) return -1; // No audio outputs
-            if (Index == 2) return 1;  // 1 green VFX Voice Output!
-            return 0;
+            // Cable-free VFX module: zero audio inputs, zero audio outputs, zero voice outputs in Patcher!
+            (void)Index;
+            return -1;
 
         case FPD_UseVoiceLevels:
             return (Index == 0 || Index == 1) ? 1 : 0;
@@ -694,12 +773,56 @@ void _stdcall VfxUnisonPlugin::Idle_Public() {
         }
     }
 #endif
+    auto& hub = link::FruityLinkHub::Instance();
+    if (m_hubSlot >= 0) {
+        const uint32_t claimGen = hub.getUnisonExternalClaimGen(m_hubSlot);
+        if (claimGen != m_lastSeenClaimGen) {
+            m_lastSeenClaimGen = claimGen;
+            const uint64_t hubTarget = hub.getUnisonTargetUid(m_hubSlot);
+            m_targetWtUid.store(hubTarget, std::memory_order_relaxed);
+            if (hubTarget == 0) {
+                m_manualUnlinked.store(true, std::memory_order_relaxed);
+                m_manualTargetOverride.store(false, std::memory_order_relaxed);
+            } else {
+                m_manualUnlinked.store(false, std::memory_order_relaxed);
+                m_manualTargetOverride.store(true, std::memory_order_relaxed);
+            }
+            m_pendingRestoreTicks = 0;
+            syncToLinkHub();
+        }
+    }
+
+    if (m_pendingRestoreTicks > 0) {
+        --m_pendingRestoreTicks;
+        const uint64_t rTgt = m_targetWtUid.load(std::memory_order_relaxed);
+        if (rTgt == 0 || hub.isWavetableActive(rTgt)) {
+            m_pendingRestoreTicks = 0;
+            syncToLinkHub();
+        }
+    }
+
+    ensureAutoLink();
+
+    uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+    if (m_pendingRestoreTicks == 0 && curTgt != 0 && !hub.isWavetableActive(curTgt)) {
+        m_targetWtUid.store(0, std::memory_order_relaxed);
+        m_manualTargetOverride.store(false, std::memory_order_relaxed);
+        curTgt = 0;
+        syncToLinkHub();
+        ensureAutoLink();
+        curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+    }
+
     if (m_window.isOpen()) {
+        const std::string tgtLbl = (curTgt != 0) ? resolveScopedLabel(curTgt, "None") : std::string("None");
         const int n = m_activeNoteCount.load(std::memory_order_relaxed);
         const int s = m_activeSubVoiceCount.load(std::memory_order_relaxed);
-        if (n != m_lastIdleNoteCount || s != m_lastIdleSubCount) {
+        if (n != m_lastIdleNoteCount || s != m_lastIdleSubCount ||
+            curTgt != m_lastIdleTargetUid || tgtLbl != m_lastIdleTargetLbl) {
             m_lastIdleNoteCount = n;
             m_lastIdleSubCount = s;
+            m_lastIdleTargetUid = curTgt;
+            m_lastIdleTargetLbl = tgtLbl;
             m_window.requestRepaint();
         }
     }
@@ -720,8 +843,18 @@ void _stdcall VfxUnisonPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
         }
         Stream->Write(rawVals, sizeof(rawVals), &written);
 
-        const float uiScale = m_window.userScale();
+        const float uiScale = 1.0f;
         Stream->Write(&uiScale, sizeof(uiScale), &written);
+        const uint32_t vpMagic = 0x56503031u; // 'VP01'
+        const int32_t vpDims[2] = { static_cast<int32_t>(m_viewportW), static_cast<int32_t>(m_viewportH) };
+        Stream->Write(&vpMagic, sizeof(vpMagic), &written);
+        Stream->Write(vpDims, sizeof(vpDims), &written);
+        const uint32_t lnkMagic = 0x4C4E4B31u; // 'LNK1'
+        const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
+        const uint8_t manUnlink = m_manualUnlinked.load(std::memory_order_relaxed) ? 1u : 0u;
+        Stream->Write(&lnkMagic, sizeof(lnkMagic), &written);
+        Stream->Write(&tgtUid, sizeof(tgtUid), &written);
+        Stream->Write(&manUnlink, sizeof(manUnlink), &written);
     } else {
         ULONG readBytes = 0;
         uint32_t magic = 0, ver = 0;
@@ -747,9 +880,32 @@ void _stdcall VfxUnisonPlugin::SaveRestoreState(IStream* Stream, BOOL Save) {
 
         float savedScale = 1.0f;
         if (SUCCEEDED(Stream->Read(&savedScale, sizeof(savedScale), &readBytes)) && readBytes == sizeof(savedScale)) {
-            m_window.setUserScale(savedScale, m_window.isOpen());
+            m_window.setUserScale(1.0f, false);
         }
-        syncPhaseToLinkHub();
+        uint32_t vpMagic = 0;
+        int32_t vpDims[2]{m_canvasW, m_canvasH};
+        if (SUCCEEDED(Stream->Read(&vpMagic, sizeof(vpMagic), &readBytes)) && readBytes == sizeof(vpMagic) &&
+            vpMagic == 0x56503031u &&
+            SUCCEEDED(Stream->Read(vpDims, sizeof(vpDims), &readBytes)) && readBytes == sizeof(vpDims)) {
+            onViewportResized(vpDims[0], vpDims[1]);
+            m_window.setViewportSize(m_viewportW, m_viewportH, m_window.isOpen());
+        } else {
+            onViewportResized(m_canvasW, m_canvasH);
+            m_window.setViewportSize(m_canvasW, m_canvasH, m_window.isOpen());
+        }
+        uint32_t lnkMagic = 0;
+        uint64_t tgtUid = 0;
+        uint8_t manUnlink = 0;
+        if (SUCCEEDED(Stream->Read(&lnkMagic, sizeof(lnkMagic), &readBytes)) && readBytes == sizeof(lnkMagic) &&
+            lnkMagic == 0x4C4E4B31u &&
+            SUCCEEDED(Stream->Read(&tgtUid, sizeof(tgtUid), &readBytes)) && readBytes == sizeof(tgtUid) &&
+            SUCCEEDED(Stream->Read(&manUnlink, sizeof(manUnlink), &readBytes)) && readBytes == sizeof(manUnlink)) {
+            m_targetWtUid.store(tgtUid, std::memory_order_relaxed);
+            m_manualTargetOverride.store(tgtUid != 0, std::memory_order_relaxed);
+            m_manualUnlinked.store(manUnlink != 0u, std::memory_order_relaxed);
+            m_pendingRestoreTicks = (tgtUid != 0) ? 24 : 0;
+        }
+        syncToLinkHub();
         m_window.requestRepaint();
     }
 }
@@ -786,9 +942,7 @@ int _stdcall VfxUnisonPlugin::ProcessParam(int Index, int Value, int RECFlags) {
     if (RECFlags & REC_UpdateValue) {
         Value = std::clamp(Value, spec.minVal, spec.maxVal);
         m_params[Index].store(Value, std::memory_order_relaxed);
-        if (Index == kVfxUniParam_StartPhase || Index == kVfxUniParam_PhaseScatter || Index == kVfxUniParam_Enabled) {
-            syncPhaseToLinkHub();
-        }
+        syncToLinkHub();
     } else if (RECFlags & REC_GetValue) {
         Value = m_params[Index].load(std::memory_order_relaxed);
     }
@@ -1073,18 +1227,11 @@ void _stdcall VfxUnisonPlugin::OutputVoice_Kill(TVoiceHandle Handle) {
 }
 
 std::string VfxUnisonPlugin::statusBadgeText() const {
-    const int activeNotes = m_activeNoteCount.load(std::memory_order_relaxed);
-    const int activeSubs  = m_activeSubVoiceCount.load(std::memory_order_relaxed);
-    const int cfgVoices   = m_params[kVfxUniParam_Enabled].load(std::memory_order_relaxed)
-        ? std::clamp(m_params[kVfxUniParam_Voices].load(std::memory_order_relaxed), 1, dsp::kMaxUnisonVoices)
-        : 1;
-    char buf[48]{};
-    if (activeNotes > 0) {
-        std::snprintf(buf, sizeof(buf), "Active: %d -> %dv", activeNotes, activeSubs);
-    } else {
-        std::snprintf(buf, sizeof(buf), "1 -> %d %s", cfgVoices, cfgVoices == 1 ? "Voice" : "Voices");
+    const uint64_t tgtUid = m_targetWtUid.load(std::memory_order_relaxed);
+    if (tgtUid != 0 && link::FruityLinkHub::Instance().isWavetableActive(tgtUid)) {
+        return resolveScopedLabel(tgtUid, "None");
     }
-    return buf;
+    return "None";
 }
 
 void VfxUnisonPlugin::formatParamValue(int paramIdx, int rawVal, char* outBuf, size_t bufLen, bool compact) const noexcept {
@@ -1162,9 +1309,7 @@ void VfxUnisonPlugin::setParamFromUI(int paramIdx, int newRawVal, bool showHint)
     const int clamped = std::clamp(newRawVal, spec.minVal, spec.maxVal);
     const int prev = m_params[paramIdx].exchange(clamped, std::memory_order_relaxed);
     if (prev == clamped) return;
-    if (paramIdx == kVfxUniParam_StartPhase || paramIdx == kVfxUniParam_PhaseScatter || paramIdx == kVfxUniParam_Enabled) {
-        syncPhaseToLinkHub();
-    }
+    syncToLinkHub();
     if (m_host) m_host->OnParamChanged(HostTag, paramIdx, clamped);
     if (showHint) sendParamHint(paramIdx);
     m_window.requestRepaint();
@@ -1248,6 +1393,7 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
     if (!c.restoreBackdrop(kBackdropKey)) {
         c.clear(m_rl.panelMainCol);
 
+        drawInteriorById("top_tab_strip",      0, 0,  dW, 0);
         drawInteriorById("toolbar_strip",      0, 0,  dW, dH);
 
         if (!m_rl.panelHidden[0]) ui::layout::drawStyledFlatPanel(c, m_rl.corePanel,   m_rl.panelMainCol, m_rl.panelStyle[0]);
@@ -1324,7 +1470,15 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
         const size_t prefixCnt = ui::layout::computeStaticPrefixCount(zSorted);
         auto drawOne = [&](const ui::layout::WidgetSpec& w) {
             const std::string& id = w.id;
-            if (id == "core_panel") ui::layout::drawStyledFlatPanel(c, m_rl.corePanel, m_rl.panelMainCol, m_rl.panelStyle[0]);
+            if (id == "top_tab_strip") drawInteriorById("top_tab_strip", 0, 0, dW, 0);
+            else if (id == "toolbar_strip") drawInteriorById("toolbar_strip", 0, 0, dW, dH);
+            else if (id == "toolbar_divider") drawInteriorById("toolbar_divider", 0, 0, dW, 0);
+            else if (id == "deck_lighting") drawInteriorById("deck_lighting", 0, 0, dW, dH);
+            else if (id == "vfx_footer_strip") drawInteriorById("vfx_footer_strip", 0, dH, dW, 0);
+            else if (id == "vfx_footer_divider") drawInteriorById("vfx_footer_divider", 0, dH, dW, 0);
+            else if (id == "vfx_brand_vfx") drawInteriorById("vfx_brand_vfx", 0, dH, 0, 0);
+            else if (id == "vfx_brand_title") drawInteriorById("vfx_brand_title", 0, dH, 0, 0);
+            else if (id == "core_panel") ui::layout::drawStyledFlatPanel(c, m_rl.corePanel, m_rl.panelMainCol, m_rl.panelStyle[0]);
             else if (id == "stereo_panel") ui::layout::drawStyledFlatPanel(c, m_rl.stereoPanel, m_rl.panelMainCol, m_rl.panelStyle[1]);
             else if (id == "motion_panel") ui::layout::drawStyledFlatPanel(c, m_rl.motionPanel, m_rl.panelMainCol, m_rl.panelStyle[2]);
             else if (id == "lbl_cable") drawUniLbl(0, m_rl.lblCableX, m_rl.lblCableY, m_rl.lblCable);
@@ -1337,8 +1491,8 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "target_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, badge, false, false, true, m_rl.targetDropStyle.overridden ? &m_rl.targetDropStyle : nullptr);
             else if (id == "stack_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.stackDrop, dsp::UnisonStackName(up.stack), m_hoveredParam == kVfxUniParam_Stack, true, true, m_rl.stackDropStyle.overridden ? &m_rl.stackDropStyle : nullptr);
             else if (id == "mode_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modeDrop, dsp::UnisonModeName(up.mode), m_hoveredParam == kVfxUniParam_Mode, true, true, m_rl.modeDropStyle.overridden ? &m_rl.modeDropStyle : nullptr);
-            else if (id == "zoom_pill") ui::FLWidgets::DrawFLTopEnableAndZoom(c, m_rl.zoomPill, m_window.userScale(), m_hoverZoom, ui::RectI{}, up.enabled, false, m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr, nullptr);
-            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, m_window.userScale(), false, m_rl.enableHit, up.enabled, m_hoverEnable, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
+            else if (id == "zoom_pill") {}
+            else if (id == "enable_hit") ui::FLWidgets::DrawFLTopEnableAndZoom(c, ui::RectI{}, 1.0f, false, m_rl.enableHit, up.enabled, m_hoverEnable, nullptr, m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
             else if (id == "voices_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.voicesBox, m_rl.voicesLbl, vStr, m_hoveredParam == kVfxUniParam_Voices || m_draggingParam == kVfxUniParam_Voices, true, m_rl.boxParts[0].overridden ? &m_rl.boxParts[0] : nullptr);
             else if (id == "range_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.rangeBox, m_rl.rangeLbl, rStr, m_hoveredParam == kVfxUniParam_Range || m_draggingParam == kVfxUniParam_Range, true, m_rl.boxParts[1].overridden ? &m_rl.boxParts[1] : nullptr);
             else if (id == "mix_box") ui::FLWidgets::DrawFLOgunReadout(c, m_rl.mixBox, m_rl.mixLbl, lvlStr, m_hoveredParam == kVfxUniParam_VoiceLevel || m_draggingParam == kVfxUniParam_VoiceLevel, true, m_rl.boxParts[2].overridden ? &m_rl.boxParts[2] : nullptr);
@@ -1361,7 +1515,11 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "wt_pos_spread_knob") drawBottomKnob(7);
             else ui::layout::LayoutRenderer::renderSingleWidget(c, w, m_themeSpec, 0, false);
         };
-        const uint64_t kCustomZKey = 0x5646585A505F3031ULL ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL) ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL);
+        const uint64_t kCustomZKey = 0x5646585A505F3031ULL
+            ^ (m_layoutRevision * 0x9E3779B97F4A7C15ULL)
+            ^ (fwtKnobStyle.hash() * 0xFF51AFD7ED558CCDULL)
+            ^ (static_cast<uint64_t>(m_viewportW) << 32)
+            ^ static_cast<uint64_t>(m_viewportH);
         if (!c.restoreBackdrop(kCustomZKey)) {
             c.clear(m_rl.panelMainCol);
             for (size_t k = 0; k < prefixCnt; ++k) drawOne(*zSorted[k]);
@@ -1382,12 +1540,12 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
         ui::FLWidgets::DrawFLDropdown(c, m_rl.modeDrop, dsp::UnisonModeName(up.mode),
                                       m_hoveredParam == kVfxUniParam_Mode, true, true,
                                       m_rl.modeDropStyle.overridden ? &m_rl.modeDropStyle : nullptr);
-    if (!m_rl.topHidden[3] || !m_rl.topHidden[4])
+    if (!m_rl.topHidden[4])
         ui::FLWidgets::DrawFLTopEnableAndZoom(
             c,
-            m_rl.topHidden[3] ? ui::RectI{} : m_rl.zoomPill, m_window.userScale(), m_rl.topHidden[3] ? false : m_hoverZoom,
-            m_rl.topHidden[4] ? ui::RectI{} : m_rl.enableHit, up.enabled, m_rl.topHidden[4] ? false : m_hoverEnable,
-            m_rl.zoomPillStyle.overridden ? &m_rl.zoomPillStyle : nullptr,
+            ui::RectI{}, 1.0f, false,
+            m_rl.enableHit, up.enabled, m_hoverEnable,
+            nullptr,
             m_rl.enableStyle.overridden ? &m_rl.enableStyle : nullptr);
 
     if (!m_rl.boxHidden[0])
@@ -1433,7 +1591,7 @@ void VfxUnisonPlugin::onRender(ui::VectorCanvas& c) {
     }
 
     static const std::unordered_set<std::string> kBuiltinIds = {
-        "toolbar_strip", "toolbar_divider", "deck_lighting",
+        "top_tab_strip", "toolbar_strip", "toolbar_divider", "deck_lighting",
         "vfx_footer_strip", "vfx_footer_divider", "vfx_brand_vfx", "vfx_brand_title",
         "target_drop", "stack_drop", "mode_drop", "zoom_pill", "enable_hit",
         "core_panel", "stereo_panel", "motion_panel", "voice_graph",
@@ -1472,12 +1630,30 @@ void VfxUnisonPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyM
 
     if (button != ui::MouseButton::Left) return;
 
-    if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
-        setParamFromUI(kVfxUniParam_Enabled, m_params[kVfxUniParam_Enabled].load() ? 0 : 1);
+    if (!m_rl.topHidden[0] && m_rl.targetDrop.contains(x, y)) {
+        auto& hub = link::FruityLinkHub::Instance();
+        const uint64_t curTgt = m_targetWtUid.load(std::memory_order_relaxed);
+        auto wts = hub.listScopedWavetables(m_patcherWindowId, m_mixerTrackIdx, curTgt);
+        std::vector<std::string> items;
+        items.push_back("None");
+        int curIdx = (curTgt == 0 || !hub.isWavetableActive(curTgt)) ? 0 : -1;
+        for (size_t i = 0; i < wts.size(); ++i) {
+            items.push_back(wts[i].displayName);
+            if (wts[i].uid == curTgt) curIdx = static_cast<int>(i) + 1;
+        }
+        const int sel = m_window.showPopupList(m_rl.targetDrop.x, m_rl.targetDrop.bottom(), items, curIdx);
+        if (sel == 0) {
+            setLinkedTargetUid(0, true);
+            m_window.requestRepaint();
+        } else if (sel > 0 && (sel - 1) < static_cast<int>(wts.size())) {
+            setLinkedTargetUid(wts[static_cast<size_t>(sel - 1)].uid, true);
+            m_window.requestRepaint();
+        }
         return;
     }
-    if (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) {
-        m_window.showZoomPopup(m_rl.zoomPill.x, m_rl.zoomPill.bottom());
+
+    if (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y)) {
+        setParamFromUI(kVfxUniParam_Enabled, m_params[kVfxUniParam_Enabled].load() ? 0 : 1);
         return;
     }
 
@@ -1570,11 +1746,10 @@ void VfxUnisonPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
 
     const int hov = hitTestParam(x, y);
     const bool hovEn = !m_rl.topHidden[4] && m_rl.enableHit.contains(x, y);
-    const bool hovZm = !m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y);
-    if (hov != m_hoveredParam || hovEn != m_hoverEnable || hovZm != m_hoverZoom) {
+    if (hov != m_hoveredParam || hovEn != m_hoverEnable) {
         m_hoveredParam = hov;
         m_hoverEnable = hovEn;
-        m_hoverZoom = hovZm;
+        m_hoverZoom = false;
         if (hov >= 0) sendParamHint(hov);
         m_window.requestRepaint();
     }
@@ -1640,7 +1815,6 @@ ui::CursorKind VfxUnisonPlugin::onQueryCursor(int x, int y) const noexcept {
     if ((!m_rl.topHidden[0] && m_rl.targetDrop.contains(x, y)) ||
         (!m_rl.topHidden[1] && m_rl.stackDrop.contains(x, y)) ||
         (!m_rl.topHidden[2] && m_rl.modeDrop.contains(x, y)) ||
-        (!m_rl.topHidden[3] && m_rl.zoomPill.contains(x, y)) ||
         (!m_rl.topHidden[4] && m_rl.enableHit.contains(x, y))) {
         return ui::CursorKind::Hand;
     }

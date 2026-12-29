@@ -74,6 +74,8 @@ public:
     bool supportsResponsiveLayout() const noexcept override { return true; }
     int minViewportWidth() const noexcept override { return m_canvasW; }
     int minViewportHeight() const noexcept override { return m_canvasH; }
+    int currentViewportWidth() const noexcept override { return m_viewportW; }
+    int currentViewportHeight() const noexcept override { return m_viewportH; }
     void onViewportResized(int logicalW, int logicalH) noexcept override;
     void onRender(ui::VectorCanvas& canvas) override;
     void onTimerTick() override;
@@ -90,6 +92,10 @@ public:
 
     int activeNoteCount() const noexcept { return m_activeNoteCount.load(std::memory_order_relaxed); }
     int activeSubVoiceCount() const noexcept { return m_activeSubVoiceCount.load(std::memory_order_relaxed); }
+
+    void setLinkedTargetUid(uint64_t targetUid, bool manualOverride = true) noexcept;
+    uint64_t linkedTargetUid() const noexcept { return m_targetWtUid.load(std::memory_order_relaxed); }
+    void setPatcherWindowIdForTest(uint64_t wndId) noexcept { m_patcherWindowId = wndId; ensureAutoLink(); syncToLinkHub(); }
 
     // Layout JSON API (used by Fruity UI Studio & hot reload)
     void applyLayoutDoc(const ui::layout::LayoutDoc& doc, const ui::layout::ThemeSpec& theme);
@@ -124,25 +130,25 @@ private:
     };
 
     struct ResolvedVfxUnisonLayout {
-        ui::RectI targetDrop{38, 7, 114, 22};
-        ui::RectI stackDrop{186, 7, 86, 22};
-        ui::RectI modeDrop{306, 7, 76, 22};
-        ui::RectI zoomPill{468, 7, 44, 22};
-        ui::RectI enableHit{450, 350, 62, 20};
+        ui::RectI targetDrop{36, 8, 131, 22};
+        ui::RectI stackDrop{215, 8, 113, 22};
+        ui::RectI modeDrop{379, 8, 113, 22};
+        ui::RectI zoomPill{468, 8, 44, 22};
+        ui::RectI enableHit{421, 463, 66, 18};
 
-        ui::RectI corePanel{8, 42, 206, 156};
-        ui::RectI voicesBox{16, 74, 54, 22};
-        ui::RectI rangeBox{84, 74, 54, 22};
-        ui::RectI mixBox{152, 74, 54, 22};
-        float detuneX = 64.0f, detuneY = 150.0f, detuneR = 13.5f;
-        float blendX = 158.0f, blendY = 150.0f, blendR = 13.5f;
-        ui::RectI voiceGraph{218, 42, 294, 156};
+        ui::RectI corePanel{18, 48, 196, 204};
+        ui::RectI voicesBox{26, 78, 52, 22};
+        ui::RectI rangeBox{90, 78, 52, 22};
+        ui::RectI mixBox{154, 78, 52, 22};
+        float detuneX = 67.0f, detuneY = 176.0f, detuneR = 13.5f;
+        float blendX = 165.0f, blendY = 176.0f, blendR = 13.5f;
+        ui::RectI voiceGraph{222, 48, 260, 204};
 
-        ui::RectI stereoPanel{8, 204, 248, 110};
-        ui::RectI motionPanel{264, 204, 248, 110};
-        float bottomKnobX[8]{39.0f, 101.0f, 163.0f, 225.0f, 295.0f, 357.0f, 419.0f, 481.0f};
-        float bottomKnobY[8]{260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f, 260.0f};
-        float bottomKnobR[8]{12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f, 12.5f};
+        ui::RectI stereoPanel{18, 260, 228, 166};
+        ui::RectI motionPanel{254, 260, 228, 166};
+        float bottomKnobX[8]{75.0f, 189.0f, 75.0f, 189.0f, 311.0f, 425.0f, 311.0f, 425.0f};
+        float bottomKnobY[8]{313.0f, 313.0f, 378.0f, 378.0f, 313.0f, 313.0f, 378.0f, 378.0f};
+        float bottomKnobR[8]{13.5f, 13.5f, 13.5f, 13.5f, 13.5f, 13.5f, 13.5f, 13.5f};
         ui::Color bottomKnobArc[8]{ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber,
                                    ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber, ui::FLTheme::kFLAmber};
         std::string bottomKnobLbl[8]{"PHASE", "RAND", "WIDTH", "PAN FAN", "STRUM", "DRIFT", "MOD X", "MOD Y"};
@@ -151,12 +157,12 @@ private:
         ui::Color detuneArc = ui::FLTheme::kFLAmber, blendArc = ui::FLTheme::kFLAmber;
         std::string detuneLbl = "DETUNE", blendLbl = "UNI BLEND";
         std::string voicesLbl = "VOICES", rangeLbl = "RANGE", mixLbl = "LEVEL";
-        float lblCableX = 8.0f, lblCableY = 10.5f, lblStackX = 158.0f, lblStackY = 10.5f, lblModeX = 278.0f, lblModeY = 10.5f;
-        std::string lblCable = "Out", lblStack = "Stack", lblMode = "Mode";
-        float titleUnisonX = 18.0f, titleUnisonY = 47.0f; std::string titleUnison = "UNISON";
-        float titleStereoX = 18.0f, titleStereoY = 209.0f; std::string titleStereo = "PHASE & STEREO";
-        float titleMotionX = 272.0f, titleMotionY = 209.0f; std::string titleMotion = "MOTION & FILTER";
-        float versionX = 510.0f, versionY = 329.0f;
+        float lblCableX = 7.0f, lblCableY = 11.0f, lblStackX = 180.0f, lblStackY = 11.0f, lblModeX = 341.0f, lblModeY = 11.0f;
+        std::string lblCable = "Link", lblStack = "Stack", lblMode = "Mode";
+        float titleUnisonX = 26.0f, titleUnisonY = 54.0f; std::string titleUnison = "Unison";
+        float titleStereoX = 26.0f, titleStereoY = 266.0f; std::string titleStereo = "Phase & Stereo";
+        float titleMotionX = 262.0f, titleMotionY = 266.0f; std::string titleMotion = "Motion & Filter";
+        float versionX = 490.0f, versionY = 450.0f;
         bool versionHidden = false;
         bool panelHidden[3]{};
         bool topHidden[5]{};
@@ -202,6 +208,17 @@ private:
     void applyResponsiveViewport() noexcept;
 
     TFruityPlugHost* m_host = nullptr;
+    uint64_t m_instanceUid = 0;
+    int m_hubSlot = -1;
+    uint64_t m_patcherWindowId = 0;
+    int m_mixerTrackIdx = -1;
+    std::atomic<uint64_t> m_targetWtUid{0};
+    std::atomic<bool>     m_manualTargetOverride{false};
+    std::atomic<bool>     m_manualUnlinked{false};
+    uint32_t m_lastSeenClaimGen = 0;
+    int m_pendingRestoreTicks = 0;
+    uint64_t m_lastIdleTargetUid = UINT64_MAX;
+    std::string m_lastIdleTargetLbl;
     std::array<std::atomic<int>, kVfxUniParam_Count> m_params{};
 
     // Fixed non-relocating voice slot storage (downstream FL generators hold pointers to subParams[u]!)
@@ -230,6 +247,9 @@ private:
     static bool decodeSubTag(intptr_t tag, int& outSlot, int& outSub, uint32_t& outGen) noexcept;
 
     dsp::UnisonParams buildUnisonParams() const noexcept;
+    void ensureAutoLink() noexcept;
+    void syncToLinkHub() noexcept;
+    std::string resolveScopedLabel(uint64_t uid, const char* fallback) const;
     void syncPhaseToLinkHub() const noexcept;
     float voiceLevelMultiplier() const noexcept;
     void updateSlotSubParams(ParentVoiceSlot& slot, const dsp::UnisonParams& up, float voiceLevelMul, float tickSec) noexcept;

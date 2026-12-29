@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ namespace fwt::ui::FLWidgets {
         bool hasAspect = false;
         Color color = 0;
         Color hoverColor = 0;
+        float textOpacity = 1.0f;
         bool hidden = false;
         float polarityOffsetX = 0.0f;
         float polarityOffsetY = 0.0f;
@@ -49,6 +51,7 @@ namespace fwt::ui::FLWidgets {
         QuickFontStyle font{QuickFontFace::OpenSansCondLight, 11.5f, 1.0f, 0.50f, 0.0f, 0.35f};
         float textOffsetX = 0.0f;
         float textOffsetY = 0.0f;
+        float textOpacity = 1.0f;
         float surfaceOffsetX = 0.0f;
         float surfaceOffsetY = 0.0f;
         float surfaceScale = 1.0f;
@@ -147,6 +150,7 @@ namespace fwt::ui::FLWidgets {
         float valueOffsetY = 0.0f;
         Color valueColor = 0;
         float valueFontSize = 0.0f;
+        float textOpacity = 1.0f;
         bool valueHidden = false;
         QuickFontFace fontFace = QuickFontFace::SegoeUI;
         bool hasFontFace = false;
@@ -161,6 +165,22 @@ namespace fwt::ui::FLWidgets {
         Color chevronsColor = 0;
         bool chevronsHidden = false;
     };
+
+    // Optical cap-height vertical text centering: positions drawQuickText Y so reference glyph ink ("H", "0", "-") is dead-centered on targetCenterY.
+    float OpticalCapCenterTextY(
+        float targetCenterY,
+        const QuickFontStyle& st,
+        float scale = 1.0f,
+        const char* refGlyph = "H") noexcept;
+
+    // Exact integer-snapped vertical centering from a y=0 measurement (eliminates double-rounding between measure and draw).
+    inline float ExactCenteredQuickTextY(float targetCenterY, const TextMetricsF& tm0, float scale) noexcept {
+        const float s = (scale > 0.5f) ? scale : 0.5f;
+        const float ascentPhys = tm0.baselineY * s;
+        const float baseRow0 = std::round(ascentPhys);
+        const float desiredShiftPhys = std::round((targetCenterY - tm0.inkRect.centerY()) * s);
+        return (baseRow0 + desiredShiftPhys - ascentPhys) / s;
+    }
 
     // Official FL Studio Section Title (upright condensed uppercase like Ogun "TIMBRE", "UNISON )(", "FILTER")
     void DrawFLSectionTitle(
@@ -318,7 +338,8 @@ namespace fwt::ui::FLWidgets {
         WavetablePreviewShaperFn postShaperFn = nullptr,
         const void* postShaperCtx = nullptr,
         const WaveGraphParts* parts = nullptr,
-        const VfxGraphTheme* graphTheme = nullptr);
+        const VfxGraphTheme* graphTheme = nullptr,
+        float carrierPitchSemis = 0.0f);
 
     // Authentic FL Studio #212830 Gridded Unison Voice Graph (styled like Ogun UNISON )( & Fruity Envelope Controller)
     void DrawFLUnisonGraph(
@@ -494,10 +515,46 @@ namespace fwt::ui::FLWidgets {
         int selectedBand,
         bool showInputCurtain = true);
 
+    struct SubLayerPartSpec {
+        bool hidden = false;
+        int z = 0;
+        float offsetX = 0.0f;
+        float offsetY = 0.0f;
+        float scale = 1.0f;
+        float cornerRadius = -1.0f;
+        Color color = 0;
+        Color bgColor = 0;
+        Color borderColor = 0;
+        bool hasFont = false;
+        QuickFontStyle font{QuickFontFace::OpenSansCondLight, 9.5f, 1.0f, 0.50f, 0.0f, 0.45f};
+        float textOpacity = 1.0f;
+    };
+
+    struct PhatMonitorStyle {
+        enum PartId : int {
+            Surface = 0, GridLines, ZeroLine, ScaleLabels, Traces, Count
+        };
+        SubLayerPartSpec parts[Count]{
+            {false, 0}, {false, 1}, {false, 2}, {false, 3}, {false, 4}
+        };
+        bool hasCustomZ = false;
+    };
+
+    struct WrapDistScopeStyle {
+        enum PartId : int {
+            Surface = 0, Grid, Watermark, Curve, Count
+        };
+        SubLayerPartSpec parts[Count]{
+            {false, 0}, {false, 1}, {false, 2}, {false, 3}
+        };
+        bool hasCustomZ = false;
+    };
+
     // Panoramic Fruity Limiter / Maximus Dual-Zone Real-Time Monitor (always visible above OTT deck in v0.1.6!)
     void DrawFLPhatPanoramicMonitorStaticBg(
         VectorCanvas& c,
-        const RectI& bounds);
+        const RectI& bounds,
+        const PhatMonitorStyle* style = nullptr);
 
     void DrawFLPhatPanoramicMonitor(
         VectorCanvas& c,
@@ -506,7 +563,8 @@ namespace fwt::ui::FLWidgets {
         const dsp::PhatMonitorFrame* monitorFrames,
         int monitorCount,
         const PhatVisFlags& visFlags = {},
-        bool skipStaticBg = false);
+        bool skipStaticBg = false,
+        const PhatMonitorStyle* style = nullptr);
 
     // 1:1 Ableton OTT Simultaneous 3-Band Below/Above Matrix (with Below, Bar, Above & Att/Rel interactive columns)
     struct OttMatrixGeometry {
@@ -525,13 +583,22 @@ namespace fwt::ui::FLWidgets {
     OttMatrixGeometry ComputeOttMatrixGeometry(const RectI& bounds) noexcept;
 
     struct PhatOttMatrixStyle {
+        enum PartId : int {
+            Surface = 0, HeaderStrip, GridLines, ColHeaders, LegendDots, Ruler,
+            BarsTrack, BoostBadge, BelowValues, AboveValues, AttRelValues, Count
+        };
         std::string colHeaders[4]{"BELOW", "UPWARD  /  DOWNWARD", "ABOVE", "ATT / REL"};
-        float headerFontSize = 10.0f;
-        float valueFontSize  = 11.0f;
-        float subFontSize    = 10.5f;
+        float headerFontSize = 9.5f;
+        float valueFontSize  = 10.5f;
+        float subFontSize    = 9.5f;
         Color upwardColor    = MaximusTheme::kArcCompHover;
         Color downwardColor  = MaximusTheme::kArcSatHover;
         Color gainBarColor   = 0xE688EC3Cu;
+        SubLayerPartSpec parts[Count]{
+            {false, 0}, {false, 1}, {false, 2}, {false, 3}, {false, 4}, {false, 5},
+            {false, 6}, {false, 7}, {false, 8}, {false, 9}, {false, 10}
+        };
+        bool hasCustomZ = false;
     };
 
     void DrawFLPhatOttMatrixStaticBg(

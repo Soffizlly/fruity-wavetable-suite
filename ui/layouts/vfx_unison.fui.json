@@ -6,6 +6,20 @@
   "interiorLayers": true,
   "widgets": [
     {
+      "id": "top_tab_strip",
+      "type": "fl.panel",
+      "rect": [0, 0, 500, 38],
+      "color": "@tabStripBg",
+      "cursor": "Arrow",
+      "z": 0,
+      "group": "chassis",
+      "props": {
+        "flatFill": true,
+        "innerBevel": false,
+        "cornerRadius": 0.0
+      }
+    },
+    {
       "id": "toolbar_strip",
       "type": "fl.panel",
       "rect": [8, 38, 484, 398],
@@ -52,7 +66,7 @@
     {
       "id": "stereo_panel",
       "type": "fl.panel",
-      "rect": [18, 260, 228, 168],
+      "rect": [18, 260, 228, 166],
       "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
@@ -67,7 +81,7 @@
     {
       "id": "motion_panel",
       "type": "fl.panel",
-      "rect": [254, 260, 228, 168],
+      "rect": [254, 260, 228, 166],
       "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
@@ -82,8 +96,8 @@
     {
       "id": "lbl_cable",
       "type": "fl.text",
-      "pos": [10, 12],
-      "label": "Out",
+      "pos": [7, 11],
+      "label": "Link",
       "color": "@textLabel",
       "cursor": "Arrow",
       "z": 5,
@@ -101,7 +115,7 @@
     {
       "id": "lbl_stack",
       "type": "fl.text",
-      "pos": [156, 12],
+      "pos": [180, 11],
       "label": "Stack",
       "color": "@textLabel",
       "cursor": "Arrow",
@@ -120,7 +134,7 @@
     {
       "id": "lbl_mode",
       "type": "fl.text",
-      "pos": [296, 12],
+      "pos": [341, 11],
       "label": "Mode",
       "color": "@textLabel",
       "cursor": "Arrow",
@@ -139,7 +153,7 @@
     {
       "id": "title_unison",
       "type": "fl.sectionTitle",
-      "pos": [26, 53],
+      "pos": [26, 54],
       "label": "Unison",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -147,8 +161,8 @@
       "group": "core",
       "props": {
         "fontFace": "SegoeUI",
-        "fontSize": 11.0,
-        "fontWeight": 0.45,
+        "fontSize": 12.0,
+        "fontWeight": 0.40,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -158,7 +172,7 @@
     {
       "id": "title_stereo",
       "type": "fl.sectionTitle",
-      "pos": [26, 265],
+      "pos": [26, 266],
       "label": "Phase & Stereo",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -166,8 +180,8 @@
       "group": "stereo",
       "props": {
         "fontFace": "SegoeUI",
-        "fontSize": 11.0,
-        "fontWeight": 0.45,
+        "fontSize": 12.0,
+        "fontWeight": 0.40,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -177,7 +191,7 @@
     {
       "id": "title_motion",
       "type": "fl.sectionTitle",
-      "pos": [262, 265],
+      "pos": [262, 266],
       "label": "Motion & Filter",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -185,8 +199,8 @@
       "group": "motion",
       "props": {
         "fontFace": "SegoeUI",
-        "fontSize": 11.0,
-        "fontWeight": 0.45,
+        "fontSize": 12.0,
+        "fontWeight": 0.40,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -256,7 +270,7 @@
     {
       "id": "target_drop",
       "type": "fl.dropdown",
-      "rect": [34, 8, 114, 22],
+      "rect": [36, 8, 131, 22],
       "cursor": "Hand",
       "z": 20,
       "group": "topbar",
@@ -275,7 +289,7 @@
     {
       "id": "stack_drop",
       "type": "fl.dropdown",
-      "rect": [192, 8, 96, 22],
+      "rect": [215, 8, 113, 22],
       "bind": { "param": "Unison Stack", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -295,7 +309,7 @@
     {
       "id": "mode_drop",
       "type": "fl.dropdown",
-      "rect": [332, 8, 102, 22],
+      "rect": [379, 8, 113, 22],
       "bind": { "param": "Unison Mode", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -313,29 +327,9 @@
       }
     },
     {
-      "id": "zoom_pill",
-      "type": "fl.pill",
-      "rect": [448, 8, 44, 22],
-      "label": "100%",
-      "cursor": "Hand",
-      "z": 20,
-      "group": "topbar",
-      "props": {
-        "bgColor": "@tabInactiveBg",
-        "borderColor": "#1B2226",
-        "textColor": "#B6C5CB",
-        "cornerRadius": 0.0,
-        "fontFace": "SegoeUI",
-        "fontSize": 11.0,
-        "fontWeight": 0.3,
-        "italic": 0.0,
-        "letterSpacing": 0.1
-      }
-    },
-    {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [424, 464, 66, 18],
+      "rect": [421, 463, 66, 18],
       "label": "Enable",
       "bind": { "param": "Enable Unison", "bipolar": false },
       "cursor": "Hand",
@@ -406,8 +400,8 @@
     {
       "id": "detune_knob",
       "type": "fl.knob",
-      "center": [67, 178],
-      "radius": 14.5,
+      "center": [67, 176],
+      "radius": 13.5,
       "label": "Detune",
       "arcColor": "@accent",
       "bind": { "param": "Unison Detune", "bipolar": false },
@@ -421,8 +415,8 @@
     {
       "id": "blend_knob",
       "type": "fl.knob",
-      "center": [165, 178],
-      "radius": 14.5,
+      "center": [165, 176],
+      "radius": 13.5,
       "label": "Blend",
       "arcColor": "@accent",
       "bind": { "param": "Unison Blend", "bipolar": false },
@@ -436,7 +430,7 @@
     {
       "id": "start_phase_knob",
       "type": "fl.knob",
-      "center": [75, 314],
+      "center": [75, 313],
       "radius": 13.5,
       "label": "Phase",
       "arcColor": "@accent",
@@ -451,7 +445,7 @@
     {
       "id": "phase_scatter_knob",
       "type": "fl.knob",
-      "center": [189, 314],
+      "center": [189, 313],
       "radius": 13.5,
       "label": "Rand",
       "arcColor": "@accent",
@@ -466,7 +460,7 @@
     {
       "id": "width_knob",
       "type": "fl.knob",
-      "center": [75, 386],
+      "center": [75, 378],
       "radius": 13.5,
       "label": "Width",
       "arcColor": "@accent",
@@ -481,7 +475,7 @@
     {
       "id": "pan_fan_knob",
       "type": "fl.knob",
-      "center": [189, 386],
+      "center": [189, 378],
       "radius": 13.5,
       "label": "Pan Fan",
       "arcColor": "@accent",
@@ -496,7 +490,7 @@
     {
       "id": "phase_rand_knob",
       "type": "fl.knob",
-      "center": [311, 314],
+      "center": [311, 313],
       "radius": 13.5,
       "label": "Strum",
       "arcColor": "@accent",
@@ -511,7 +505,7 @@
     {
       "id": "drift_knob",
       "type": "fl.knob",
-      "center": [425, 314],
+      "center": [425, 313],
       "radius": 13.5,
       "label": "Drift",
       "arcColor": "@accent",
@@ -526,7 +520,7 @@
     {
       "id": "warp_spread_knob",
       "type": "fl.knob",
-      "center": [311, 386],
+      "center": [311, 378],
       "radius": 13.5,
       "label": "Mod X",
       "arcColor": "@accent",
@@ -541,7 +535,7 @@
     {
       "id": "wt_pos_spread_knob",
       "type": "fl.knob",
-      "center": [425, 386],
+      "center": [425, 378],
       "radius": 13.5,
       "label": "Mod Y",
       "arcColor": "@accent",
