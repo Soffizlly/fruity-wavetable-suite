@@ -190,7 +190,7 @@
     {
       "id": "center_island",
       "type": "fl.panel",
-      "rect": [231, 169, 316, 226],
+      "rect": [230, 164, 316, 228],
       "color": "@centerIsland",
       "cursor": "Arrow",
       "z": 2,
@@ -214,7 +214,7 @@
     {
       "id": "active_bevel",
       "type": "fl.panel",
-      "rect": [8, 354, 72, 26],
+      "rect": [20, 368, 53, 18],
       "color": "@activeBevel",
       "cursor": "Arrow",
       "z": 2,
@@ -238,7 +238,7 @@
     {
       "id": "toolbar_sep",
       "type": "fl.divider",
-      "rect": [52, 128, 1, 14],
+      "rect": [88, 128, 1, 14],
       "color": "#3B4449",
       "cursor": "Arrow",
       "z": 4,
@@ -250,7 +250,7 @@
     {
       "id": "hdr_sidechain",
       "type": "fl.sectionTitle",
-      "pos": [46.75, 146.38],
+      "pos": [46.5, 147],
       "label": "SIDECHAIN",
       "color": "@sectionHeaderText",
       "cursor": "Arrow",
@@ -264,7 +264,7 @@
     {
       "id": "hdr_split_input",
       "type": "fl.sectionTitle",
-      "pos": [158.75, 146.38],
+      "pos": [159, 147],
       "label": "SPLIT & INPUT",
       "color": "@sectionHeaderText",
       "cursor": "Arrow",
@@ -278,7 +278,7 @@
     {
       "id": "hdr_dynamics",
       "type": "fl.sectionTitle",
-      "pos": [388.67, 146.38],
+      "pos": [388.5, 147],
       "label": "DYNAMICS",
       "color": "@sectionHeaderText",
       "cursor": "Arrow",
@@ -292,7 +292,7 @@
     {
       "id": "hdr_output",
       "type": "fl.sectionTitle",
-      "pos": [582.62, 146.38],
+      "pos": [582.5, 147],
       "label": "OUTPUT",
       "color": "@sectionHeaderText",
       "cursor": "Arrow",
@@ -306,7 +306,7 @@
     {
       "id": "hdr_master",
       "type": "fl.sectionTitle",
-      "pos": [676.12, 146.38],
+      "pos": [676, 147],
       "label": "MASTER",
       "color": "@sectionHeaderText",
       "cursor": "Arrow",
@@ -320,7 +320,7 @@
     {
       "id": "lbl_source",
       "type": "fl.text",
-      "pos": [44, 195],
+      "pos": [45.38, 165.5],
       "label": "SOURCE",
       "color": "@labelText",
       "cursor": "Arrow",
@@ -348,7 +348,7 @@
     {
       "id": "version_corner",
       "type": "fl.versionCorner",
-      "pos": [44, 385],
+      "pos": [618, 388.5],
       "color": "@versionText",
       "cursor": "Arrow",
       "z": 5,
@@ -369,7 +369,7 @@
     {
       "id": "dynamics_matrix",
       "type": "mbd.ottMatrix",
-      "rect": [236, 176, 306, 190],
+      "rect": [236, 172, 306, 190],
       "cursor": "SizeNS",
       "z": 10,
       "group": "dynamics",
@@ -386,20 +386,39 @@
         "upwardColor": "#64BACE",
         "downwardColor": "#F77BA3",
         "gainBarColor": "#FF75D998"
+      },
+      "parts": {
+        "surface": {
+          "hidden": false
+        },
+        "header_strip": {
+          "hidden": false
+        },
+        "grid_lines": {
+          "hidden": false
+        },
+        "col_headers": {
+          "hidden": false,
+          "offsetX": 0.0,
+          "offsetY": -2.0
+        }
       }
     },
     {
       "id": "opt_menu_btn",
       "type": "fl.toolbarIconBtn",
-      "rect": [6, 127, 20, 16],
+      "rect": [16, 127, 20, 16],
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "props": {
+        "fontSize": 25.0
+      }
     },
     {
       "id": "freeze_btn",
       "type": "fl.toolbarIconBtn",
-      "rect": [28, 127, 20, 16],
+      "rect": [58, 127, 20, 16],
       "cursor": "Hand",
       "z": 20,
       "group": "topbar"
@@ -407,58 +426,108 @@
     {
       "id": "vis_in_btn",
       "type": "fl.toolbarIconBtn",
-      "rect": [57, 127, 20, 16],
+      "rect": [95, 128, 20, 16],
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "parts": {
+        "icon": {
+          "scale": 1.159999966621399,
+          "offsetX": 4.470348358154297e-06,
+          "offsetY": -0.8750052452087402
+        }
+      }
     },
     {
       "id": "vis_out_btn",
       "type": "fl.toolbarIconBtn",
-      "rect": [79, 127, 20, 16],
+      "rect": [114, 127, 20, 16],
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "props": {
+        "fontSize": 23.0
+      },
+      "parts": {
+        "icon": {
+          "offsetX": -0.125,
+          "offsetY": 0.125,
+          "scale": 1.940000057220459
+        }
+      }
     },
     {
       "id": "vis_ana_btn",
       "type": "fl.toolbarIconBtn",
-      "rect": [101, 127, 20, 16],
+      "rect": [134, 127, 20, 16],
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "props": {
+        "fontSize": 25.0
+      },
+      "parts": {
+        "icon": {
+          "offsetX": 0.0,
+          "offsetY": 0.0
+        }
+      }
     },
     {
       "id": "vis_all_btn",
       "type": "fl.toolbarIconBtn",
-      "rect": [123, 127, 20, 16],
+      "rect": [154, 127, 20, 16],
       "cursor": "Hand",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "props": {
+        "fontSize": 25.0
+      }
     },
     {
       "id": "speed_slider",
       "type": "mbd.speedSlider",
-      "rect": [646, 128, 88, 14],
+      "rect": [648, 128, 87, 14],
       "cursor": "SizeWE",
       "z": 20,
-      "group": "topbar"
+      "group": "topbar",
+      "parts": {
+        "label": {
+          "offsetX": 1.1249818801879883,
+          "offsetY": -0.12498880177736282,
+          "hidden": false
+        },
+        "thumb": {
+          "offsetX": 0.0,
+          "offsetY": 0.0
+        }
+      }
     },
     {
       "id": "ext_sc_check",
       "type": "fl.checkbox",
-      "rect": [11, 171, 43, 18],
+      "rect": [8, 312, 43, 18],
       "label": "EXT",
       "arcColor": "@arcCompHover",
       "bind": { "param": "External Sidechain", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
-      "group": "sidechain"
+      "group": "sidechain",
+      "parts": {
+        "label": {
+          "offsetX": 4.0,
+          "offsetY": 24.0
+        },
+        "led": {
+          "offsetX": 3.899998664855957,
+          "offsetY": 24.000022888183594
+        }
+      }
     },
     {
       "id": "sc_listen_btn",
       "type": "fl.circleBtn",
-      "rect": [55, 170, 20, 20],
+      "rect": [52, 335, 20, 20],
       "bind": { "param": "Sidechain Listen", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -467,7 +536,7 @@
     {
       "id": "sc_digi_wheel",
       "type": "fl.digiWheel",
-      "rect": [10, 209, 68, 20],
+      "rect": [12, 181, 68, 20],
       "cursor": "SizeNS",
       "z": 20,
       "group": "sidechain"
@@ -475,7 +544,7 @@
     {
       "id": "sc_gain_knob",
       "type": "fl.knob.maximus",
-      "center": [44, 256],
+      "center": [46.5, 228.5],
       "radius": 18,
       "label": "SC GAIN",
       "arcColor": "@arcPre",
@@ -487,7 +556,7 @@
     {
       "id": "sc_mix_knob",
       "type": "fl.knob.maximus",
-      "center": [44, 316],
+      "center": [46.5, 293],
       "radius": 18,
       "label": "SC MIX",
       "arcColor": "@arcSteel",
@@ -499,7 +568,7 @@
     {
       "id": "enable_check",
       "type": "fl.checkbox",
-      "rect": [19, 358, 50, 18],
+      "rect": [22, 368, 50, 18],
       "label": "ENABLE",
       "arcColor": "@bandMasterTrace",
       "bind": { "param": "Enable Multiband Dynamics", "bipolar": false },
@@ -510,7 +579,7 @@
     {
       "id": "high_state_tile",
       "type": "mbd.bandTile",
-      "rect": [98, 198, 48, 22],
+      "rect": [101, 183, 48, 22],
       "label": "HIGH",
       "color": "@bandHighLed",
       "bind": { "param": "High Band State", "bipolar": false },
@@ -521,7 +590,7 @@
     {
       "id": "high_solo_tile",
       "type": "mbd.soloTile",
-      "rect": [147, 198, 18, 22],
+      "rect": [150, 183, 18, 22],
       "bind": { "param": "High Solo", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -530,7 +599,7 @@
     {
       "id": "high_split_arrows",
       "type": "mbd.splitArrows",
-      "rect": [128, 222, 7, 30],
+      "rect": [130, 211, 7, 30],
       "color": "#849398",
       "cursor": "Arrow",
       "z": 15,
@@ -539,7 +608,7 @@
     {
       "id": "high_split_digi",
       "type": "fl.digiWheel",
-      "rect": [98, 227, 67, 20],
+      "rect": [100, 216, 67, 20],
       "bind": { "param": "High Crossover Freq", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
@@ -548,7 +617,7 @@
     {
       "id": "mid_state_tile",
       "type": "mbd.bandTile",
-      "rect": [98, 254, 48, 22],
+      "rect": [100, 247, 48, 22],
       "label": "MID",
       "color": "@bandMidLed",
       "bind": { "param": "Mid Band State", "bipolar": false },
@@ -559,7 +628,7 @@
     {
       "id": "mid_solo_tile",
       "type": "mbd.soloTile",
-      "rect": [147, 254, 18, 22],
+      "rect": [149, 247, 18, 22],
       "bind": { "param": "Mid Solo", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -568,7 +637,7 @@
     {
       "id": "low_split_arrows",
       "type": "mbd.splitArrows",
-      "rect": [128, 278, 7, 30],
+      "rect": [130, 274, 7, 30],
       "color": "#849398",
       "cursor": "Arrow",
       "z": 15,
@@ -577,7 +646,7 @@
     {
       "id": "low_split_digi",
       "type": "fl.digiWheel",
-      "rect": [98, 283, 67, 20],
+      "rect": [100, 279, 67, 20],
       "bind": { "param": "Low Crossover Freq", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
@@ -586,7 +655,7 @@
     {
       "id": "low_state_tile",
       "type": "mbd.bandTile",
-      "rect": [98, 310, 48, 22],
+      "rect": [101, 309, 48, 22],
       "label": "LOW",
       "color": "@bandLowLed",
       "bind": { "param": "Low Band State", "bipolar": false },
@@ -597,7 +666,7 @@
     {
       "id": "low_solo_tile",
       "type": "mbd.soloTile",
-      "rect": [147, 310, 18, 22],
+      "rect": [150, 309, 18, 22],
       "bind": { "param": "Low Solo", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -606,7 +675,7 @@
     {
       "id": "high_in_knob",
       "type": "fl.knob.maximus",
-      "center": [198, 206],
+      "center": [197, 194],
       "radius": 18,
       "arcColor": "@arcPre",
       "bind": { "param": "High Input Gain", "bipolar": true },
@@ -617,7 +686,7 @@
     {
       "id": "mid_in_knob",
       "type": "fl.knob.maximus",
-      "center": [198, 263],
+      "center": [197, 258],
       "radius": 18,
       "arcColor": "@arcPre",
       "bind": { "param": "Mid Input Gain", "bipolar": true },
@@ -628,7 +697,7 @@
     {
       "id": "low_in_knob",
       "type": "fl.knob.maximus",
-      "center": [198, 320],
+      "center": [197, 320],
       "radius": 18,
       "arcColor": "@arcPre",
       "bind": { "param": "Low Input Gain", "bipolar": true },
@@ -639,7 +708,7 @@
     {
       "id": "knee_switch",
       "type": "fl.switchSelector",
-      "rect": [107, 366, 54, 28],
+      "rect": [107, 364, 54, 28],
       "label": "SOFT|HARD",
       "bind": { "param": "Soft Knee", "bipolar": false },
       "cursor": "Hand",
@@ -655,7 +724,7 @@
     {
       "id": "rms_switch",
       "type": "fl.switchSelector",
-      "rect": [169, 366, 54, 28],
+      "rect": [169, 364, 54, 28],
       "label": "RMS|PEAK",
       "bind": { "param": "Detector Mode", "bipolar": false },
       "cursor": "Hand",
@@ -671,7 +740,7 @@
     {
       "id": "slope_tabs",
       "type": "fl.panelTabs",
-      "rect": [236, 370, 108, 20],
+      "rect": [236, 367, 108, 20],
       "label": "12dB|24dB|48dB",
       "bind": { "param": "Crossover Slope", "bipolar": false },
       "cursor": "Hand",
@@ -688,7 +757,7 @@
     {
       "id": "lin_circle_btn",
       "type": "fl.circleBtn",
-      "rect": [357, 370, 20, 20],
+      "rect": [357, 367, 20, 20],
       "label": "LIN",
       "bind": { "param": "Linear Phase", "bipolar": false },
       "cursor": "Hand",
@@ -698,7 +767,7 @@
     {
       "id": "ceil_check",
       "type": "fl.checkbox",
-      "rect": [389, 371, 56, 18],
+      "rect": [390, 368, 56, 18],
       "label": "0dB CEIL",
       "arcColor": "@arcLimitHover",
       "bind": { "param": "0dB Soft Ceiling", "bipolar": false },
@@ -709,7 +778,7 @@
     {
       "id": "preset_badge",
       "type": "fl.dropdown",
-      "rect": [456, 370, 86, 20],
+      "rect": [456, 367, 86, 20],
       "cursor": "Hand",
       "z": 20,
       "group": "dynamics"
@@ -717,7 +786,7 @@
     {
       "id": "high_out_knob",
       "type": "fl.knob.maximus",
-      "center": [585, 206],
+      "center": [583, 194],
       "radius": 18,
       "arcColor": "@arcPost",
       "bind": { "param": "High Output Gain", "bipolar": true },
@@ -728,7 +797,7 @@
     {
       "id": "mid_out_knob",
       "type": "fl.knob.maximus",
-      "center": [585, 263],
+      "center": [583, 258],
       "radius": 18,
       "arcColor": "@arcPost",
       "bind": { "param": "Mid Output Gain", "bipolar": true },
@@ -739,7 +808,7 @@
     {
       "id": "low_out_knob",
       "type": "fl.knob.maximus",
-      "center": [585, 320],
+      "center": [583, 320],
       "radius": 18,
       "arcColor": "@arcPost",
       "bind": { "param": "Low Output Gain", "bipolar": true },
@@ -750,7 +819,7 @@
     {
       "id": "link_check",
       "type": "fl.checkbox",
-      "rect": [566, 371, 38, 18],
+      "rect": [565, 371, 38, 18],
       "label": "LINK",
       "arcColor": "@arcPostHover",
       "cursor": "Hand",
@@ -838,11 +907,18 @@
     {
       "id": "mix_digi_wheel",
       "type": "fl.digiWheel",
-      "rect": [647, 370, 40, 20],
+      "rect": [647, 369, 40, 20],
       "bind": { "param": "Parallel LMH Mix", "bipolar": false },
       "cursor": "SizeNS",
       "z": 20,
-      "group": "master"
+      "group": "master",
+      "parts": {
+        "label": {
+          "fontSize": 9.600000381469727,
+          "offsetX": 1.7499713897705078,
+          "offsetY": -0.12501272559165955
+        }
+      }
     },
     {
       "id": "store_circle_btn",

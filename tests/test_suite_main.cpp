@@ -59,6 +59,15 @@ int gFailures = 0;
         }                                                                          \
     } while (0)
 
+// Layout authors can move Enable. Test the actual control at both viewport sizes.
+fwt::ui::RectI dynamicsEnableRect() {
+    namespace layout = fwt::ui::layout;
+    const auto parsed = layout::parseLayoutJson(layout::embedded::kLayout_fruity_phat);
+    const auto* widget = parsed.value.findWidget("enable_check");
+    CHECK(parsed.ok && widget != nullptr, "Multiband Dynamics must expose Enable");
+    return widget ? widget->rect : fwt::ui::RectI{};
+}
+
 struct StereoFrame {
     float ch[2]{0.0f, 0.0f};
 };
@@ -1569,7 +1578,8 @@ void renderAndVerifyHighDpiVectorScreenshots() {
 
     CHECK(mbd.onQueryCursor(648, 194) == fwt::ui::CursorKind::SizeNS, "Multiband Dynamics AMOUNT knob must show SizeNS cursor");
     CHECK(mbd.onQueryCursor(350, 200) == fwt::ui::CursorKind::SizeWE, "Multiband Dynamics threshold bar must show SizeWE horizontal cursor");
-    CHECK(mbd.onQueryCursor(40, 366)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics ENABLE control must show Hand cursor");
+    const auto enable = dynamicsEnableRect();
+    CHECK(mbd.onQueryCursor(enable.x + enable.w / 2, enable.y + enable.h / 2)  == fwt::ui::CursorKind::Hand,   "Multiband Dynamics ENABLE control must show Hand cursor");
     CHECK(mbd.onQueryCursor(705, 134) == fwt::ui::CursorKind::SizeWE, "Multiband Dynamics right-aligned SPEED slider must show SizeWE cursor");
 
     // Strict FL Orange / Slate color coherence audit on Legacy Unison
@@ -2677,8 +2687,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.53", "VersionNumber must be 0.1.53");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.53 beta", "VersionDisplay must be v0.1.53 beta");
+    CHECK(std::string(core::kVersionNumber) == "0.1.54", "VersionNumber must be 0.1.54");
+    CHECK(std::string(core::kVersionDisplay) == "v0.1.54 beta", "VersionDisplay must be v0.1.54 beta");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3733,7 +3743,8 @@ void testResponsiveVectorialResizingV0142() {
           "Maximized MBD amount_knob must respond to SizeNS hover at anchored bottom-right coords");
     CHECK(mbd.onQueryCursor(642 + 540 + 40, 129 + 320 + 6) == fwt::ui::CursorKind::SizeWE,
           "Horizontal Maximus SPEED slider must show SizeWE cursor");
-    CHECK(mbd.onQueryCursor(13 + 20, 358 + 320 + 8) == fwt::ui::CursorKind::Hand,
+    const auto enable = dynamicsEnableRect();
+    CHECK(mbd.onQueryCursor(enable.x + enable.w / 2, enable.y + enable.h / 2 + 320) == fwt::ui::CursorKind::Hand,
           "Maximized MBD enable_check must stay clickable at bottom-left anchor");
 
     mbd.onViewportResized(740, 400);
