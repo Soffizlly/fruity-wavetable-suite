@@ -1106,12 +1106,12 @@ void DrawFLWavetableGraph(
 
             const float cx = inner.centerX();
             float cy = inner.centerY();
-            const float padX = std::clamp(static_cast<float>(inner.w) * 0.065f, 18.0f, 40.0f);
-            const float padY = std::clamp(static_cast<float>(inner.h) * 0.095f, 18.0f, 36.0f);
+            const float padX = std::clamp(static_cast<float>(inner.w) * 0.035f, 10.0f, 30.0f);
+            const float padY = std::clamp(static_cast<float>(inner.h) * 0.06f, 8.0f, 22.0f);
             const float halfW = std::max(24.0f, static_cast<float>(inner.w) * 0.5f - padX);
             const float halfH = std::max(20.0f, static_cast<float>(inner.h) * 0.5f - padY);
             const float scaleY = halfH / kYMax;
-            const float scaleX = std::min(halfW / kXMax, scaleY * 1.80f);
+            const float scaleX = std::min(halfW / kXMax, scaleY * 2.30f);
 
             const bool useSmoothDisplay = !(previewWarp.enabled &&
                 (previewWarp.fmSelf > 1e-4f || previewWarp.hasExternalFrom || previewWarp.sync > 0.1f));
@@ -1183,7 +1183,7 @@ void DrawFLWavetableGraph(
                 pt.y += shiftY;
             }
 
-            const Color baseTint  = LerpColor(gBg, gAccent, useTheme ? 0.52f : 0.48f);
+            const Color baseTint  = LerpColor(gBg, gAccent, useTheme ? 0.28f : 0.24f);
             const Color cliffTint = LerpColor(gBg, gAccentBright, useTheme ? 0.68f : 0.64f);
 
             for (int sz = 0; sz < kSlicesZ - 1; ++sz) {
@@ -1201,13 +1201,19 @@ void DrawFLWavetableGraph(
                     const float dAdz = (a01 + a11 - a00 - a10) * 0.5f * 14.0f;
                     const float slopeMag = std::hypot(dAdz, dAdu);
                     const float slopeMix = std::clamp(slopeMag / (1.0f + slopeMag), 0.0f, 1.0f) * 0.65f;
-                    const uint8_t alpha = static_cast<uint8_t>(std::clamp((68.0f + 30.0f * slopeMix) * depthFade, 40.0f, 114.0f));
+                    const uint8_t alpha = static_cast<uint8_t>(std::clamp((32.0f + 27.0f * slopeMix) * depthFade, 24.0f, 64.0f));
                     quadColors[qRow + static_cast<size_t>(i)] = WithAlpha(LerpColor(baseTint, cliffTint, slopeMix), alpha);
                 }
             }
 
             // 1. Watertight 4x-RGSS smooth translucent 3D ribbon surface (pure clean Vital glass edges, zero dotted rim!)
             c.fillTranslucent3DSurface(gridPts.data(), quadColors.data(), kSlicesZ, kPtsU);
+
+            // Sparse cross-sections reveal the table depth without obscuring the active wave.
+            for (int z = 0; z < kSlicesZ; z += 6) {
+                c.drawPolylineAA(gridPts.data() + z * kPtsU, kPtsU, 0.7f, WithAlpha(gAccentBright, 0x38));
+            }
+            c.drawPolylineAA(gridPts.data() + (kSlicesZ - 1) * kPtsU, kPtsU, 0.9f, WithAlpha(gAccentBright, 0x78));
 
             // 2. Crisp bright active WT Pos slice on top (+ optional subtle unison spread ghost slices)
             const float clampedWtPos = std::clamp(wtPos, 0.0f, 1.0f);
@@ -1245,8 +1251,8 @@ void DrawFLWavetableGraph(
 
                 std::array<PointF, kActPts> actPts{};
                 buildActiveCurve(clampedWtPos, previewWarp, actPts);
-                c.drawPolylineAA(actPts.data(), kActPts, 3.6f, WithAlpha(actGlowCol, 0x36));
-                c.drawPolylineAA(actPts.data(), kActPts, 2.0f, actCoreCol);
+                c.drawPolylineAA(actPts.data(), kActPts, 2.6f, WithAlpha(actGlowCol, 0x30));
+                c.drawPolylineAA(actPts.data(), kActPts, 1.5f, LerpColor(actCoreCol, 0xFFFFFFFFu, 0.28f));
             }
 
             // 3. Compact frame readout box at bottom-right (preserved sub-parts: frame_box & frame_number)
@@ -2629,6 +2635,13 @@ void drawOttMatrixPart(
                 if (end > start) {
                     c.fillRect(start, box.y + 1, end - start, box.h - 2, WithAlpha(color, opacity));
                 }
+                // Subdivide each region in output dB, keeping the shared ruler in input dB.
+                const float ratio = std::max(0.08f, std::abs(1.0f - slope));
+                const float spacing = std::max(4.0f, gm.barW * 0.125f * ratio);
+                for (float x = slope == 0.0f ? static_cast<float>(end - start) : spacing; x < end - start; x += spacing) {
+                    const int line = edge + (below ? -1 : 1) * static_cast<int>(std::lround(x));
+                    c.fillRect(line, box.y + 1, 1, box.h - 2, WithAlpha(color, 0x38));
+                }
                 const Color boundary = muted ? color : (below ? ms.upwardColor : ms.downwardColor);
                 c.fillRect(edge, box.y + 1, 1, box.h - 2, WithAlpha(boundary, 0xAB));
                 c.fillRect(edge, below ? box.y + 1 : box.bottom() - 4, 1, 3, boundary);
@@ -2638,23 +2651,23 @@ void drawOttMatrixPart(
 
             if (bp.state != dsp::PhatBandState::On || !params.enabled) continue;
             const int top = box.y + (box.h >= 29 ? 16 : 2);
-            const int height = std::max(2, (box.bottom() - top - 5) / 2);
+            const int height = std::clamp((box.bottom() - top - 5) / 2, 2, 5);
             const float action = meters.bandActionDb[b];
             for (int ch = 0; ch < 2; ++ch) {
                 const float input = meters.bandInputDb[b][ch];
                 if (input <= -80.0f) continue;
-                const int y = top + ch * (height + 2);
+                const int y = top + ch * (height + 3);
                 const int end = std::clamp(static_cast<int>(std::lround(dbToBarX(input))),
                                            box.x + 1, box.right() - 1);
                 const int result = std::clamp(static_cast<int>(std::lround(dbToBarX(input + action))),
                                               box.x + 1, box.right() - 1);
-                c.fillRect(box.x + 1, y, end - box.x - 1, height, 0xFF7A929Bu);
+                c.fillRect(box.x + 1, y, end - box.x - 1, height, 0xFF78949Fu);
                 if (end != result) {
                     c.fillRect(std::min(end, result), y, std::abs(end - result), height,
                                action > 0.0f ? ms.gainBarColor : ms.downwardColor);
                 }
                 // The white cap always marks the input, even on a gain increase.
-                c.fillRect(end - 1, y - 1, 2, height + 2, 0xFFF0FCFEu);
+                c.fillRect(end, y - 1, 1, height + 2, 0xFFF0FCFEu);
             }
         }
         c.resetClip();

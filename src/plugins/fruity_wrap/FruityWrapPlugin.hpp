@@ -60,8 +60,8 @@ inline constexpr uint64_t kModFromSidechainAudioUid = 0xFFFFFFFFFFFFFFFEULL;
 
 class FruityWrapPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth  = 560;
-    static constexpr int kEditorHeight = 560;
+    static constexpr int kEditorWidth  = 468;
+    static constexpr int kEditorHeight = 410;
     static constexpr int kNumPolarizableKnobs = 5; // Bend, Formant, Asym, Bias, Tone
 
     FruityWrapPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);

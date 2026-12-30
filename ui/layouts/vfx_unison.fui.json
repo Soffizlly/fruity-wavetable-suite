@@ -1,14 +1,14 @@
 {
   "schema": "fui-layout/1",
   "plugin": "vfx_unison",
-  "canvas": { "w": 500, "h": 500 },
+  "canvas": { "w": 444, "h": 388 },
   "theme": "fl_vfx",
   "interiorLayers": true,
   "widgets": [
     {
       "id": "top_tab_strip",
       "type": "fl.panel",
-      "rect": [0, 0, 500, 38],
+      "rect": [0, 0, 444, 38],
       "color": "@tabStripBg",
       "cursor": "Arrow",
       "z": 0,
@@ -22,7 +22,7 @@
     {
       "id": "toolbar_strip",
       "type": "fl.panel",
-      "rect": [8, 38, 484, 398],
+      "rect": [8, 38, 428, 286],
       "color": "@panelToolbar",
       "cursor": "Arrow",
       "z": 0,
@@ -37,7 +37,7 @@
     {
       "id": "vfx_footer_strip",
       "type": "fl.panel",
-      "rect": [0, 444, 500, 56],
+      "rect": [0, 332, 444, 56],
       "color": "@vfxFooterBg",
       "cursor": "Arrow",
       "z": 0,
@@ -51,7 +51,7 @@
     {
       "id": "core_panel",
       "type": "fl.panel",
-      "rect": [18, 48, 196, 204],
+      "rect": [12, 44, 180, 144],
       "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
@@ -66,7 +66,7 @@
     {
       "id": "stereo_panel",
       "type": "fl.panel",
-      "rect": [18, 260, 228, 166],
+      "rect": [12, 194, 207, 130],
       "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
@@ -81,7 +81,7 @@
     {
       "id": "motion_panel",
       "type": "fl.panel",
-      "rect": [254, 260, 228, 166],
+      "rect": [225, 194, 207, 130],
       "color": "@panelCard",
       "cursor": "Arrow",
       "z": 1,
@@ -115,7 +115,7 @@
     {
       "id": "lbl_stack",
       "type": "fl.text",
-      "pos": [180, 11],
+      "pos": [148, 11],
       "label": "Stack",
       "color": "@textLabel",
       "cursor": "Arrow",
@@ -134,7 +134,7 @@
     {
       "id": "lbl_mode",
       "type": "fl.text",
-      "pos": [341, 11],
+      "pos": [287, 11],
       "label": "Mode",
       "color": "@textLabel",
       "cursor": "Arrow",
@@ -153,7 +153,7 @@
     {
       "id": "title_unison",
       "type": "fl.sectionTitle",
-      "pos": [26, 54],
+      "pos": [19, 48],
       "label": "Unison",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -172,7 +172,7 @@
     {
       "id": "title_stereo",
       "type": "fl.sectionTitle",
-      "pos": [26, 266],
+      "pos": [19, 198],
       "label": "Phase & Stereo",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -191,7 +191,7 @@
     {
       "id": "title_motion",
       "type": "fl.sectionTitle",
-      "pos": [262, 266],
+      "pos": [232, 198],
       "label": "Motion & Filter",
       "color": "@textSection",
       "cursor": "Arrow",
@@ -210,7 +210,7 @@
     {
       "id": "vfx_brand_vfx",
       "type": "fl.text",
-      "pos": [9.0, 444.0],
+      "pos": [9, 332],
       "label": "VFX",
       "color": "#3F484D",
       "cursor": "Arrow",
@@ -229,7 +229,7 @@
     {
       "id": "vfx_brand_title",
       "type": "fl.text",
-      "pos": [89.0, 470.0],
+      "pos": [89, 358],
       "label": "Unison",
       "color": "#9FA8AD",
       "cursor": "Arrow",
@@ -248,7 +248,7 @@
     {
       "id": "version_corner",
       "type": "fl.versionCorner",
-      "pos": [490, 450],
+      "pos": [434, 338],
       "color": "#5E676E",
       "cursor": "Arrow",
       "z": 5,
@@ -262,7 +262,7 @@
     {
       "id": "voice_graph",
       "type": "uni.voiceGraph",
-      "rect": [222, 48, 260, 204],
+      "rect": [198, 44, 234, 144],
       "cursor": "Arrow",
       "z": 10,
       "group": "core"
@@ -270,7 +270,7 @@
     {
       "id": "target_drop",
       "type": "fl.dropdown",
-      "rect": [36, 8, 131, 22],
+      "rect": [36, 8, 106, 22],
       "cursor": "Hand",
       "z": 20,
       "group": "topbar",
@@ -289,7 +289,7 @@
     {
       "id": "stack_drop",
       "type": "fl.dropdown",
-      "rect": [215, 8, 113, 22],
+      "rect": [183, 8, 98, 22],
       "bind": { "param": "Unison Stack", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -309,7 +309,7 @@
     {
       "id": "mode_drop",
       "type": "fl.dropdown",
-      "rect": [379, 8, 113, 22],
+      "rect": [325, 8, 111, 22],
       "bind": { "param": "Unison Mode", "bipolar": false },
       "cursor": "Hand",
       "z": 20,
@@ -329,7 +329,7 @@
     {
       "id": "enable_hit",
       "type": "fl.checkbox",
-      "rect": [421, 463, 66, 18],
+      "rect": [365, 351, 66, 18],
       "label": "Enable",
       "bind": { "param": "Enable Unison", "bipolar": false },
       "cursor": "Hand",
@@ -349,7 +349,7 @@
     {
       "id": "voices_box",
       "type": "fl.ogunReadout",
-      "rect": [26, 78, 52, 22],
+      "rect": [19, 70, 51, 22],
       "label": "Voices",
       "bind": { "param": "Unison Voices", "bipolar": false },
       "cursor": "SizeNS",
@@ -366,7 +366,7 @@
     {
       "id": "range_box",
       "type": "fl.ogunReadout",
-      "rect": [90, 78, 52, 22],
+      "rect": [76, 70, 51, 22],
       "label": "Range",
       "bind": { "param": "Detune Range", "bipolar": false },
       "cursor": "SizeNS",
@@ -383,7 +383,7 @@
     {
       "id": "mix_box",
       "type": "fl.ogunReadout",
-      "rect": [154, 78, 52, 22],
+      "rect": [133, 70, 51, 22],
       "label": "Level",
       "bind": { "param": "Voice Level", "bipolar": false },
       "cursor": "SizeNS",
@@ -400,7 +400,7 @@
     {
       "id": "detune_knob",
       "type": "fl.knob",
-      "center": [67, 176],
+      "center": [57, 146],
       "radius": 13.5,
       "label": "Detune",
       "arcColor": "@accent",
@@ -415,7 +415,7 @@
     {
       "id": "blend_knob",
       "type": "fl.knob",
-      "center": [165, 176],
+      "center": [147, 146],
       "radius": 13.5,
       "label": "Blend",
       "arcColor": "@accent",
@@ -430,7 +430,7 @@
     {
       "id": "start_phase_knob",
       "type": "fl.knob",
-      "center": [75, 313],
+      "center": [64, 230],
       "radius": 13.5,
       "label": "Phase",
       "arcColor": "@accent",
@@ -445,7 +445,7 @@
     {
       "id": "phase_scatter_knob",
       "type": "fl.knob",
-      "center": [189, 313],
+      "center": [167, 230],
       "radius": 13.5,
       "label": "Rand",
       "arcColor": "@accent",
@@ -460,7 +460,7 @@
     {
       "id": "width_knob",
       "type": "fl.knob",
-      "center": [75, 378],
+      "center": [64, 289],
       "radius": 13.5,
       "label": "Width",
       "arcColor": "@accent",
@@ -475,7 +475,7 @@
     {
       "id": "pan_fan_knob",
       "type": "fl.knob",
-      "center": [189, 378],
+      "center": [167, 289],
       "radius": 13.5,
       "label": "Pan Fan",
       "arcColor": "@accent",
@@ -490,7 +490,7 @@
     {
       "id": "phase_rand_knob",
       "type": "fl.knob",
-      "center": [311, 313],
+      "center": [277, 230],
       "radius": 13.5,
       "label": "Strum",
       "arcColor": "@accent",
@@ -505,7 +505,7 @@
     {
       "id": "drift_knob",
       "type": "fl.knob",
-      "center": [425, 313],
+      "center": [380, 230],
       "radius": 13.5,
       "label": "Drift",
       "arcColor": "@accent",
@@ -520,7 +520,7 @@
     {
       "id": "warp_spread_knob",
       "type": "fl.knob",
-      "center": [311, 378],
+      "center": [277, 289],
       "radius": 13.5,
       "label": "Mod X",
       "arcColor": "@accent",
@@ -535,7 +535,7 @@
     {
       "id": "wt_pos_spread_knob",
       "type": "fl.knob",
-      "center": [425, 378],
+      "center": [380, 289],
       "radius": 13.5,
       "label": "Mod Y",
       "arcColor": "@accent",

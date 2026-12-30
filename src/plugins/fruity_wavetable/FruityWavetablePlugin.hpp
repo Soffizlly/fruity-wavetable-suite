@@ -38,8 +38,8 @@ enum FruityWavetableParamId : int {
 
 class FruityWavetablePlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth = 500;
-    static constexpr int kEditorHeight = 500;
+    static constexpr int kEditorWidth = 444;
+    static constexpr int kEditorHeight = 376;
 
     FruityWavetablePlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
     ~FruityWavetablePlugin() override;

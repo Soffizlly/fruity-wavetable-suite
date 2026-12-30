@@ -383,9 +383,9 @@
         "headerFontSize": 9.5,
         "valueFontSize": 10.5,
         "subFontSize": 9.5,
-        "upwardColor": "#18D4F4",
-        "downwardColor": "#EB558C",
-        "gainBarColor": "#E688EC3C"
+        "upwardColor": "#64BACE",
+        "downwardColor": "#F77BA3",
+        "gainBarColor": "#FF75D998"
       }
     },
     {

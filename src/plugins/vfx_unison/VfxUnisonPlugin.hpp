@@ -40,8 +40,8 @@ enum VfxUnisonParamId : int {
 
 class VfxUnisonPlugin final : public TFruityPlug, public ui::IEditorView {
 public:
-    static constexpr int kEditorWidth     = 500;
-    static constexpr int kEditorHeight    = 500;
+    static constexpr int kEditorWidth     = 444;
+    static constexpr int kEditorHeight    = 388;
     static constexpr int kMaxParentVoices = 64;
 
     VfxUnisonPlugin(TPluginTag hostTag, TFruityPlugHost* plugHost);
