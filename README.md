@@ -1,6 +1,6 @@
-# Fruity Wavetable & Dynamics Suite
+# Fruity Wavetable Suite
 
-Five native plugins for FL Studio on Windows x64 and macOS (Apple silicon and Intel).
+Four native plugins for FL Studio on Windows x64 and macOS (Apple silicon and Intel).
 
 ## Plugins
 
@@ -10,7 +10,6 @@ Five native plugins for FL Studio on Windows x64 and macOS (Apple silicon and In
 | **VFX Warp Distortion** | Shape a linked wavetable with phase warping, FM, AM, RM and distortion. |
 | **VFX Unison** | Spread up to 16 voices across pitch and stereo width. |
 | **Multiband Dynamics** | Control upward and downward compression across three bands in the Mixer or Patcher. The default preset is OTT. |
-| **Fruity Unison (Legacy)** | Stereo unison for projects that use the original effect. |
 
 ## Installation
 
