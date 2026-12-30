@@ -456,6 +456,10 @@ namespace fwt::ui::FLWidgets {
         bool hovered,
         const ControlSurfaceStyle* style = nullptr);
 
+    // A geometric symbol keeps the input indicator independent of font coverage.
+    inline constexpr char kInputPeakBar[] = "input_peak_bar";
+    RectF InputPeakBarBounds(const RectI& rect, const ControlSurfaceStyle* style) noexcept;
+
     // 1:1 Maximus toolbar transparent icon button (renders ILGlyphsEx.ilfont PUA glyph or crisp vector symbol)
     void DrawFLToolbarIconBtn(
         VectorCanvas& c,

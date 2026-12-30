@@ -84,7 +84,7 @@ inline std::string displayValueForReadout(const LayoutDoc& doc, const WidgetSpec
 inline bool resolveToolbarIconSpec(const WidgetSpec& w, std::string& outGlyph, bool& outUseGlyphFont) noexcept {
     if (w.id == "opt_menu_btn") { outGlyph = "\xEF\x81\x9F"; outUseGlyphFont = true; return true; }
     if (w.id == "freeze_btn")   { outGlyph = "\xEF\x81\xBE"; outUseGlyphFont = true; return true; }
-    if (w.id == "vis_in_btn")   { outGlyph = "\xD7\x80";     outUseGlyphFont = false; return true; }
+    if (w.id == "vis_in_btn")   { outGlyph = FLWidgets::kInputPeakBar;     outUseGlyphFont = false; return true; }
     if (w.id == "vis_out_btn")  { outGlyph = "\xEF\x82\x96"; outUseGlyphFont = true; return true; }
     if (w.id == "vis_ana_btn")  { outGlyph = "\xEF\x81\x89"; outUseGlyphFont = true; return true; }
     if (w.id == "vis_all_btn")  { outGlyph = "\xEF\x81\x89"; outUseGlyphFont = true; return true; }
@@ -745,6 +745,9 @@ RectF computeSubPartTightRectF(
             std::string glyph;
             bool useGlyphFont = false;
             resolveToolbarIconSpec(w, glyph, useGlyphFont);
+            if (glyph == FLWidgets::kInputPeakBar) {
+                return FLWidgets::InputPeakBarBounds(w.rect, &cs);
+            }
             const float ox = cs.overridden ? (cs.auxOffsetX != 0.0f ? cs.auxOffsetX : cs.textOffsetX) : 0.0f;
             const float oy = cs.overridden ? (cs.auxOffsetY != 0.0f ? cs.auxOffsetY : cs.textOffsetY) : 0.0f;
             const float sc = cs.overridden ? cs.auxScale : 1.0f;

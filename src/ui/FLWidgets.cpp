@@ -1912,6 +1912,16 @@ void DrawFLCircleBtn(
     }
 }
 
+RectF InputPeakBarBounds(const RectI& rect, const ControlSurfaceStyle* style) noexcept {
+    const bool ov = style && style->overridden;
+    const float ox = ov ? (style->auxOffsetX != 0.0f ? style->auxOffsetX : style->textOffsetX) : 0.0f;
+    const float oy = ov ? (style->auxOffsetY != 0.0f ? style->auxOffsetY : style->textOffsetY) : 0.0f;
+    const float scale = ov ? style->auxScale : 1.0f;
+    const float height = (rect.h <= 17 ? 10.0f : 12.0f) * scale;
+    const float width = 2.0f * scale;
+    return {rect.centerX() + ox - width * 0.5f, rect.centerY() + oy - height * 0.5f, width, height};
+}
+
 void DrawFLToolbarIconBtn(
     VectorCanvas& c,
     const RectI& rect,
@@ -1936,6 +1946,11 @@ void DrawFLToolbarIconBtn(
               : ((ov && style->textColor != 0) ? style->textColor
               : (active ? activeColor : (hovered ? 0xFF94A4AA : 0xFF66747A)));
     col = applyTextOpacity(col, ov ? style->textOpacity : 1.0f);
+    if (utf8Glyph == kInputPeakBar) {
+        const auto bar = InputPeakBarBounds(rect, style);
+        c.fillRoundedRect(bar.x, bar.y, bar.w, bar.h, 0.0f, col);
+        return;
+    }
     const float ox = ov ? (style->auxOffsetX != 0.0f ? style->auxOffsetX : style->textOffsetX) : 0.0f;
     const float oy = ov ? (style->auxOffsetY != 0.0f ? style->auxOffsetY : style->textOffsetY) : 0.0f;
     const float sc = ov ? style->auxScale : 1.0f;
@@ -2562,7 +2577,7 @@ void drawOttMatrixPart(
     if (partId == PhatOttMatrixStyle::LegendDots) {
         const float dy = static_cast<float>(inner.y) + 7.5f + p.offsetY;
         const float r = 2.2f * std::clamp(p.scale, 0.4f, 3.0f);
-        c.fillCircle(static_cast<float>(gm.barX + 8) + p.offsetX, dy, r, ms.upwardColor);
+        c.fillCircle(static_cast<float>(gm.barX + 8) + p.offsetX, dy, r, ms.gainBarColor);
         c.fillCircle(static_cast<float>(gm.barX + gm.barW - 8) + p.offsetX, dy, r, ms.downwardColor);
         c.resetClip();
         return;
@@ -2605,47 +2620,41 @@ void drawOttMatrixPart(
 
             int xBelow = std::clamp(static_cast<int>(std::lround(dbToBarX(bp.belowThresDb))), box.x + 1, box.right() - 1);
             int xAbove = std::clamp(static_cast<int>(std::lround(dbToBarX(bp.aboveThresDb))), box.x + 1, box.right() - 1);
-            int belowW = std::max(0, xBelow - (box.x + 1));
-            if (belowW > 1) {
-                c.fillRect(box.x + 1, box.y + 1, belowW, box.h - 2, muted ? 0x1E3E4A4Eu : 0x2E00B8D4u);
-                c.fillRect(box.x + 1, box.y + 1, belowW, 1, muted ? 0x28566468u : 0x4400CAF4u);
-                c.fillRoundedRect(static_cast<float>(xBelow - 2), static_cast<float>(box.y + 1),
-                                  2.5f, static_cast<float>(box.h - 2), 1.0f, muted ? 0xFF566367u : ms.upwardColor);
-                if (!muted) c.fillRect(xBelow - 1, box.y + 2, 1, box.h - 4, 0x70E8FBFFu);
-            }
-
-            int aboveW = std::max(0, (box.right() - 1) - xAbove);
-            if (aboveW > 1) {
-                c.fillRect(xAbove, box.y + 1, aboveW, box.h - 2, muted ? 0x203E4A4Eu : 0x34465056u);
-                c.fillRect(xAbove, box.y + 1, aboveW, box.h - 2, muted ? 0x00000000u : 0x22E54E87u);
-                c.fillRect(xAbove, box.y + 1, aboveW, 1, muted ? 0x28566468u : 0x44EB558Cu);
-                c.fillRoundedRect(static_cast<float>(xAbove), static_cast<float>(box.y + 1),
-                                  2.5f, static_cast<float>(box.h - 2), 1.0f, muted ? 0xFF566367u : ms.downwardColor);
-                if (!muted) c.fillRect(xAbove + 1, box.y + 2, 1, box.h - 4, 0x60FFE0ECu);
-            }
-
-            if (bp.state == dsp::PhatBandState::On && params.enabled) {
-                float netDb = meters.bandNetDynDb[b];
-                const int barH = std::clamp((box.h * 36) / 100, 10, std::max(10, box.h - 8));
-                const int barY = box.y + (box.h - barH) / 2;
-                if (netDb > 0.15f) {
-                    int maxRightSpan = std::max(1, (box.right() - 2) - xBelow);
-                    int boostPx = std::clamp(static_cast<int>(std::lround((netDb / 48.0f) * static_cast<float>(gm.barW))), 1, maxRightSpan);
-                    c.fillRect(xBelow + 1, barY, boostPx, barH, ms.gainBarColor);
-                } else if (netDb < -0.15f) {
-                    int leftFloor = (xAbove > xBelow + 4) ? (xBelow + 2) : (box.x + 2);
-                    int maxLeftSpan = std::max(1, xAbove - leftFloor);
-                    int attenPx = std::clamp(static_cast<int>(std::lround((-netDb / 48.0f) * static_cast<float>(gm.barW))), 1, maxLeftSpan);
-                    c.fillRect(xAbove - attenPx, barY, attenPx, barH, WithAlpha(ms.downwardColor, 0xE6));
+            // The regions can overlap. Expansion reverses the gain direction.
+            auto drawRegion = [&](int start, int end, int edge, float slope, bool below) {
+                const bool lift = below ? slope > 0.0f : slope < 0.0f;
+                const Color color = muted || slope == 0.0f ? 0xFF68767Bu
+                    : (lift ? ms.gainBarColor : ms.downwardColor);
+                const auto opacity = static_cast<uint8_t>(12 + 32 * std::min(1.0f, std::abs(slope)));
+                if (end > start) {
+                    c.fillRect(start, box.y + 1, end - start, box.h - 2, WithAlpha(color, opacity));
                 }
+                const Color boundary = muted ? color : (below ? ms.upwardColor : ms.downwardColor);
+                c.fillRect(edge, box.y + 1, 1, box.h - 2, WithAlpha(boundary, 0xAB));
+                c.fillRect(edge, below ? box.y + 1 : box.bottom() - 4, 1, 3, boundary);
+            };
+            drawRegion(box.x + 1, xBelow, xBelow, bp.belowSlope, true);
+            drawRegion(xAbove, box.right() - 1, xAbove, bp.aboveSlope, false);
 
-                if (meters.bandDetDb[b] > -79.5f) {
-                    float needleX = std::clamp(dbToBarX(meters.bandDetDb[b]),
-                                               static_cast<float>(box.x + 2), static_cast<float>(box.right() - 2));
-                    c.drawLineAA(needleX, static_cast<float>(box.y) + 2.0f,
-                                 needleX, static_cast<float>(box.bottom()) - 2.0f,
-                                 1.5f, 0xFFF0FCFEu);
+            if (bp.state != dsp::PhatBandState::On || !params.enabled) continue;
+            const int top = box.y + (box.h >= 29 ? 16 : 2);
+            const int height = std::max(2, (box.bottom() - top - 5) / 2);
+            const float action = meters.bandActionDb[b];
+            for (int ch = 0; ch < 2; ++ch) {
+                const float input = meters.bandInputDb[b][ch];
+                if (input <= -80.0f) continue;
+                const int y = top + ch * (height + 2);
+                const int end = std::clamp(static_cast<int>(std::lround(dbToBarX(input))),
+                                           box.x + 1, box.right() - 1);
+                const int result = std::clamp(static_cast<int>(std::lround(dbToBarX(input + action))),
+                                              box.x + 1, box.right() - 1);
+                c.fillRect(box.x + 1, y, end - box.x - 1, height, 0xFF7A929Bu);
+                if (end != result) {
+                    c.fillRect(std::min(end, result), y, std::abs(end - result), height,
+                               action > 0.0f ? ms.gainBarColor : ms.downwardColor);
                 }
+                // The white cap always marks the input, even on a gain increase.
+                c.fillRect(end - 1, y - 1, 2, height + 2, 0xFFF0FCFEu);
             }
         }
         c.resetClip();
@@ -2655,26 +2664,23 @@ void drawOttMatrixPart(
     if (partId == PhatOttMatrixStyle::BoostBadge) {
         QuickFontStyle badgeFont = p.hasFont ? p.font : QuickFontStyle{QuickFontFace::OpenSansCondLight, 8.5f, 1.0f, 0.45f, 0.0f, 0.15f};
         const Color bg = (p.bgColor != 0) ? p.bgColor : 0xB8141A1Du;
-        const Color fg = applyTextOpacity((p.color != 0) ? p.color : 0xFF7CEEFFu, p.textOpacity);
         for (int row = 0; row < 3; ++row) {
             const int b = kRowBandOrder[row];
             const auto& bp = params.bands[b];
             const bool muted = (bp.state == dsp::PhatBandState::Mute);
             const bool bypassed = (bp.state == dsp::PhatBandState::Bypass);
             const RectI box{gm.barX, gm.laneY[row] + 5, gm.barW, std::max(12, gm.laneH[row] - 10)};
-            int xBelow = std::clamp(static_cast<int>(std::lround(dbToBarX(bp.belowThresDb))), box.x + 1, box.right() - 1);
-            int belowW = std::max(0, xBelow - (box.x + 1));
-            float effMaxBoost = (!muted && !bypassed && bp.belowSlope > 0.0f)
-                ? (dsp::kAbletonMaxUpwardBoostDb * std::clamp(params.upwardMacro, 0.0f, 1.5f) * std::clamp(params.amount, 0.0f, 2.0f))
-                : 0.0f;
-            if (belowW >= 36 && effMaxBoost > 0.05f) {
-                char capTxt[16]{};
-                std::snprintf(capTxt, sizeof(capTxt), "+%.1f", effMaxBoost);
-                c.fillRoundedRect(static_cast<float>(box.x + 3) + p.offsetX, static_cast<float>(box.y + 3) + p.offsetY,
-                                  28.0f, 11.5f, (p.cornerRadius >= 0.0f) ? p.cornerRadius : 2.0f, bg);
-                c.drawQuickText(static_cast<float>(box.x + 17) + p.offsetX, static_cast<float>(box.y + 3.5f) + p.offsetY,
-                                capTxt, fg, badgeFont, TextAlign::Center);
-            }
+            const float action = meters.bandActionDb[b];
+            if (muted || bypassed || !params.enabled || box.h < 29 || std::abs(action) < 0.05f ||
+                std::max(meters.bandInputDb[b][0], meters.bandInputDb[b][1]) <= -80.0f) continue;
+            const Color fg = applyTextOpacity(p.color != 0 ? p.color :
+                (action > 0.0f ? ms.gainBarColor : ms.downwardColor), p.textOpacity);
+            char capTxt[16]{};
+            std::snprintf(capTxt, sizeof(capTxt), "%+.1f", action);
+            c.fillRoundedRect(static_cast<float>(box.x + 3) + p.offsetX, static_cast<float>(box.y + 3) + p.offsetY,
+                              28.0f, 11.5f, (p.cornerRadius >= 0.0f) ? p.cornerRadius : 2.0f, bg);
+            c.drawQuickText(static_cast<float>(box.x + 17) + p.offsetX, static_cast<float>(box.y + 3.5f) + p.offsetY,
+                            capTxt, fg, badgeFont, TextAlign::Center);
         }
         c.resetClip();
         return;
@@ -2692,7 +2698,7 @@ void drawOttMatrixPart(
         const auto& bp = params.bands[b];
         const bool muted = (bp.state == dsp::PhatBandState::Mute);
         const Color traceCol = applyTextOpacity((p.color != 0) ? p.color : (muted ? 0xFF5D686Bu : MaximusBandTraceColor(b)), p.textOpacity);
-        const Color subCol   = applyTextOpacity(muted ? 0xFF4F595Cu : 0xFFA8B8BCu, p.textOpacity);
+        const Color subCol = traceCol;
         const int ly = gm.laneY[row];
         const int lh = gm.laneH[row];
         const int pidBase = b * 10;

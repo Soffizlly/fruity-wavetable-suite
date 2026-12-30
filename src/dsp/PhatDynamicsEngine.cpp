@@ -53,14 +53,17 @@ inline float softClip0dB(float x) noexcept {
 
 } // namespace
 
-PhatDynamicsEngine::PhatDynamicsEngine() {
+void PhatDynamicsEngine::clearMatrixMeters() noexcept {
     for (int b = 0; b < 3; ++b) {
-        m_meterDetDb[b].store(-80.0f, std::memory_order_relaxed);
-        m_meterNetDynDb[b].store(0.0f, std::memory_order_relaxed);
-        m_meterBelowDb[b].store(0.0f, std::memory_order_relaxed);
-        m_meterAboveDb[b].store(0.0f, std::memory_order_relaxed);
-        m_meterBandOutDb[b].store(-80.0f, std::memory_order_relaxed);
+        for (int ch = 0; ch < 2; ++ch) {
+            m_matrixPeakSq[b][ch] = 0.0f;
+            m_meterInputDb[b][ch].store(-80.0f, std::memory_order_relaxed);
+        }
+        m_meterActionDb[b].store(0.0f, std::memory_order_relaxed);
     }
+}
+
+PhatDynamicsEngine::PhatDynamicsEngine() {
     reset();
 }
 
@@ -73,6 +76,7 @@ void PhatDynamicsEngine::setSampleRate(double sr) noexcept {
 }
 
 void PhatDynamicsEngine::reset() noexcept {
+    clearMatrixMeters();
     m_audioCrossover.reset();
     m_scCrossover.reset();
     for (auto& bs : m_bandState) {
@@ -181,6 +185,7 @@ void PhatDynamicsEngine::processBlock(
     };
 
     if (!params.enabled && m_enableFade <= 0.0f) {
+        clearMatrixMeters();
         const float zero3[3]{0.0f, 0.0f, 0.0f};
         float passPeakSq = 0.0f;
         for (int n = 0; n < numFrames; ++n) {
@@ -276,6 +281,7 @@ void PhatDynamicsEngine::processBlock(
             }
         }
         if (blockAllSilent && bandsSettled) {
+            clearMatrixMeters();
             const float zero3[3]{0.0f, 0.0f, 0.0f};
             for (int n = 0; n < numFrames; ++n) {
                 mainOut[n][0] = 0.0f;
@@ -299,6 +305,8 @@ void PhatDynamicsEngine::processBlock(
         }
     }
 
+    if (useExtSc && params.scListen) clearMatrixMeters();
+    float blockActionDb[3]{};
     float blockDetDb[3]{-80.0f, -80.0f, -80.0f};
     float blockBelowDb[3]{0.0f, 0.0f, 0.0f};
     float blockAboveDb[3]{0.0f, 0.0f, 0.0f};
@@ -450,6 +458,12 @@ void PhatDynamicsEngine::processBlock(
             wetSumL += outBL;
             wetSumR += outBR;
 
+            // The stereo input meters follow the program, even when an external
+            // signal drives the linked gain. The display has its own peak release.
+            const float inputL = bandsL[b] * inGainLin[b];
+            const float inputR = bandsR[b] * inGainLin[b];
+            m_matrixPeakSq[b][0] = std::max(inputL * inputL, m_matrixPeakSq[b][0] * alphaMonBand);
+            m_matrixPeakSq[b][1] = std::max(inputR * inputR, m_matrixPeakSq[b][1] * alphaMonBand);
             const float bandOutSq = std::max(outBL * outBL, outBR * outBR);
             blockBandOutSq[b] = std::max(blockBandOutSq[b], bandOutSq);
             instBandSq[b] = bandOutSq;
@@ -463,6 +477,8 @@ void PhatDynamicsEngine::processBlock(
                     silenceTaper = std::clamp((linearToDb(bs.visDetAmp) + 95.0f) / 15.0f, 0.0f, 1.0f);
                 }
                 effBandGainDb[b] = bs.smoothedGainDb * lmhMix * m_enableFade * silenceTaper;
+                const float trimDb = params.amount * (bp.inGainDb + bp.outGainDb);
+                blockActionDb[b] = (bs.smoothedGainDb - trimDb) * lmhMix * m_enableFade * silenceTaper;
             }
 
             blockBelowDb[b] = gb.belowDb * params.amount;
@@ -525,6 +541,11 @@ void PhatDynamicsEngine::processBlock(
     m_lastBlockWasActive = blockActive;
 
     for (int b = 0; b < 3; ++b) {
+        for (int ch = 0; ch < 2; ++ch) {
+            const float level = powerToDb(m_matrixPeakSq[b][ch]);
+            m_meterInputDb[b][ch].store(std::clamp(level, -80.0f, 12.0f), std::memory_order_relaxed);
+        }
+        m_meterActionDb[b].store(blockActionDb[b], std::memory_order_relaxed);
         blockDetDb[b] = linearToDb(m_bandState[b].visDetAmp);
         m_meterDetDb[b].store(std::clamp(blockDetDb[b], -80.0f, 12.0f), std::memory_order_relaxed);
         m_meterBelowDb[b].store(blockBelowDb[b], std::memory_order_relaxed);
@@ -539,6 +560,10 @@ void PhatDynamicsEngine::processBlock(
 PhatMeterSnapshot PhatDynamicsEngine::readMeters() const noexcept {
     PhatMeterSnapshot s;
     for (int b = 0; b < 3; ++b) {
+        for (int ch = 0; ch < 2; ++ch) {
+            s.bandInputDb[b][ch] = m_meterInputDb[b][ch].load(std::memory_order_relaxed);
+        }
+        s.bandActionDb[b] = m_meterActionDb[b].load(std::memory_order_relaxed);
         s.bandDetDb[b]    = m_meterDetDb[b].load(std::memory_order_relaxed);
         s.bandBelowDb[b]  = m_meterBelowDb[b].load(std::memory_order_relaxed);
         s.bandAboveDb[b]  = m_meterAboveDb[b].load(std::memory_order_relaxed);

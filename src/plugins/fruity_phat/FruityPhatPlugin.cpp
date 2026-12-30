@@ -1692,7 +1692,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
                 FLWidgets::DrawFLPhatOttMatrix(c, m_rl.ottMatrix, ep, meters, activeMatrixHoverPid, true, &m_rl.matrixStyle);
             } else if (id == "opt_menu_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.optMenuBtn, "\xEF\x81\x9F", true, 0xFFAEC0C3, true, false, m_rl.toolbarBtnStyle[0].overridden ? &m_rl.toolbarBtnStyle[0] : nullptr);
             else if (id == "freeze_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.freezeBtn, "\xEF\x81\xBE", true, 0xFF86CCFF, m_freezeMonitor, false, m_rl.toolbarBtnStyle[1].overridden ? &m_rl.toolbarBtnStyle[1] : nullptr);
-            else if (id == "vis_in_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn, "\xD7\x80", false, 0xFFB978FF, m_visFlags.inputPeaks, false, m_rl.toolbarBtnStyle[2].overridden ? &m_rl.toolbarBtnStyle[2] : nullptr);
+            else if (id == "vis_in_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn, FLWidgets::kInputPeakBar, false, 0xFFB978FF, m_visFlags.inputPeaks, false, m_rl.toolbarBtnStyle[2].overridden ? &m_rl.toolbarBtnStyle[2] : nullptr);
             else if (id == "vis_out_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visOutBtn, "\xEF\x82\x96", true, 0xFF8BFC56, m_visFlags.outputPeaks, false, m_rl.toolbarBtnStyle[3].overridden ? &m_rl.toolbarBtnStyle[3] : nullptr);
             else if (id == "vis_ana_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAnaBtn, "\xEF\x81\x89", true, 0xFFF3B35E, m_visFlags.analysisEnv, false, m_rl.toolbarBtnStyle[4].overridden ? &m_rl.toolbarBtnStyle[4] : nullptr);
             else if (id == "vis_all_btn") FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAllBtn, "\xEF\x81\x89", true, 0xFF88EC3C, m_visFlags.gainEnv || m_visFlags.allBandsEnv, false, m_rl.toolbarBtnStyle[5].overridden ? &m_rl.toolbarBtnStyle[5] : nullptr);
@@ -1839,7 +1839,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     drawInteriorById("toolbar_sep", 0, dH, 0, 0);
     if (!m_rl.toolbarBtnHidden[0]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.optMenuBtn, "\xEF\x81\x9F", true,  0xFFAEC0C3, true, false, m_rl.toolbarBtnStyle[0].overridden ? &m_rl.toolbarBtnStyle[0] : nullptr);
     if (!m_rl.toolbarBtnHidden[1]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.freezeBtn,  "\xEF\x81\xBE", true,  0xFF86CCFF, m_freezeMonitor, false, m_rl.toolbarBtnStyle[1].overridden ? &m_rl.toolbarBtnStyle[1] : nullptr);
-    if (!m_rl.toolbarBtnHidden[2]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn,   "\xD7\x80",     false, 0xFFB978FF, m_visFlags.inputPeaks, false, m_rl.toolbarBtnStyle[2].overridden ? &m_rl.toolbarBtnStyle[2] : nullptr);
+    if (!m_rl.toolbarBtnHidden[2]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visInBtn,   FLWidgets::kInputPeakBar,     false, 0xFFB978FF, m_visFlags.inputPeaks, false, m_rl.toolbarBtnStyle[2].overridden ? &m_rl.toolbarBtnStyle[2] : nullptr);
     if (!m_rl.toolbarBtnHidden[3]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visOutBtn,  "\xEF\x82\x96", true,  0xFF8BFC56, m_visFlags.outputPeaks, false, m_rl.toolbarBtnStyle[3].overridden ? &m_rl.toolbarBtnStyle[3] : nullptr);
     if (!m_rl.toolbarBtnHidden[4]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAnaBtn,  "\xEF\x81\x89", true,  0xFFF3B35E, m_visFlags.analysisEnv, false, m_rl.toolbarBtnStyle[4].overridden ? &m_rl.toolbarBtnStyle[4] : nullptr);
     if (!m_rl.toolbarBtnHidden[5]) FLWidgets::DrawFLToolbarIconBtn(c, m_rl.visAllBtn,  "\xEF\x81\x89", true,  0xFF88EC3C, m_visFlags.gainEnv || m_visFlags.allBandsEnv, false, m_rl.toolbarBtnStyle[5].overridden ? &m_rl.toolbarBtnStyle[5] : nullptr);
@@ -1976,7 +1976,8 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
                 float clickDb = -80.0f + ((static_cast<float>(x - gm.barX) / static_cast<float>(gm.barW)) * 80.0f);
                 float dBelow = std::fabs(clickDb - ep.bands[b].belowThresDb);
                 float dAbove = std::fabs(clickDb - ep.bands[b].aboveThresDb);
-                barHoverPid = b * kPhatBand_Stride + ((dBelow <= dAbove) ? kPhatBand_BelowThres : kPhatBand_AboveThres);
+                const bool below = dBelow == dAbove ? y < gm.laneY[row] + gm.laneH[row] / 2 : dBelow < dAbove;
+                barHoverPid = b * kPhatBand_Stride + (below ? kPhatBand_BelowThres : kPhatBand_AboveThres);
                 break;
             }
         }
@@ -2185,24 +2186,14 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     if (!m_rl.lowSplitHidden && tryDigiArrowStep(m_rl.lowSplitDigi,  kPhatParam_LowSplit,  25)) return;
     if (!m_rl.mixDigiHidden && tryDigiArrowStep(m_rl.mixDigiWheel,  kPhatParam_LmhMix,    500)) return;
 
-    // 6. Direct Horizontal Threshold Bar Dragging inside OTT MULTIBAND Matrix!
-    if (pid < 0 && !m_rl.ottMatrixHidden && m_rl.ottMatrix.contains(x, y)) {
-        const auto gm = ui::FLWidgets::ComputeOttMatrixGeometry(m_rl.ottMatrix);
-        const auto ep = buildEngineParams();
-        static const int kRowBandOrder[3] = {2, 1, 0};
-        for (int row = 0; row < 3; ++row) {
-            if (y >= gm.laneY[row] && y < gm.laneY[row] + gm.laneH[row] &&
-                x >= gm.barX - 6 && x <= gm.barX + gm.barW + 6) {
-                int b = kRowBandOrder[row];
-                float clickDb = -80.0f + ((static_cast<float>(x - gm.barX) / static_cast<float>(gm.barW)) * 80.0f);
-                float dBelow = std::fabs(clickDb - ep.bands[b].belowThresDb);
-                float dAbove = std::fabs(clickDb - ep.bands[b].aboveThresDb);
-                m_graphDrag = (dBelow <= dAbove) ? GraphDragKind::OttBelowEdge : GraphDragKind::OttAboveEdge;
-                m_graphDragBand = b;
-                onMouseMove(x, y, mods);
-                return;
-            }
-        }
+    // 6. Start from the current threshold, even when grabbing the meter away from the edge.
+    if (barHoverPid >= 0) {
+        m_graphDragBand = barHoverPid / kPhatBand_Stride;
+        m_graphDrag = barHoverPid % kPhatBand_Stride == kPhatBand_BelowThres
+            ? GraphDragKind::OttBelowEdge : GraphDragKind::OttAboveEdge;
+        m_thresholdStartX = x;
+        m_thresholdStartValue = m_params[barHoverPid].load();
+        return;
     }
 
     // 7. Vertical Dragging on Any TVectorWheel Knob, DigiWheel, or OTT Matrix Numeric Cell
@@ -2253,8 +2244,8 @@ void FruityPhatPlugin::onMouseMove(int x, int y, ui::KeyModifiers mods) {
         }
         if (m_graphDrag == GraphDragKind::OttBelowEdge || m_graphDrag == GraphDragKind::OttAboveEdge) {
             const auto gm = ui::FLWidgets::ComputeOttMatrixGeometry(m_rl.ottMatrix);
-            float norm = std::clamp(static_cast<float>(x - gm.barX) / static_cast<float>(gm.barW), 0.0f, 1.0f);
-            int rawDb = static_cast<int>(std::lround((-80.0f + norm * 80.0f) * 100.0f));
+            const float delta = static_cast<float>(x - m_thresholdStartX) * 8000.0f / std::max(1, gm.barW);
+            const int rawDb = std::clamp(m_thresholdStartValue + static_cast<int>(std::lround(delta)), -8000, 0);
             int sub = (m_graphDrag == GraphDragKind::OttBelowEdge) ? kPhatBand_BelowThres : kPhatBand_AboveThres;
             if (m_linkBands || mods.shift) {
                 for (int b = 0; b < 3; ++b) {

@@ -701,7 +701,7 @@ void drawSingleWidget(VectorCanvas& canvas,
         bool active = false;
         if (w.id == "opt_menu_btn") { g = "\xEF\x81\x9F"; useGlyph = true; actCol = 0xFFAEC0C3u; active = true; }
         else if (w.id == "freeze_btn") { g = "\xEF\x81\xBE"; useGlyph = true; actCol = 0xFF86CCFFu; }
-        else if (w.id == "vis_in_btn") { g = "\xD7\x80"; useGlyph = false; actCol = 0xFFB978FFu; }
+        else if (w.id == "vis_in_btn") { g = FLWidgets::kInputPeakBar; useGlyph = false; actCol = 0xFFB978FFu; }
         else if (w.id == "vis_out_btn") { g = "\xEF\x82\x96"; useGlyph = true; actCol = 0xFF8BFC56u; }
         else if (w.id == "vis_ana_btn") { g = "\xEF\x81\x89"; useGlyph = true; actCol = 0xFFF3B35Eu; }
         else if (w.id == "vis_all_btn") { g = "\xEF\x81\x89"; useGlyph = true; actCol = 0xFF88EC3Cu; }

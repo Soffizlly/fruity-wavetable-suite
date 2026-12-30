@@ -342,6 +342,8 @@ private:
     };
     GraphDragKind m_graphDrag = GraphDragKind::None;
     int m_graphDragBand = 0;
+    int m_thresholdStartX = 0;
+    int m_thresholdStartValue = 0;
     int m_scDragStartIdx = 0;
 
     std::vector<float> m_scScratchStereo;

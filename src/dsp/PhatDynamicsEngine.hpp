@@ -252,6 +252,9 @@ inline BandGainBreakdown EvaluateBandStaticCurve(
 }
 
 struct PhatMeterSnapshot {
+    // Matrix input peaks after band Input, independent of the sidechain detector.
+    float bandInputDb[3][2]{{-80.0f, -80.0f}, {-80.0f, -80.0f}, {-80.0f, -80.0f}};
+    float bandActionDb[3]{};
     float bandDetDb[3]{-80.0f, -80.0f, -80.0f};
     float bandNetDynDb[3]{0.0f, 0.0f, 0.0f};
     float bandBelowDb[3]{0.0f, 0.0f, 0.0f};
@@ -321,6 +324,10 @@ private:
     // Lock-free UI telemetry atomics
     std::atomic<uint32_t> m_visGen{1};
     bool m_lastBlockWasActive = false;
+    float m_matrixPeakSq[3][2]{};
+    std::atomic<float> m_meterInputDb[3][2];
+    std::atomic<float> m_meterActionDb[3];
+    void clearMatrixMeters() noexcept;
     std::atomic<float> m_meterDetDb[3];
     std::atomic<float> m_meterNetDynDb[3];
     std::atomic<float> m_meterBelowDb[3];
