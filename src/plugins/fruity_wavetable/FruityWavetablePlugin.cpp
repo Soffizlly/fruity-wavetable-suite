@@ -1316,7 +1316,15 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
 
     // Custom Z-Order path (Z-Prefix Backdrop rule: cache ONLY static prefix below lowest dynamic z!)
     if (m_rl.customZOrder) {
-        const auto zSorted = ui::layout::buildZSortedVisibleWidgets(m_layoutDoc);
+        auto zSorted = ui::layout::buildZSortedVisibleWidgets(m_layoutDoc);
+        // Keep the pair in its two saved layer slots, with the active tab on top.
+        const auto active = std::find(zSorted.begin(), zSorted.end(),
+                                     m_layoutDoc.findWidget(m_view3D ? "tab_3d" : "tab_2d"));
+        const auto inactive = std::find(zSorted.begin(), zSorted.end(),
+                                       m_layoutDoc.findWidget(m_view3D ? "tab_2d" : "tab_3d"));
+        if (active < inactive && inactive != zSorted.end()) {
+            std::iter_swap(active, inactive);
+        }
         const size_t prefixCnt = ui::layout::computeStaticPrefixCount(zSorted);
         auto drawOne = [&](const ui::layout::WidgetSpec& w) {
             const std::string& id = w.id;
@@ -1456,13 +1464,11 @@ void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui
         return;
     }
 
-    if (!m_rl.topHidden[5] && m_rl.tab2D.contains(x, y)) {
-        m_view3D = false;
-        m_window.requestRepaint();
-        return;
-    }
-    if (!m_rl.topHidden[6] && m_rl.tab3D.contains(x, y)) {
-        m_view3D = true;
+    const bool hit2D = !m_rl.topHidden[5] && m_rl.tab2D.contains(x, y);
+    const bool hit3D = !m_rl.topHidden[6] && m_rl.tab3D.contains(x, y);
+    if (hit2D || hit3D) {
+        // Where the tabs overlap, the visible front tab owns the click.
+        if (hit2D != hit3D) m_view3D = hit3D;
         m_window.requestRepaint();
         return;
     }

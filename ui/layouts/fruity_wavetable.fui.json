@@ -6,23 +6,9 @@
   "interiorLayers": true,
   "widgets": [
     {
-      "id": "top_tab_strip",
-      "type": "fl.panel",
-      "rect": [0, 0, 444, 38],
-      "color": "@tabStripBg",
-      "cursor": "Arrow",
-      "z": 0,
-      "group": "chassis",
-      "props": {
-        "flatFill": true,
-        "innerBevel": false,
-        "cornerRadius": 0.0
-      }
-    },
-    {
       "id": "toolbar_strip",
       "type": "fl.panel",
-      "rect": [8, 38, 428, 274],
+      "rect": [8, 38, 428, 278],
       "color": "@panelToolbar",
       "cursor": "Arrow",
       "z": 0,
@@ -40,7 +26,7 @@
       "rect": [0, 320, 444, 56],
       "color": "@vfxFooterBg",
       "cursor": "Arrow",
-      "z": 0,
+      "z": 1,
       "group": "vfx_footer",
       "props": {
         "flatFill": true,
@@ -54,7 +40,7 @@
       "rect": [12, 241, 136, 71],
       "color": "@panelCard",
       "cursor": "Arrow",
-      "z": 1,
+      "z": 2,
       "group": "chassis",
       "props": {
         "flatFill": true,
@@ -69,7 +55,7 @@
       "rect": [154, 241, 278, 71],
       "color": "@panelCard",
       "cursor": "Arrow",
-      "z": 1,
+      "z": 3,
       "group": "chassis",
       "props": {
         "flatFill": true,
@@ -79,24 +65,12 @@
       }
     },
     {
-      "id": "top_tab_divider",
-      "type": "fl.divider",
-      "rect": [8, 38, 428, 1],
-      "color": "@grooveDark",
-      "cursor": "Arrow",
-      "z": 2,
-      "group": "chassis",
-      "props": {
-        "etched": false
-      }
-    },
-    {
       "id": "toolbar_divider",
       "type": "fl.divider",
       "rect": [12, 72, 420, 1],
       "color": "#2B3135",
       "cursor": "Arrow",
-      "z": 2,
+      "z": 4,
       "group": "chassis",
       "props": {
         "etched": false
@@ -128,7 +102,7 @@
       "label": "Phase & Table",
       "color": "@textSection",
       "cursor": "Arrow",
-      "z": 5,
+      "z": 6,
       "group": "phase",
       "props": {
         "fontFace": "SegoeUI",
@@ -147,7 +121,7 @@
       "label": "Output",
       "color": "@textSection",
       "cursor": "Arrow",
-      "z": 5,
+      "z": 7,
       "group": "output",
       "props": {
         "fontFace": "SegoeUI",
@@ -166,7 +140,7 @@
       "label": "VFX",
       "color": "#3F484D",
       "cursor": "Arrow",
-      "z": 5,
+      "z": 8,
       "group": "vfx_footer",
       "props": {
         "fontFace": "Arial",
@@ -185,7 +159,7 @@
       "label": "Wavetable",
       "color": "#9FA8AD",
       "cursor": "Arrow",
-      "z": 5,
+      "z": 9,
       "group": "vfx_footer",
       "props": {
         "fontFace": "Arial",
@@ -203,7 +177,7 @@
       "pos": [434, 326],
       "color": "#5E676E",
       "cursor": "Arrow",
-      "z": 5,
+      "z": 10,
       "group": "vfx_footer",
       "hidden": true,
       "props": {
@@ -217,7 +191,7 @@
       "rect": [12, 77, 420, 158],
       "bind": { "param": "Wavetable Position", "bipolar": false },
       "cursor": "SizeNS",
-      "z": 10,
+      "z": 11,
       "group": "viewer"
     },
     {
@@ -225,7 +199,7 @@
       "type": "fl.slotBadge",
       "rect": [36, 8, 48, 22],
       "cursor": "Hand",
-      "z": 20,
+      "z": 12,
       "group": "topbar",
       "props": {
         "activeColor": "@accent",
@@ -245,7 +219,7 @@
       "rect": [88, 8, 48, 22],
       "label": "Warp",
       "cursor": "Hand",
-      "z": 20,
+      "z": 13,
       "group": "topbar",
       "props": {
         "bgColor": "@tabInactiveBg",
@@ -266,7 +240,7 @@
       "rect": [140, 8, 52, 22],
       "label": "Unison",
       "cursor": "Hand",
-      "z": 20,
+      "z": 14,
       "group": "topbar",
       "props": {
         "bgColor": "@tabInactiveBg",
@@ -288,7 +262,7 @@
       "label": "Enable",
       "bind": { "param": "Enable", "bipolar": false },
       "cursor": "Hand",
-      "z": 20,
+      "z": 15,
       "group": "vfx_footer",
       "props": {
         "activeColor": "@accent",
@@ -302,34 +276,12 @@
       }
     },
     {
-      "id": "tab_2d",
-      "type": "fl.tab",
-      "rect": [270, 8, 90, 30],
-      "label": "2D Wave",
-      "cursor": "Hand",
-      "z": 20,
-      "group": "topbar",
-      "props": {
-        "allowOverlap": true,
-        "flatFill": true,
-        "cornerRadius": 11.0,
-        "bgColor": "@tabInactiveBg",
-        "activeColor": "@tabActiveBg",
-        "borderColor": "#1B2226",
-        "fontFace": "Arial",
-        "fontSize": 13.0,
-        "fontWeight": 0.33,
-        "italic": 0.0,
-        "letterSpacing": 0.33
-      }
-    },
-    {
       "id": "tab_3d",
       "type": "fl.tab",
       "rect": [346, 8, 90, 30],
       "label": "3D Table",
       "cursor": "Hand",
-      "z": 20,
+      "z": 16,
       "group": "topbar",
       "props": {
         "allowOverlap": true,
@@ -351,7 +303,7 @@
       "rect": [12, 44, 22, 22],
       "label": "...",
       "cursor": "Hand",
-      "z": 20,
+      "z": 17,
       "group": "toolbar",
       "props": {
         "bgColor": "@dropdownBg",
@@ -366,7 +318,7 @@
       "rect": [38, 44, 105, 22],
       "label": "Basic Shapes",
       "cursor": "Hand",
-      "z": 20,
+      "z": 18,
       "group": "toolbar",
       "props": {
         "bgColor": "@dropdownBg",
@@ -386,7 +338,7 @@
       "rect": [147, 44, 16, 22],
       "label": "<",
       "cursor": "Hand",
-      "z": 20,
+      "z": 19,
       "group": "toolbar",
       "props": {
         "bgColor": "@dropdownBg",
@@ -417,7 +369,7 @@
       "label": "Oct",
       "bind": { "param": "Octave", "bipolar": true },
       "cursor": "SizeNS",
-      "z": 20,
+      "z": 21,
       "group": "toolbar",
       "parts": {
         "surface": {
@@ -455,7 +407,7 @@
       "label": "Sem",
       "bind": { "param": "Semitones", "bipolar": true },
       "cursor": "SizeNS",
-      "z": 20,
+      "z": 22,
       "group": "toolbar",
       "parts": {
         "surface": {
@@ -493,7 +445,7 @@
       "label": "Fin",
       "bind": { "param": "Fine Tuning", "bipolar": true },
       "cursor": "SizeNS",
-      "z": 20,
+      "z": 23,
       "group": "toolbar",
       "parts": {
         "surface": {
@@ -531,7 +483,7 @@
       "label": "Crs",
       "bind": { "param": "Coarse Pitch", "bipolar": true },
       "cursor": "SizeNS",
-      "z": 20,
+      "z": 24,
       "group": "toolbar",
       "parts": {
         "surface": {
@@ -571,7 +523,7 @@
       "arcColor": "@accent",
       "bind": { "param": "Wavetable Position", "bipolar": false },
       "cursor": "SizeNS",
-      "z": 20,
+      "z": 25,
       "group": "phase",
       "parts": {
         "label": {
@@ -592,7 +544,7 @@
       "arcColor": "@accent",
       "bind": { "param": "Panning", "bipolar": true },
       "cursor": "SizeNS",
-      "z": 20,
+      "z": 26,
       "group": "output",
       "parts": {
         "label": {
@@ -613,7 +565,7 @@
       "arcColor": "@accent",
       "bind": { "param": "Output Level", "bipolar": false },
       "cursor": "SizeNS",
-      "z": 20,
+      "z": 27,
       "group": "output",
       "parts": {
         "label": {
@@ -623,6 +575,40 @@
           "tracking": 0.1,
           "color": "#B6C5CB"
         }
+      }
+    },
+    {
+      "id": "tab_2d",
+      "type": "fl.tab",
+      "rect": [270, 8, 90, 30],
+      "label": "2D Wave",
+      "cursor": "Hand",
+      "z": 28,
+      "group": "topbar",
+      "props": {
+        "allowOverlap": true,
+        "flatFill": true,
+        "cornerRadius": 11.0,
+        "bgColor": "@tabInactiveBg",
+        "activeColor": "@tabActiveBg",
+        "borderColor": "#1B2226",
+        "fontFace": "Arial",
+        "fontSize": 13.0,
+        "fontWeight": 0.33,
+        "italic": 0.0,
+        "letterSpacing": 0.33
+      }
+    },
+    {
+      "id": "top_tab_divider",
+      "type": "fl.divider",
+      "rect": [8, 38, 428, 1],
+      "color": "@grooveDark",
+      "cursor": "Arrow",
+      "z": 29,
+      "group": "chassis",
+      "props": {
+        "etched": false
       }
     }
   ]
