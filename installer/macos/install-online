@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+scripts=$(dirname "$0")
+name=$(cat "$scripts/name")
+category=$(cat "$scripts/category")
+base=$(cat "$scripts/base")
+target="/Applications/FL Studio 2026.app/Contents/Resources/FL/Plugins/Fruity/$category/$name"
+binary="${name}_x64.dylib"
+folder=$(mktemp -d)
+trap 'rm -rf "$folder"' EXIT
+
+# Fetch the release archive, but extract only the selected plugin by its exact path.
+bash "$scripts/install_mac.sh" --download-portable "$folder/bundle.zip"
+/usr/bin/unzip -p "$folder/bundle.zip" "$base/Fruity/$category/$name/$binary" > "$folder/$binary"
+/usr/bin/codesign --verify "$folder/$binary"
+/usr/bin/unzip -p "$folder/bundle.zip" "$base/Fruity/$category/$name/Plugin.nfo" > "$folder/Plugin.nfo"
+mkdir -p "$target"
+/usr/bin/install -m 755 "$folder/$binary" "$target/$binary"
+/usr/bin/install -m 644 "$folder/Plugin.nfo" "$target/Plugin.nfo"
+echo "Installed $name"
+/bin/sh "$scripts/register"

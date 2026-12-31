@@ -20,15 +20,25 @@ Close FL Studio first. These plugins require **FL Studio 2026** on Windows x64 o
 
 | Method | Windows x64 | macOS Universal |
 | --- | --- | --- |
-| **Online** | [Keep this updater](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Online-Windows-x64.exe) | [Install the updater app](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Online-macOS-Universal.pkg) |
+| **Online** | [Keep this updater](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Online-Windows-x64.exe) | [Online installer](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Online-macOS-Universal.pkg) |
 | **Offline** | [Windows setup](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Offline-Windows-x64.exe) | [Apple Installer package](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Offline-macOS-Universal.pkg) |
 | **Manual** | [Portable ZIP](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Portable-Windows-x64.zip) | [Portable ZIP](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Portable-macOS-Universal.zip) |
 
-- **Online** — Keep the updater and open it whenever you want to install or update. On Mac, the online package installs **Fruity Wavetable Bundle Online** in Applications. Open that app to check for updates. Each launch checks the [latest GitHub release](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest), verifies the download against its SHA-256 digest and opens the installer.
+- **Online** — Keep the updater and open it whenever you want to install or update. On Mac, choose your plugins in the online package. It downloads the selected plugins and installs **Fruity Wavetable Bundle Online** in Applications. Open that app for future updates. The online tools check the [latest GitHub release](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest) and verify the download against its SHA-256 digest.
 - **Offline** — Each release includes a complete setup. Save it for installation without an internet connection.
 - **Manual** — Extract the ZIP and follow its README to copy the native files and presets. See the [manual installation guide](installer/PORTABLE.md) for folder paths.
 
 Installation may require administrator authorization. The Windows executables and macOS packages lack distribution signatures. The Mac updater uses an ad-hoc signature and has not been notarized.
+
+### If macOS blocks the installer
+
+The macOS packages are unsigned and have not been notarized. If macOS blocks a package, first confirm that you downloaded it from the [official release](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest) and that its SHA-256 matches the digest next to the file under Assets.
+
+1. After trying to open the package, go to **System Settings → Privacy & Security**.
+2. Scroll to **Security**. Check the filename and select **Open Anyway** beside that package.
+3. Confirm **Open** when prompted. macOS saves an exception for that file.
+
+For details, see [Apple’s guide to opening software from an unidentified developer](https://support.apple.com/en-us/102445).
 
 ### Install the latest version from a terminal
 

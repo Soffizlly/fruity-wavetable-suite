@@ -16,11 +16,11 @@ The [installation guide](https://github.com/Soffizlly/fruity-wavetable-suite#ins
 
 | Method | macOS Universal | Windows x64 |
 | --- | --- | --- |
-| Online | [Install the updater](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Online-macOS-Universal.pkg) | [Open the updater](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Online-Windows-x64.exe) |
+| Online | [Online installer](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Online-macOS-Universal.pkg) | [Open the updater](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Online-Windows-x64.exe) |
 | Offline | [Installer](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Offline-macOS-Universal.pkg) | [Installer](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Offline-Windows-x64.exe) |
 | Portable | [Manual ZIP](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Portable-macOS-Universal.zip) | [Manual ZIP](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Portable-Windows-x64.zip) |
 | Terminal | [Shell script](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Terminal-macOS-Universal.sh) | [PowerShell script](https://github.com/Soffizlly/fruity-wavetable-suite/releases/download/v1.0.0/FWB-Powershell-Windows-x64.ps1) |
 
-On Mac, open **Fruity Wavetable Bundle Online** from Applications after installing the online package. If you have an older online updater, download the replacement above to use the new file names.
+On Mac, select the plugins in the online installer. It also installs **Fruity Wavetable Bundle Online** in Applications for future updates. If macOS blocks the package, see the [macOS installation instructions](https://github.com/Soffizlly/fruity-wavetable-suite#if-macos-blocks-the-installer).
 
 Created by Soffizlly. No affiliation with Image-Line.

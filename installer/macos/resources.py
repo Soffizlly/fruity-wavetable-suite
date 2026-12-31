@@ -39,13 +39,31 @@ TEXT = {
 }
 
 
-def resources(directory, version):
+ONLINE = {
+    "en": (
+        "Choose the plugins to install. Setup downloads the latest release from GitHub. Close FL Studio 2026 before continuing.",
+        "The selected plugins are ready in FL Studio 2026. To check for updates, open Fruity Wavetable Bundle Online in Applications.",
+    ),
+    "es": (
+        "Elige los plugins que quieres instalar. El asistente descarga la última versión de GitHub. Cierra FL Studio 2026 antes de continuar.",
+        "Los plugins elegidos están listos en FL Studio 2026. Para buscar actualizaciones, abre Fruity Wavetable Bundle Online en Aplicaciones.",
+    ),
+    "ru": (
+        "Выберите плагины для установки. Мастер загрузит последнюю версию с GitHub. Закройте FL Studio 2026 перед установкой.",
+        "Выбранные плагины готовы к работе в FL Studio 2026. Для обновления откройте Fruity Wavetable Bundle Online в папке «Программы».",
+    ),
+}
+
+
+def resources(directory, version, online=False):
     follow = {"en": "Follow Soffizlly", "es": "Sigue a Soffizlly", "ru": "Подписаться на Soffizlly"}
     labels = {"Applemusic": "Apple Music", "Soundcloud": "SoundCloud", "Youtube": "YouTube"}
     for language, copy in TEXT.items():
         folder = directory / (language + ".lproj")
         folder.mkdir(parents=True)
         welcome, intro, done, finish, credit, generator, effect, mixer, legacy = copy
+        if online:
+            intro, finish = ONLINE[language]
         descriptions = dict(wavetable=generator, warp=effect, unison=effect, dynamics=mixer, legacy=legacy)
         (folder / "Localizable.strings").write_text(
             "".join(f'"{key}" = "{value}";\n' for key, value in descriptions.items()), encoding="utf-16")
@@ -59,7 +77,8 @@ def resources(directory, version):
                 first = " &nbsp; ".join(links[:4])
                 second = " &nbsp; ".join(links[4:])
                 social = f'<p><b>{follow[language]}</b></p><p>{first}</p><p>{second}</p>'
+            version_line = "" if online else f"<p>v{version}</p>"
             html = (f'<!doctype html><html lang="{language}"><head><meta charset="utf-8"></head>'
                     f'<body style="font:14px -apple-system,sans-serif"><h2>{title}</h2>'
-                    f'<p>v{version}</p><p>{text}</p><p>{credit}</p>{social}</body></html>')
+                    f'{version_line}<p>{text}</p><p>{credit}</p>{social}</body></html>')
             (folder / (page + ".html")).write_text(html, encoding="utf-8")

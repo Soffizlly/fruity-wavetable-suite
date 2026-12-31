@@ -2,6 +2,9 @@
 set -euo pipefail
 repo="Soffizlly/fruity-wavetable-suite"
 name="FWB-Offline-macOS-Universal.pkg"
+if [[ "${1:-}" == "--download-portable" ]]; then
+    name="FWB-Portable-macOS-Universal.zip"
+fi
 echo "Fruity Wavetable Bundle by Soffizlly. No affiliation with Image-Line."
 if /usr/bin/pgrep -x "FL Studio" >/dev/null; then
     echo "Close FL Studio before installing." >&2
@@ -31,7 +34,7 @@ if [[ "$digest" != "sha256:$actual" ]]; then
     echo "Checksum mismatch." >&2
     exit 1
 fi
-if [[ "${1:-}" == "--download" ]]; then
+if [[ "${1:-}" == "--download" || "${1:-}" == "--download-portable" ]]; then
     cp "$folder/$name" "$2"
 else
     /usr/bin/sudo /usr/sbin/installer -pkg "$folder/$name" -target /

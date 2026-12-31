@@ -1,3 +1,4 @@
 *.sh text eol=lf
 installer/macos/preinstall text eol=lf
 installer/macos/postinstall text eol=lf
+installer/macos/install-online text eol=lf

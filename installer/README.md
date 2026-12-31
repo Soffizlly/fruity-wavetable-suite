@@ -16,6 +16,8 @@ The offline packages use the version in CMakeLists.txt. The global installers qu
 
 ## Changelog
 
+- The macOS online package now offers the same five plugin choices and localized completion pages as the offline installer. Each selected plugin validates the portable archive against the GitHub release digest and extracts only its own files. The updater app is installed in Applications.
+
 - Standardized the eight public asset names with the FWB prefix. Native build ZIPs are internal inputs.
 - The macOS online package installs the updater in Applications.
 

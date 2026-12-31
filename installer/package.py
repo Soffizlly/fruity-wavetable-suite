@@ -53,7 +53,8 @@ def macos(archive, output):
         run("lipo", "-create", *binaries, "-output", executable)
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", app)
-        run("productbuild", "--component", app, "/Applications", output / "FWB-Online-macOS-Universal.pkg")
+        run(sys.executable, HERE / "macos/build.py", archive,
+            output / "FWB-Online-macOS-Universal.pkg", "--updater", app)
 
 
 if __name__ == "__main__":
