@@ -30,6 +30,23 @@ Close FL Studio first. These plugins require **FL Studio 2026** on Windows x64 o
 
 Installation may require administrator authorization. The Windows executables and macOS packages lack distribution signatures. The Mac updater uses an ad-hoc signature and has not been notarized.
 
+### If Windows shows a SmartScreen warning
+
+The Windows installers are unsigned, so Microsoft Defender SmartScreen may show **Unknown publisher**. Check the file before deciding whether to run it.
+
+1. Download the installer from the [official release](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest). Open PowerShell in the folder containing the download and run this command. For the online updater, replace `Offline` with `Online` in the filename.
+
+   ```powershell
+   Get-FileHash -LiteralPath .\FWB-Offline-Windows-x64.exe -Algorithm SHA256
+   ```
+
+2. Compare the hash with the SHA-256 listed beside the same filename under **Assets**. If it differs, choose **Don’t run**.
+3. If the hash matches and you trust the source, select **More info** if shown, then **Run anyway**.
+
+   ![Microsoft Defender SmartScreen showing Unknown publisher and Run anyway for FWB-Offline-Windows-x64.exe](docs/screenshots/windows-smartscreen.png)
+
+For details, see [Microsoft’s SmartScreen guide](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+
 ### If macOS blocks the installer
 
 The macOS packages are unsigned and have not been notarized. If macOS blocks a package, first confirm that you downloaded it from the [official release](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest) and that its SHA-256 matches the digest next to the file under Assets.
