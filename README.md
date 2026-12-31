@@ -37,13 +37,13 @@ The terminal commands install the four current plugins. Run the same command aga
 **Windows PowerShell** · [Download the script](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Powershell-Windows-x64.ps1)
 
 ```powershell
-irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
+irm https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Powershell-Windows-x64.ps1 | iex
 ```
 
 **macOS Terminal** · [Download the script](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Terminal-macOS-Universal.sh)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_mac.sh | bash
+curl -fsSL https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FWB-Terminal-macOS-Universal.sh | bash
 ```
 
 ## Show the plugin version
