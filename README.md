@@ -80,10 +80,23 @@ curl -fsSL https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/d
 
 Click **VFX** in the footer of VFX Wavetable, VFX Warp Distortion or VFX Unison. In Multiband Dynamics, click the **down arrow** below the monitor. Right-click that arrow to open the options menu. In Fruity Unison (Legacy), click the **UNISON** heading. Click the same control again to hide the version.
 
+## Where to save wavetables
+
+VFX Wavetable scans the `Music/Wavetables` folder in your home directory, including subfolders.
+
+| Platform | Wavetable library |
+| --- | --- |
+| Windows | `%USERPROFILE%\Music\Wavetables` |
+| macOS | `~/Music/Wavetables` |
+
+Create the folder if it’s missing and copy your `.wav` files into it. Open the wavetable menu in VFX Wavetable (initially **Basic Shapes**) to refresh the list and select a file. Enable **Tree display** to browse subfolders.
+
+To load a WAV from another location, drag it onto the wavetable display.
+
 ## Getting started with Patcher
 
 1. Add **VFX Wavetable** to Patcher and connect its audio output to **To FL Studio**.
-2. Drag a WAV file onto the wavetable display.
+2. Choose a file from your [wavetable library](#where-to-save-wavetables) or drag a WAV onto the display.
 3. Add **VFX Warp Distortion** or **VFX Unison**. Choose the wavetable instance in the module's **Link** menu.
 
 For Multiband Dynamics, insert the effect on a Mixer track or route audio through it in Patcher.
