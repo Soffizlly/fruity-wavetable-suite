@@ -36,6 +36,9 @@ The macOS packages are unsigned and have not been notarized. If macOS blocks a p
 
 1. After trying to open the package, go to **System Settings → Privacy & Security**.
 2. Scroll to **Security**. Check the filename and select **Open Anyway** beside that package.
+
+   ![macOS Privacy & Security showing the Open Anyway button beside FWB-Online-macOS-Universal.pkg](docs/screenshots/macos-open-anyway.png)
+
 3. Confirm **Open** when prompted. macOS saves an exception for that file.
 
 For details, see [Apple’s guide to opening software from an unidentified developer](https://support.apple.com/en-us/102445).
