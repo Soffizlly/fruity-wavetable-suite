@@ -10,7 +10,7 @@ using System.Windows.Forms;
 internal static class Online
 {
     const string Repo = "Soffizlly/fruity-wavetable-suite";
-    const string Asset = "FruityWavetableBundle-Windows-x64.exe";
+    const string Asset = "FWB-Offline-Windows-x64.exe";
     const string Caption = "Fruity Wavetable Bundle";
     const string Credit = "Made by Soffizlly. No affiliation with Image-Line.";
 

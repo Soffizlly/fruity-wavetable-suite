@@ -1,0 +1,3 @@
+*.sh text eol=lf
+installer/macos/preinstall text eol=lf
+installer/macos/postinstall text eol=lf

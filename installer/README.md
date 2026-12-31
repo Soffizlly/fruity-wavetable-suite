@@ -16,6 +16,9 @@ The offline packages use the version in CMakeLists.txt. The global installers qu
 
 ## Changelog
 
+- Standardized the eight public asset names with the FWB prefix. Native build ZIPs are internal inputs.
+- The macOS online package installs the updater in Applications.
+
 - Added offline, online and manual distribution assets for both platforms.
 - Replaced social icons with named links on the final page in English, Spanish and Russian.
 - Added verified downloads and the default four-plugin installation to the terminal scripts.

@@ -18,18 +18,18 @@ def run(*args):
 
 
 def windows(archive, output):
-    offline = output / "FruityWavetableBundle-Windows-x64.exe"
+    offline = output / "FWB-Offline-Windows-x64.exe"
     shell = shutil.which("pwsh") or "powershell.exe"
     run(shell, "-NoProfile", "-File", HERE / "build.ps1", "-Package", archive,
         "-Output", offline, "-Makensis", os.environ.get("MAKENSIS", "makensis.exe"))
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
         "/reference:System.Web.Extensions.dll", "/reference:System.Windows.Forms.dll",
-        "/out:" + str(output / "FruityWavetableBundle-Online-Windows-x64.exe"), HERE / "Online.cs")
+        "/out:" + str(output / "FWB-Online-Windows-x64.exe"), HERE / "Online.cs")
 
 
 def macos(archive, output):
-    offline = output / "FruityWavetableBundle-macOS-Universal.pkg"
+    offline = output / "FWB-Offline-macOS-Universal.pkg"
     run(sys.executable, HERE / "macos/build.py", archive, offline)
     with tempfile.TemporaryDirectory() as tmp:
         app = Path(tmp) / "Fruity Wavetable Bundle Online.app"
@@ -38,7 +38,8 @@ def macos(archive, output):
         executable.parent.mkdir(parents=True)
         resources = contents / "Resources"
         resources.mkdir()
-        shutil.copyfile(HERE.parent / "scripts/install_mac.sh", resources / "install_mac.sh")
+        script = (HERE.parent / "scripts/install_mac.sh").read_text()
+        (resources / "install_mac.sh").write_bytes(script.encode("utf-8"))
         (contents / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleIdentifier": "com.soffizlly.fruitywavetable.online",
             "CFBundleExecutable": "Online", "CFBundleName": "Fruity Wavetable Bundle Online",
@@ -52,7 +53,7 @@ def macos(archive, output):
         run("lipo", "-create", *binaries, "-output", executable)
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", app)
-        run("ditto", "-c", "-k", "--keepParent", app, output / "FruityWavetableBundle-Online-macOS-Universal.zip")
+        run("productbuild", "--component", app, "/Applications", output / "FWB-Online-macOS-Universal.pkg")
 
 
 if __name__ == "__main__":
@@ -63,5 +64,8 @@ if __name__ == "__main__":
     args.output.mkdir(parents=True, exist_ok=True)
     platform = "windows" if sys.platform == "win32" else "macos"
     suffix = "Windows-x64" if platform == "windows" else "macOS-Universal"
-    package(args.archive, args.output / f"FruityWavetableBundle-Portable-{suffix}.zip", platform)
+    package(args.archive, args.output / f"FWB-Portable-{suffix}.zip", platform)
     (windows if platform == "windows" else macos)(args.archive, args.output)
+    script = "install_remote.ps1" if platform == "windows" else "install_mac.sh"
+    filename = "FWB-Powershell-Windows-x64.ps1" if platform == "windows" else "FWB-Terminal-macOS-Universal.sh"
+    (args.output / filename).write_bytes((HERE.parent / "scripts" / script).read_text().encode("utf-8"))

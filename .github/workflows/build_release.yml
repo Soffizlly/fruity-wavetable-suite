@@ -92,15 +92,16 @@ jobs:
             test "$(unzip -Z1 "$archive" | wc -l)" -eq 5
           done
           test -f "releases/$TAG/README.md"
-          for file in FruityWavetableBundle-Windows-x64.exe FruityWavetableBundle-macOS-Universal.pkg \
-              FruityWavetableBundle-Online-Windows-x64.exe FruityWavetableBundle-Online-macOS-Universal.zip \
-              FruityWavetableBundle-Portable-Windows-x64.zip FruityWavetableBundle-Portable-macOS-Universal.zip; do
+          for file in FWB-Offline-Windows-x64.exe FWB-Offline-macOS-Universal.pkg \
+              FWB-Online-Windows-x64.exe FWB-Online-macOS-Universal.pkg \
+              FWB-Portable-Windows-x64.zip FWB-Portable-macOS-Universal.zip \
+              FWB-Terminal-macOS-Universal.sh FWB-Powershell-Windows-x64.ps1; do
             test -s "release_assets/$file"
           done
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release_assets/* scripts/install_remote.ps1 scripts/install_mac.sh --clobber
+            gh release upload "$TAG" release_assets/FWB-* --clobber
           else
-            gh release create "$TAG" release_assets/* scripts/install_remote.ps1 scripts/install_mac.sh \
+            gh release create "$TAG" release_assets/FWB-* \
               --title "Fruity Wavetable & Dynamics Suite $TAG" \
               --notes-file "releases/$TAG/README.md" \
               --latest

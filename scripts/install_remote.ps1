@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $repo = 'Soffizlly/fruity-wavetable-suite'
-$name = 'FruityWavetableBundle-Windows-x64.exe'
+$name = 'FWB-Offline-Windows-x64.exe'
 Write-Host 'Fruity Wavetable Bundle by Soffizlly. No affiliation with Image-Line.'
 if (Get-Process -Name FL64 -ErrorAction SilentlyContinue) { throw 'Close FL Studio before installing.' }
 $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest"

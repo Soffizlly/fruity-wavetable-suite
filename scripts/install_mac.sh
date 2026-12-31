@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 repo="Soffizlly/fruity-wavetable-suite"
-name="FruityWavetableBundle-macOS-Universal.pkg"
+name="FWB-Offline-macOS-Universal.pkg"
 echo "Fruity Wavetable Bundle by Soffizlly. No affiliation with Image-Line."
 if /usr/bin/pgrep -x "FL Studio" >/dev/null; then
     echo "Close FL Studio before installing." >&2
