@@ -2687,8 +2687,8 @@ void testPhase1EngineAndLivePreview() {
     std::cout << "[TEST] Phase 1: fui-layout/2, sub-parts, optical center, Z-order, cursor, MagnetKnob, SDK hooks..." << std::endl;
 
     // 1. Version check
-    CHECK(std::string(core::kVersionNumber) == "0.1.55", "VersionNumber must be 0.1.55");
-    CHECK(std::string(core::kVersionDisplay) == "v0.1.55 beta", "VersionDisplay must be v0.1.55 beta");
+    CHECK(std::string(core::kVersionNumber) == "1.0.0", "VersionNumber must be 1.0.0");
+    CHECK(std::string(core::kVersionDisplay) == "v1.0.0", "VersionDisplay must be v1.0.0");
 
     // 2. fui-layout/2 & fui-theme/2 round-trip + folders/cycles/recursive hidden & locked
     {
@@ -3455,7 +3455,7 @@ void testVfxSuiteFooterSvfAndPhaseCouplingV0139() {
 }
 
 void testFrozenUnisonLegacyImmutability() {
-    std::cout << "[TEST 13] Verifying Frozen Fruity Unison (Legacy) DSP & UI parity (520x322, v0.1.29 legacy)..." << std::endl;
+    std::cout << "[TEST 13] Verifying Frozen Fruity Unison (Legacy) DSP & UI parity (520x322)..." << std::endl;
     MockFruityHost hLeg(1302), hWt(1303);
     fwt::plugins::FruityUnisonLegacyPlugin legUni(1302, &hLeg);
 
@@ -3466,7 +3466,7 @@ void testFrozenUnisonLegacyImmutability() {
     CHECK(legUni.Info->NumParams == 14,
           "Legacy NumParams must remain frozen at 14");
 
-    // 1. UI render check at 1.0x and 1.5x: frozen "v0.1.29 legacy" corner label & 0 green/cyan px
+    // 1. UI render check at 1.0x and 1.5x: hidden version badge & 0 green/cyan px
     CHECK(legUni.preferredWidth() == 520 && legUni.preferredHeight() == 322,
           "Legacy editor dimensions must be frozen at 520x322");
     fwt::ui::VectorCanvas cLeg(520, 322);
@@ -4252,6 +4252,45 @@ void testVital3DSurfaceDirectLinkAndFmFixesV0148() {
     std::cout << "  -> Vital 3D centered/symmetric, cable-free FM From + Dispersive + Strum + out-of-order LNK1 OK!" << std::endl;
 }
 
+void testVersionToggles() {
+    using namespace fwt;
+    auto check = [](auto& plugin, const char* id, bool movesWithFooter) {
+        const auto& doc = plugin.layoutDoc();
+        const auto* trigger = doc.findWidget(id);
+        CHECK(trigger && !doc.isWidgetEffectivelyHidden(*trigger), "Version trigger must be visible");
+        if (!trigger) return;
+        const auto bounds = ui::layout::computeWidgetTightRectF(doc, plugin.themeSpec(), *trigger);
+        const int x = static_cast<int>(bounds.x + bounds.w / 2);
+        const int y = static_cast<int>(bounds.y + bounds.h / 2);
+        for (int extra : {0, 76}) {
+            const int width = doc.canvasW + extra;
+            const int height = doc.canvasH + extra;
+            plugin.onViewportResized(width, height);
+            ui::VectorCanvas canvas(width, height);
+            const int cy = y + (movesWithFooter ? extra : 0);
+            CHECK(plugin.onQueryCursor(x, cy) == ui::CursorKind::Hand, "Version trigger must use a hand cursor");
+            plugin.onRender(canvas);
+            std::vector<uint32_t> baseline(canvas.pixels(), canvas.pixels() + width * height);
+            plugin.onMouseDown(x, cy, ui::MouseButton::Left, {}, false);
+            plugin.onRender(canvas);
+            CHECK(!std::equal(baseline.begin(), baseline.end(), canvas.pixels()), "Click must reveal version");
+            plugin.onMouseDown(x, cy, ui::MouseButton::Left, {}, false);
+            plugin.onRender(canvas);
+            CHECK(std::equal(baseline.begin(), baseline.end(), canvas.pixels()), "Second click must restore the view");
+        }
+    };
+    plugins::FruityWavetablePlugin wt(991, nullptr);
+    plugins::FruityWrapPlugin wrap(992, nullptr);
+    plugins::VfxUnisonPlugin unison(993, nullptr);
+    plugins::FruityPhatPlugin dynamics(994, nullptr);
+    plugins::FruityUnisonLegacyPlugin legacy(995, nullptr);
+    check(wt, "vfx_brand_vfx", true);
+    check(wrap, "vfx_brand_vfx", true);
+    check(unison, "vfx_brand_vfx", true);
+    check(dynamics, "opt_menu_btn", true);
+    check(legacy, "title_unison", false);
+}
+
 int main() {
     std::cout << "=== Fruity Wavetable & Dynamics Suite " << fwt::core::kVersionDisplay << " Test Suite ===" << std::endl;
     testZeroClickAttackReleaseAndKill();
@@ -4274,6 +4313,7 @@ int main() {
     testElastic8WayResizingAndZoomRemovalV0147();
     testVital3DSurfaceDirectLinkAndFmFixesV0148();
     testCrossover44kColdInitAllThreeBandsV0144();
+    testVersionToggles();
     renderAndVerifyHighDpiVectorScreenshots();
 
     if (gFailures == 0) {

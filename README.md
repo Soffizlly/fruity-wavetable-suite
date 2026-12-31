@@ -46,6 +46,10 @@ irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scri
 curl -fsSL https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_mac.sh | bash
 ```
 
+## Show the plugin version
+
+Click **VFX** in the footer of VFX Wavetable, VFX Warp Distortion or VFX Unison. In Multiband Dynamics, click the **down arrow** below the monitor. Right-click that arrow to open the options menu. In Fruity Unison (Legacy), click the **UNISON** heading. Click the same control again to hide the version.
+
 ## Getting started with Patcher
 
 1. Add **VFX Wavetable** to Patcher and connect its audio output to **To FL Studio**.

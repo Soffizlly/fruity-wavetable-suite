@@ -6,9 +6,9 @@ LangString Welcome ${LANG_ENGLISH} "Welcome to Fruity Wavetable Bundle Setup"
 LangString Welcome ${LANG_SPANISH} "Bienvenido al instalador de Fruity Wavetable Bundle"
 LangString Welcome ${LANG_RUSSIAN} "Установка Fruity Wavetable Bundle"
 
-LangString Intro ${LANG_ENGLISH} "This wizard installs Fruity Wavetable Bundle v${VERSION} beta by Soffizlly for FL Studio 2026 on Windows x64.$\r$\n$\r$\nClose FL Studio before continuing."
-LangString Intro ${LANG_SPANISH} "Este asistente instala Fruity Wavetable Bundle v${VERSION} beta de Soffizlly para FL Studio 2026 en Windows x64.$\r$\n$\r$\nCierra FL Studio antes de continuar."
-LangString Intro ${LANG_RUSSIAN} "Мастер установит Fruity Wavetable Bundle v${VERSION} beta от Soffizlly для FL Studio 2026 в Windows x64.$\r$\n$\r$\nЗакройте FL Studio перед установкой."
+LangString Intro ${LANG_ENGLISH} "This wizard installs Fruity Wavetable Bundle v${VERSION} by Soffizlly for FL Studio 2026 on Windows x64.$\r$\n$\r$\nClose FL Studio before continuing."
+LangString Intro ${LANG_SPANISH} "Este asistente instala Fruity Wavetable Bundle v${VERSION} de Soffizlly para FL Studio 2026 en Windows x64.$\r$\n$\r$\nCierra FL Studio antes de continuar."
+LangString Intro ${LANG_RUSSIAN} "Мастер установит Fruity Wavetable Bundle v${VERSION} от Soffizlly для FL Studio 2026 в Windows x64.$\r$\n$\r$\nЗакройте FL Studio перед установкой."
 
 LangString LanguageText ${LANG_ENGLISH} "Language"
 LangString LanguageText ${LANG_SPANISH} "Idioma"

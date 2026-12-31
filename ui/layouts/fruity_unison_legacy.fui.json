@@ -19,18 +19,6 @@
       }
     },
     {
-      "id": "toolbar_divider",
-      "type": "fl.divider",
-      "rect": [0, 35, 520, 1],
-      "color": "@grooveDark",
-      "cursor": "Arrow",
-      "z": 2,
-      "group": "chassis",
-      "props": {
-        "etched": false
-      }
-    },
-    {
       "id": "deck_lighting",
       "type": "fl.gradient",
       "rect": [0, 36, 520, 286],
@@ -128,7 +116,7 @@
       "pos": [18, 47],
       "label": "UNISON )(",
       "color": "@textSection",
-      "cursor": "Arrow",
+      "cursor": "Hand",
       "z": 5,
       "group": "core",
       "props": {
@@ -167,12 +155,12 @@
     {
       "id": "version_corner",
       "type": "fl.versionCorner",
-      "pos": [506, 300],
-      "label": "v0.1.29 legacy",
+      "pos": [510, 308],
       "color": "#8C8E92",
       "cursor": "Arrow",
       "z": 5,
       "group": "motion",
+      "hidden": true,
       "props": {
         "align": "right",
         "valign": "top"

@@ -273,7 +273,7 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
     readPt("title_unison",   r.titleUnisonX,   r.titleUnisonY,   &r.titleHidden[0], &r.titleUnison);
     readPt("title_stereo",   r.titleStereoX,   r.titleStereoY,   &r.titleHidden[1], &r.titleStereo);
     readPt("title_motion",   r.titleMotionX,   r.titleMotionY,   &r.titleHidden[2], &r.titleMotion);
-    readPt("version_corner", r.versionX,       r.versionY,       &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
+    readPt("version_corner", r.versionX,       r.versionY,       nullptr, nullptr, &r.versionTextCol);
     if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
         auto vs = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, r.versionStyle, r.versionTextCol, ui::TextAlign::Right, 0, "#8C8E92");
         if (vs.overridden) {
@@ -282,10 +282,6 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
             r.versionX += vs.offsetX;
             r.versionY += vs.offsetY;
         }
-    }
-    // Preserve frozen legacy version label unless the user explicitly overrides it in the layout JSON
-    if (const auto* vw = m_layoutDoc.findWidget("version_corner"); !vw || vw->label.empty()) {
-        r.versionTextOverride = "v0.1.29 legacy";
     }
 
     const ui::QuickFontStyle kDefTitleSt{ui::QuickFontFace::OpenSansCondLight, 12.5f, 1.0f, 0.60f, 0.0f, 0.70f};
@@ -324,6 +320,7 @@ void FruityUnisonLegacyPlugin::resolveLayoutFromDoc() noexcept {
     };
     r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
+    m_versionBadge.setTrigger(m_layoutDoc, m_themeSpec, "title_unison");
     m_baseRl = std::move(r);
     applyResponsiveViewport();
 }
@@ -1041,7 +1038,6 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "title_unison") drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
             else if (id == "title_stereo") drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
             else if (id == "title_motion") drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
-            else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
             else if (id == "target_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.targetDrop, targetText(), false, false, true, m_rl.targetDropStyle.overridden ? &m_rl.targetDropStyle : nullptr);
             else if (id == "stack_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.stackDrop, legacy_unison::LegacyUnisonStackName(up.stack), m_hoveredParam == kUnisonLegacyParam_Stack, true, true, m_rl.stackDropStyle.overridden ? &m_rl.stackDropStyle : nullptr);
             else if (id == "mode_drop") ui::FLWidgets::DrawFLDropdown(c, m_rl.modeDrop, legacy_unison::LegacyUnisonModeName(up.mode), m_hoveredParam == kUnisonLegacyParam_Mode, true, true, m_rl.modeDropStyle.overridden ? &m_rl.modeDropStyle : nullptr);
@@ -1078,6 +1074,7 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
             c.saveBackdrop(kCustomZKey);
         }
         for (size_t k = prefixCnt; k < zSorted.size(); ++k) drawOne(*zSorted[k]);
+        m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle);
         return;
     }
 
@@ -1097,8 +1094,6 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
         if (!m_rl.titleHidden[0]) drawUniTitle(0, m_rl.titleUnisonX, m_rl.titleUnisonY, m_rl.titleUnison);
         if (!m_rl.titleHidden[1]) drawUniTitle(1, m_rl.titleStereoX, m_rl.titleStereoY, m_rl.titleStereo);
         if (!m_rl.titleHidden[2]) drawUniTitle(2, m_rl.titleMotionX, m_rl.titleMotionY, m_rl.titleMotion);
-        if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
-                                                                     m_rl.versionTextOverride, &m_rl.versionStyle);
 
         c.saveBackdrop(kBackdropKey);
     }
@@ -1175,6 +1170,7 @@ void FruityUnisonLegacyPlugin::onRender(ui::VectorCanvas& c) {
         "lbl_cable", "lbl_stack", "lbl_mode", "title_unison", "title_stereo", "title_motion", "version_corner"
     };
     ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
+    m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle);
 }
 
 void FruityUnisonLegacyPlugin::onTimerTick() {
@@ -1182,6 +1178,13 @@ void FruityUnisonLegacyPlugin::onTimerTick() {
 }
 
 void FruityUnisonLegacyPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
+    if (button == ui::MouseButton::Left && m_versionBadge.hit(x, y)) {
+        if (!doubleClick) {
+            m_versionBadge.toggle();
+            m_window.requestRepaint();
+        }
+        return;
+    }
     int pid = hitTestParam(x, y);
 
     if (button == ui::MouseButton::Right) {
@@ -1358,6 +1361,7 @@ void FruityUnisonLegacyPlugin::onMouseLeave() {
 }
 
 ui::CursorKind FruityUnisonLegacyPlugin::onQueryCursor(int x, int y) const noexcept {
+    if (m_versionBadge.hit(x, y)) return ui::CursorKind::Hand;
     if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
     if (m_viewportW == m_canvasW && m_viewportH == m_canvasH) {
         const int hitIdx = ui::layout::hitTestEditorWidget(m_layoutDoc, static_cast<float>(x), static_cast<float>(y), true);

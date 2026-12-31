@@ -13,6 +13,7 @@
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
+#include "../../ui/layout/VersionBadge.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
 
@@ -162,7 +163,6 @@ private:
         float titleStereoX = 26.0f, titleStereoY = 266.0f; std::string titleStereo = "Phase & Stereo";
         float titleMotionX = 262.0f, titleMotionY = 266.0f; std::string titleMotion = "Motion & Filter";
         float versionX = 490.0f, versionY = 450.0f;
-        bool versionHidden = false;
         bool panelHidden[3]{};
         bool topHidden[5]{};
         bool boxHidden[3]{};
@@ -175,7 +175,6 @@ private:
         ui::Color accentCol = ui::FLTheme::kFLAmber;
         ui::Color textLabelCol = ui::FLTheme::kTextLabel;
         ui::Color versionTextCol = 0xFF5E676Eu;
-        std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         ui::KnobStyle detuneStyle{}, blendStyle{}, bottomKnobStyle[8]{};
         bool detuneHasStyle = false, blendHasStyle = false, bottomHasStyle[8]{};
@@ -193,6 +192,7 @@ private:
 
     ResolvedVfxUnisonLayout m_baseRl;
     ResolvedVfxUnisonLayout m_rl;
+    ui::layout::VersionBadge m_versionBadge;
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;

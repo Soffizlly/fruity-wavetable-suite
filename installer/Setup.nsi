@@ -14,7 +14,7 @@ VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Fruity Wavetable Bundle"
 VIAddVersionKey "FileDescription" "Fruity Wavetable Bundle Setup"
 VIAddVersionKey "CompanyName" "Soffizlly"
-VIAddVersionKey "FileVersion" "${VERSION} beta"
+VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Soffizlly"
 
 !define MUI_CUSTOMFUNCTION_ABORT ConfirmExit

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FruityWavetableSuite VERSION 0.1.55 LANGUAGES CXX)
+project(FruityWavetableSuite VERSION 1.0.0 LANGUAGES CXX)
 
 option(FWT_BUILD_PLUGINS "Build native FL Studio shared plugin libraries" ON)
 option(FWT_BUILD_TESTS "Build Fruity Wavetable Suite test executable" ON)

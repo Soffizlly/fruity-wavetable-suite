@@ -36,7 +36,7 @@ if (-not $isAdmin) {
     if ($proc.ExitCode -ne 0) {
         throw "Elevated installation exited with code $($proc.ExitCode). Close FL Studio first if DLLs are locked."
     }
-    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v0.1.51 beta into FL Studio 2026!" -ForegroundColor Green
+    Write-Host "`nSuccessfully installed Fruity Wavetable Suite v1.0.0 into FL Studio 2026!" -ForegroundColor Green
     exit 0
 }
 
@@ -175,4 +175,4 @@ if (Test-Path $dbRoot) {
     Write-Host "`nZero-scan registered $regCount plugins into FL Studio Plugin Database (no rescan needed)!" -ForegroundColor Green
 }
 
-Write-Host "`nDone! Restart FL Studio to use v0.1.51 beta immediately (0 scan time)." -ForegroundColor Cyan
+Write-Host "`nDone! Restart FL Studio to use v1.0.0 immediately (0 scan time)." -ForegroundColor Cyan

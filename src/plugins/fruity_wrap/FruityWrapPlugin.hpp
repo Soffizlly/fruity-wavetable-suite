@@ -17,6 +17,7 @@
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
+#include "../../ui/layout/VersionBadge.hpp"
 
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
@@ -167,7 +168,6 @@ private:
         ui::FLWidgets::StepButtonParts resetBtnParts{};
         bool customZOrder = false;
         std::string polNames[3]{"-/+", "+", "-"};
-        std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         bool panelBevel[6]{true, true, true, true, true, true};
         ui::Color panelCols[6]{ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain, ui::FLTheme::kPanelMain};
@@ -188,7 +188,6 @@ private:
         float titleDistX = 337.0f, titleDistY = 52.0f; std::string titleDist = "Waveshaper";
         float titlePostX = 25.0f, titlePostY = 365.0f; std::string titlePost = "Distortion";
         float versionX = 550.0f, versionY = 510.0f;
-        bool versionHidden = false;
         bool panelHidden[6]{}; // phase, fm, am, rm, dist, shaper
         bool lblHidden[3]{};   // link, from, range
         bool titleHidden[6]{}; // phase, fm, am, rm, dist, post
@@ -208,6 +207,7 @@ private:
 
     ResolvedWrapLayout m_baseRl;
     ResolvedWrapLayout m_rl;
+    ui::layout::VersionBadge m_versionBadge;
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;

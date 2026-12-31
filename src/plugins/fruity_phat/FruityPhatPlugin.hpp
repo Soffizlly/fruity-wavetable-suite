@@ -15,6 +15,7 @@
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
+#include "../../ui/layout/VersionBadge.hpp"
 
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
@@ -203,7 +204,6 @@ private:
         float mixLblX = 623.0f, mixLblY = 374.0f;
         std::string mixLbl = "MIX";
         float versionX = 44.0f, versionY = 385.5f;
-        bool versionHidden = false;
         std::string scGainLbl = "SC GAIN", scMixLbl = "SC MIX";
         std::string masterLbl[6]{"AMOUNT", "TIME", "UPWARD", "DOWN", "OUTPUT", "FLOOR"};
         std::string extLbl = "EXT", enableLbl = "ENABLE", ceilLbl = "0dB CEIL", linkLbl = "LINK";
@@ -251,7 +251,6 @@ private:
         ui::Color secHdrTextCol = 0xFFCED8DAu;
         ui::Color labelTextCol = ui::MaximusTheme::kLabelText;
         ui::Color versionTextCol = 0xFF8D9C9Fu;
-        std::string versionTextOverride;
         ui::QuickFontStyle secHdrFont{ui::QuickFontFace::Arial, 11.5f, 0.94f, 0.45f, 0.0f, 0.65f};
         ui::QuickFontStyle subHdrFont{ui::QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.50f, 0.0f, 0.45f};
         ui::QuickFontStyle zoomPillFont{ui::QuickFontFace::OpenSansCondLight, 10.5f, 1.0f, 0.55f, 0.0f, 0.35f};
@@ -286,6 +285,7 @@ private:
 
     ResolvedPhatLayout m_baseRl;
     ResolvedPhatLayout m_rl;
+    ui::layout::VersionBadge m_versionBadge;
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;

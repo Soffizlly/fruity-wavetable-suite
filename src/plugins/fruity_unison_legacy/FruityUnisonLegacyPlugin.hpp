@@ -14,6 +14,7 @@
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
+#include "../../ui/layout/VersionBadge.hpp"
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
 #include "FrozenUnisonDsp.hpp"
@@ -138,7 +139,6 @@ private:
         float titleStereoX = 18.0f, titleStereoY = 209.0f; std::string titleStereo = "STEREO & PHASE";
         float titleMotionX = 272.0f, titleMotionY = 209.0f; std::string titleMotion = "DRIFT & SPREAD";
         float versionX = 506.0f, versionY = 300.0f;
-        bool versionHidden = false;
         bool panelHidden[3]{};
         bool topHidden[5]{};
         bool boxHidden[3]{};
@@ -152,7 +152,6 @@ private:
         ui::Color textLabelCol = ui::FLTheme::kTextLabel;
         ui::Color versionTextCol = 0xFF8C8E92u;
         // Permanently frozen corner badge string (ignores future core::kVersionDisplay changes)
-        std::string versionTextOverride = "v0.1.29 legacy";
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         float detuneLblOffY = 0.0f, detuneLblFs = 0.0f, blendLblOffY = 0.0f, blendLblFs = 0.0f;
         float bottomLblOffY[6]{}, bottomLblFs[6]{};
@@ -171,6 +170,7 @@ private:
 
     ResolvedUnisonLegacyLayout m_baseRl;
     ResolvedUnisonLegacyLayout m_rl;
+    ui::layout::VersionBadge m_versionBadge;
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;

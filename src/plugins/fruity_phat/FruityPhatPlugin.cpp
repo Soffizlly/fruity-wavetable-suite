@@ -495,7 +495,7 @@ void FruityPhatPlugin::resolveLayoutFromDoc() noexcept {
     readPt("lbl_mix",        r.mixLblX,    r.mixLblY,    &r.mixLblHidden,    &r.mixLbl,    &r.labelTextCol);
     if (const auto* w = m_layoutDoc.findWidget("lbl_mix"))
         r.mixLblStyle = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, r.subHdrFont, r.labelTextCol, ui::TextAlign::Left, 0, "@labelText");
-    readPt("version_corner", r.versionX,   r.versionY,   &r.versionHidden,   &r.versionTextOverride, &r.versionTextCol);
+    readPt("version_corner", r.versionX,   r.versionY,   nullptr, nullptr, &r.versionTextCol);
     if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
         auto vs = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, r.versionStyle, r.versionTextCol, ui::TextAlign::Center, 0, "@versionText");
         if (vs.overridden) {
@@ -1683,7 +1683,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "hdr_master") drawHdrAt(4);
             else if (id == "lbl_source") drawSubLbl(m_rl.sourceLblStyle, m_rl.sourceLblX, m_rl.sourceLblY, m_rl.sourceLbl, TextAlign::Center);
             else if (id == "lbl_mix") drawSubLbl(m_rl.mixLblStyle, m_rl.mixLblX, m_rl.mixLblY, m_rl.mixLbl, TextAlign::Left);
-            else if (id == "version_corner") FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, TextAlign::Center, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
             else if (id == "panoramic_monitor") {
                 FLWidgets::DrawFLPhatPanoramicMonitorStaticBg(c, m_rl.monitorBounds, &m_rl.monitorStyle);
                 FLWidgets::DrawFLPhatPanoramicMonitor(c, m_rl.monitorBounds, ep, monHist.data(), monCount, m_visFlags, true, &m_rl.monitorStyle);
@@ -1742,6 +1741,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
             c.saveBackdrop(kZKey);
         }
         for (size_t idx = prefixCount; idx < zOrder.size(); ++idx) drawOne(*zOrder[idx]);
+        m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle, ui::TextAlign::Center);
         return;
     }
 
@@ -1806,9 +1806,6 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
 
         drawMonitorToolbarBar();
         drawInteriorById("toolbar_sep", 0, dH, 0, 0);
-        if (!m_rl.versionHidden)
-            FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, TextAlign::Center, m_rl.versionTextCol,
-                                           m_rl.versionTextOverride, &m_rl.versionStyle);
 
         // Pre-bake static Panoramic Monitor background, OTT Matrix container/headers/grid, and all 14 unhovered Maximus knob bodies!
         if (!m_rl.monitorHidden)
@@ -1954,6 +1951,7 @@ void FruityPhatPlugin::onRender(ui::VectorCanvas& c) {
     if (!m_rl.flipHidden)  FLWidgets::DrawFLCircleBtn(c, m_rl.flipCircleBtn,  "\xEF\x82\x92", true, m_spareFlipped, false, m_rl.flipBtnStyle.overridden ? &m_rl.flipBtnStyle : nullptr);
 
     ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, m_selectedBand);
+    m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle, ui::TextAlign::Center);
 }
 
 void FruityPhatPlugin::onTimerTick() {
@@ -1961,6 +1959,15 @@ void FruityPhatPlugin::onTimerTick() {
 }
 
 void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
+    if (!m_rl.toolbarBtnHidden[0] && m_rl.optMenuBtn.contains(x, y)) {
+        if (button == ui::MouseButton::Right) {
+            showOptionsPopup(m_rl.monitorBounds.x, m_rl.optMenuBtn.bottom());
+        } else if (button == ui::MouseButton::Left && !doubleClick) {
+            m_versionBadge.toggle();
+            m_window.requestRepaint();
+        }
+        return;
+    }
     int pid = hitTestKnobOrControl(x, y);
 
     // Also allow right-click / double-click directly on OTT Matrix threshold bars!
@@ -2062,7 +2069,6 @@ void FruityPhatPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::Key
     if (button != ui::MouseButton::Left) return;
 
     // 1. Top-Left Monitor Toolbar Capsule + Vertical SpeedSlider
-    if (!m_rl.toolbarBtnHidden[0] && m_rl.optMenuBtn.contains(x, y))  { showOptionsPopup(m_rl.monitorBounds.x, m_rl.optMenuBtn.bottom()); return; }
     if (!m_rl.presetHidden && m_rl.presetBadge.contains(x, y)) { showOptionsPopup(m_rl.presetBadge.x - 80, m_rl.presetBadge.y - 160); return; }
     if (!m_rl.toolbarBtnHidden[1] && m_rl.freezeBtn.contains(x, y))   { m_freezeMonitor = !m_freezeMonitor; m_window.requestRepaint(); return; }
     if (!m_rl.toolbarBtnHidden[2] && m_rl.visInBtn.contains(x, y))    { m_visFlags.inputPeaks  = !m_visFlags.inputPeaks;  m_window.requestRepaint(); return; }

@@ -17,6 +17,7 @@
 #include "../../ui/FLWidgets.hpp"
 #include "../../ui/PlatformWindow.hpp"
 #include "../../ui/layout/LayoutModel.hpp"
+#include "../../ui/layout/VersionBadge.hpp"
 
 #include "../../ui/layout/LayoutRenderer.hpp"
 #include "../../ui/layout/WidgetParts.hpp"
@@ -155,7 +156,6 @@ private:
         float titlePhaseX = 26.0f, titlePhaseY = 348.0f; std::string titlePhase = "Phase & Table";
         float titleOutX = 186.0f, titleOutY = 348.0f; std::string titleOut = "Output";
         float versionX = 490.0f, versionY = 450.0f;
-        bool versionHidden = false;
         std::string wrapPillLbl = "Warp", unisonPillLbl = "Unison", tab2DLbl = "2D Wave", tab3DLbl = "3D Table";
         std::string openLbl = "...", prevLbl = "<", nextLbl = ">";
         std::string pitchLbl[4]{"Oct", "Sem", "Fin", "Crs"};
@@ -173,7 +173,6 @@ private:
         ui::Color textLabelCol = ui::FLTheme::kTextLabel;
         ui::Color versionTextCol = 0xFF5E676Eu;
         std::string slotBadgeLblOverride;
-        std::string versionTextOverride;
         ui::QuickFontStyle versionStyle{ui::QuickFontFace::SegoeUI, 9.5f, 1.0f, 0.16f, 0.0f, 0.15f};
         ui::layout::TextWidgetStyle titleStyle[2]{}; // phase, out
         ui::layout::TextWidgetStyle lblStyle[1]{};   // link
@@ -186,6 +185,7 @@ private:
 
     ResolvedWTLayout m_baseRl;
     ResolvedWTLayout m_rl;
+    ui::layout::VersionBadge m_versionBadge;
     ui::layout::LayoutDoc m_layoutDoc;
     ui::layout::ThemeSpec m_themeSpec;
     uint64_t m_layoutRevision = 1;

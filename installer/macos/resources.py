@@ -61,5 +61,5 @@ def resources(directory, version):
                 social = f'<p><b>{follow[language]}</b></p><p>{first}</p><p>{second}</p>'
             html = (f'<!doctype html><html lang="{language}"><head><meta charset="utf-8"></head>'
                     f'<body style="font:14px -apple-system,sans-serif"><h2>{title}</h2>'
-                    f'<p>v{version} beta</p><p>{text}</p><p>{credit}</p>{social}</body></html>')
+                    f'<p>v{version}</p><p>{text}</p><p>{credit}</p>{social}</body></html>')
             (folder / (page + ".html")).write_text(html, encoding="utf-8")

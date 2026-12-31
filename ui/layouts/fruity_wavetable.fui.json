@@ -139,7 +139,7 @@
       "pos": [9, 320],
       "label": "VFX",
       "color": "#3F484D",
-      "cursor": "Arrow",
+      "cursor": "Hand",
       "z": 8,
       "group": "vfx_footer",
       "props": {
@@ -175,7 +175,7 @@
       "id": "version_corner",
       "type": "fl.versionCorner",
       "pos": [434, 326],
-      "color": "#5E676E",
+      "color": "#AFC0C6",
       "cursor": "Arrow",
       "z": 10,
       "group": "vfx_footer",

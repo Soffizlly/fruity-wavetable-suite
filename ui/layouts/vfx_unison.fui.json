@@ -6,23 +6,9 @@
   "interiorLayers": true,
   "widgets": [
     {
-      "id": "top_tab_strip",
-      "type": "fl.panel",
-      "rect": [0, 0, 444, 38],
-      "color": "@tabStripBg",
-      "cursor": "Arrow",
-      "z": 0,
-      "group": "chassis",
-      "props": {
-        "flatFill": true,
-        "innerBevel": false,
-        "cornerRadius": 0.0
-      }
-    },
-    {
       "id": "toolbar_strip",
       "type": "fl.panel",
-      "rect": [8, 38, 428, 286],
+      "rect": [8, 38, 428, 291],
       "color": "@panelToolbar",
       "cursor": "Arrow",
       "z": 0,
@@ -162,7 +148,7 @@
       "props": {
         "fontFace": "SegoeUI",
         "fontSize": 12.0,
-        "fontWeight": 0.40,
+        "fontWeight": 0.4,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -181,7 +167,7 @@
       "props": {
         "fontFace": "SegoeUI",
         "fontSize": 12.0,
-        "fontWeight": 0.40,
+        "fontWeight": 0.4,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -200,7 +186,7 @@
       "props": {
         "fontFace": "SegoeUI",
         "fontSize": 12.0,
-        "fontWeight": 0.40,
+        "fontWeight": 0.4,
         "italic": 0.0,
         "letterSpacing": 0.15,
         "align": "left",
@@ -213,7 +199,7 @@
       "pos": [9, 332],
       "label": "VFX",
       "color": "#3F484D",
-      "cursor": "Arrow",
+      "cursor": "Hand",
       "z": 5,
       "group": "vfx_footer",
       "props": {
@@ -249,11 +235,11 @@
       "id": "version_corner",
       "type": "fl.versionCorner",
       "pos": [434, 338],
-      "color": "#5E676E",
+      "color": "#AFC0C6",
       "cursor": "Arrow",
       "z": 5,
-      "hidden": true,
       "group": "vfx_footer",
+      "hidden": true,
       "props": {
         "align": "right",
         "valign": "top"
@@ -356,11 +342,32 @@
       "z": 20,
       "group": "core",
       "parts": {
-        "surface": { "topColor": "#2D343A", "botColor": "#262C31", "radius": 0.0 },
-        "border": { "color": "#1B2024", "width": 1.0 },
-        "value": { "color": "#E6EEF2", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.15, "tracking": 0.1 },
-        "label": { "color": "#B6C5CB", "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.35, "tracking": 0.1 },
-        "chevrons": { "color": "#7C878E" }
+        "surface": {
+          "topColor": "#2D343A",
+          "botColor": "#262C31",
+          "radius": 0.0
+        },
+        "border": {
+          "color": "#1B2024",
+          "width": 1.0
+        },
+        "value": {
+          "color": "#E6EEF2",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.15,
+          "tracking": 0.1
+        },
+        "label": {
+          "color": "#B6C5CB",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.0,
+          "weight": 0.35,
+          "tracking": 0.1
+        },
+        "chevrons": {
+          "color": "#7C878E"
+        }
       }
     },
     {
@@ -373,11 +380,32 @@
       "z": 20,
       "group": "core",
       "parts": {
-        "surface": { "topColor": "#2D343A", "botColor": "#262C31", "radius": 0.0 },
-        "border": { "color": "#1B2024", "width": 1.0 },
-        "value": { "color": "#E6EEF2", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.15, "tracking": 0.1 },
-        "label": { "color": "#B6C5CB", "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.35, "tracking": 0.1 },
-        "chevrons": { "color": "#7C878E" }
+        "surface": {
+          "topColor": "#2D343A",
+          "botColor": "#262C31",
+          "radius": 0.0
+        },
+        "border": {
+          "color": "#1B2024",
+          "width": 1.0
+        },
+        "value": {
+          "color": "#E6EEF2",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.15,
+          "tracking": 0.1
+        },
+        "label": {
+          "color": "#B6C5CB",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.0,
+          "weight": 0.35,
+          "tracking": 0.1
+        },
+        "chevrons": {
+          "color": "#7C878E"
+        }
       }
     },
     {
@@ -390,17 +418,38 @@
       "z": 20,
       "group": "core",
       "parts": {
-        "surface": { "topColor": "#2D343A", "botColor": "#262C31", "radius": 0.0 },
-        "border": { "color": "#1B2024", "width": 1.0 },
-        "value": { "color": "#E6EEF2", "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.15, "tracking": 0.1 },
-        "label": { "color": "#B6C5CB", "fontFace": "SegoeUI", "fontSize": 11.0, "weight": 0.35, "tracking": 0.1 },
-        "chevrons": { "color": "#7C878E" }
+        "surface": {
+          "topColor": "#2D343A",
+          "botColor": "#262C31",
+          "radius": 0.0
+        },
+        "border": {
+          "color": "#1B2024",
+          "width": 1.0
+        },
+        "value": {
+          "color": "#E6EEF2",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.5,
+          "weight": 0.15,
+          "tracking": 0.1
+        },
+        "label": {
+          "color": "#B6C5CB",
+          "fontFace": "SegoeUI",
+          "fontSize": 11.0,
+          "weight": 0.35,
+          "tracking": 0.1
+        },
+        "chevrons": {
+          "color": "#7C878E"
+        }
       }
     },
     {
       "id": "detune_knob",
       "type": "fl.knob",
-      "center": [57, 146],
+      "center": [64, 146.5],
       "radius": 13.5,
       "label": "Detune",
       "arcColor": "@accent",
@@ -408,14 +457,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "core",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "blend_knob",
       "type": "fl.knob",
-      "center": [147, 146],
+      "center": [139.5, 146.5],
       "radius": 13.5,
       "label": "Blend",
       "arcColor": "@accent",
@@ -423,14 +481,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "core",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "start_phase_knob",
       "type": "fl.knob",
-      "center": [64, 230],
+      "center": [64, 232.5],
       "radius": 13.5,
       "label": "Phase",
       "arcColor": "@accent",
@@ -438,14 +505,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "stereo",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "phase_scatter_knob",
       "type": "fl.knob",
-      "center": [167, 230],
+      "center": [167.5, 232.5],
       "radius": 13.5,
       "label": "Rand",
       "arcColor": "@accent",
@@ -453,14 +529,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "stereo",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "width_knob",
       "type": "fl.knob",
-      "center": [64, 289],
+      "center": [64, 291.5],
       "radius": 13.5,
       "label": "Width",
       "arcColor": "@accent",
@@ -468,14 +553,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "stereo",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "pan_fan_knob",
       "type": "fl.knob",
-      "center": [167, 289],
+      "center": [167.5, 291.5],
       "radius": 13.5,
       "label": "Pan Fan",
       "arcColor": "@accent",
@@ -483,14 +577,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "stereo",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "phase_rand_knob",
       "type": "fl.knob",
-      "center": [277, 230],
+      "center": [276.5, 231],
       "radius": 13.5,
       "label": "Strum",
       "arcColor": "@accent",
@@ -498,14 +601,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "motion",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "drift_knob",
       "type": "fl.knob",
-      "center": [380, 230],
+      "center": [380, 231.5],
       "radius": 13.5,
       "label": "Drift",
       "arcColor": "@accent",
@@ -513,14 +625,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "motion",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "warp_spread_knob",
       "type": "fl.knob",
-      "center": [277, 289],
+      "center": [277, 291],
       "radius": 13.5,
       "label": "Mod X",
       "arcColor": "@accent",
@@ -528,14 +649,23 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "motion",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     },
     {
       "id": "wt_pos_spread_knob",
       "type": "fl.knob",
-      "center": [380, 289],
+      "center": [380.5, 290.5],
       "radius": 13.5,
       "label": "Mod Y",
       "arcColor": "@accent",
@@ -543,8 +673,17 @@
       "cursor": "SizeNS",
       "z": 20,
       "group": "motion",
+      "props": {
+        "labelFontSize": 9.600000381469727
+      },
       "parts": {
-        "label": { "fontFace": "SegoeUI", "fontSize": 11.5, "weight": 0.38, "tracking": 0.1, "color": "#B6C5CB" }
+        "label": {
+          "fontFace": "SegoeUI",
+          "fontSize": 9.600000381469727,
+          "weight": 0.38,
+          "tracking": 0.1,
+          "color": "#B6C5CB"
+        }
       }
     }
   ]

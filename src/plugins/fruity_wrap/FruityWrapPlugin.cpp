@@ -423,7 +423,7 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     for (int i = 0; i < 6; ++i)
         if (const auto* w = m_layoutDoc.findWidget(kTitleIds[i]))
             r.titleStyle[i] = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, kDefTitleSt, 0xFFA8B0B8u, ui::TextAlign::Left, 0, "@textSection");
-    readPt("version_corner", r.versionX,    r.versionY,    &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
+    readPt("version_corner", r.versionX,    r.versionY,    nullptr, nullptr, &r.versionTextCol);
     if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
         auto vs = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, r.versionStyle, r.versionTextCol, ui::TextAlign::Right, 0, "#8C8E92");
         if (vs.overridden) {
@@ -478,6 +478,7 @@ void FruityWrapPlugin::resolveLayoutFromDoc() noexcept {
     };
     r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
+    m_versionBadge.setTrigger(m_layoutDoc, m_themeSpec, "vfx_brand_vfx");
     m_baseRl = std::move(r);
     applyResponsiveViewport();
 }
@@ -1794,7 +1795,6 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 else if (id == "title_rm") drawWrapTitle(3, m_rl.titleRmX, m_rl.titleRmY, m_rl.titleRm);
                 else if (id == "title_dist") drawWrapTitle(4, m_rl.titleDistX, m_rl.titleDistY, m_rl.titleDist);
                 else if (id == "title_post") drawWrapTitle(5, m_rl.titlePostX, m_rl.titlePostY, m_rl.titlePost);
-                else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
                 else ui::layout::LayoutRenderer::renderSingleWidget(c, *w, m_themeSpec, 0, false);
             }
         } else {
@@ -1821,7 +1821,6 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             if (!m_rl.titleHidden[5]) drawWrapTitle(5, m_rl.titlePostX,  m_rl.titlePostY,  m_rl.titlePost);
             drawInteriorById("vfx_brand_vfx",   0, dH, 0, 0);
             drawInteriorById("vfx_brand_title", 0, dH, 0, 0);
-            if (!m_rl.versionHidden)  ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
             if (!m_rl.distScopeHidden) drawScopeGrid();
             auto bakeKnob = [&](int pid, bool bakedEn) {
                 float kx = 0.0f, ky = 0.0f, kr = 12.5f;
@@ -1868,7 +1867,6 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "title_rm") drawWrapTitle(3, m_rl.titleRmX, m_rl.titleRmY, m_rl.titleRm);
             else if (id == "title_dist") drawWrapTitle(4, m_rl.titleDistX, m_rl.titleDistY, m_rl.titleDist);
             else if (id == "title_post") drawWrapTitle(5, m_rl.titlePostX, m_rl.titlePostY, m_rl.titlePost);
-            else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
             else if (id == "target_drop") drawTargetDrop();
             else if (id == "from_drop") drawFromDrop();
             else if (id == "global_polarity_box") drawGlobalPol();
@@ -1882,6 +1880,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
                 if (kpid >= 0) drawParamKnob(kpid, enabled && (!isFromParam(kpid) || fromAvail), true);
             }
         }
+        m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle);
         return;
     }
 
@@ -1905,6 +1904,7 @@ void FruityWrapPlugin::onRender(ui::VectorCanvas& c) {
     for (int k = 0; k < 8; ++k) drawParamKnob(WrapLayout::kDistGridParams[k], enabled, false);
 
     ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
+    m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle);
 }
 
 void FruityWrapPlugin::onTimerTick() {
@@ -1913,6 +1913,13 @@ void FruityWrapPlugin::onTimerTick() {
 
 void FruityWrapPlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
     if (m_host && !m_inPatcher) return;
+    if (button == ui::MouseButton::Left && m_versionBadge.hit(x, y, std::max(0, m_viewportH - m_canvasH))) {
+        if (!doubleClick) {
+            m_versionBadge.toggle();
+            m_window.requestRepaint();
+        }
+        return;
+    }
     // 1. Check per-knob Polarity Micro-Badges ([+/-] -> [+] -> [-]) first so clicks near top-right of knob toggle cleanly!
     const int polSlot = hitTestPolarityBadge(x, y);
     if (polSlot >= 0 && button == ui::MouseButton::Left) {
@@ -2128,6 +2135,7 @@ void FruityWrapPlugin::onMouseLeave() {
 }
 
 ui::CursorKind FruityWrapPlugin::onQueryCursor(int x, int y) const noexcept {
+    if (m_versionBadge.hit(x, y, std::max(0, m_viewportH - m_canvasH))) return ui::CursorKind::Hand;
     if (m_draggingParam >= 0) return ui::CursorKind::SizeNS;
     if (hitTestPolarityBadge(x, y) >= 0) return ui::CursorKind::Hand;
     if (m_viewportW == m_canvasW && m_viewportH == m_canvasH) {

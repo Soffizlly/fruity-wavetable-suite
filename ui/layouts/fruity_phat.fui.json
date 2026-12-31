@@ -353,6 +353,7 @@
       "cursor": "Arrow",
       "z": 5,
       "group": "sidechain",
+      "hidden": true,
       "props": {
         "align": "center",
         "valign": "top"

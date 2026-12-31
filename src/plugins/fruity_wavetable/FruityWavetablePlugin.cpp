@@ -310,7 +310,7 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     readPt("lbl_link",       r.lblLinkX,    r.lblLinkY,    &r.lblHidden[0],   &r.lblLink);
     readPt("title_phase",    r.titlePhaseX, r.titlePhaseY, &r.titleHidden[0], &r.titlePhase);
     readPt("title_out",      r.titleOutX,   r.titleOutY,   &r.titleHidden[1], &r.titleOut);
-    readPt("version_corner", r.versionX,    r.versionY,    &r.versionHidden,  &r.versionTextOverride, &r.versionTextCol);
+    readPt("version_corner", r.versionX,    r.versionY,    nullptr, nullptr, &r.versionTextCol);
     if (const auto* w = m_layoutDoc.findWidget("version_corner")) {
         auto vs = ui::layout::resolveTextWidgetStyle(*w, m_themeSpec, r.versionStyle, r.versionTextCol, ui::TextAlign::Right, 0, "#5E676E");
         if (vs.overridden) {
@@ -360,6 +360,7 @@ void FruityWavetablePlugin::resolveLayoutFromDoc() noexcept {
     };
     r.customZOrder = ui::layout::hasCustomZOrder(m_layoutDoc, kDefZ);
 
+    m_versionBadge.setTrigger(m_layoutDoc, m_themeSpec, "vfx_brand_vfx");
     m_baseRl = std::move(r);
     applyResponsiveViewport();
 }
@@ -1188,8 +1189,6 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
         if (!m_rl.titleHidden[1]) drawWTTitle(1, m_rl.titleOutX,   m_rl.titleOutY,   m_rl.titleOut);
         drawInteriorById("vfx_brand_vfx",   0, dH, 0, 0);
         drawInteriorById("vfx_brand_title", 0, dH, 0, 0);
-        if (!m_rl.versionHidden) ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol,
-                                                                    m_rl.versionTextOverride, &m_rl.versionStyle);
 
         c.saveBackdrop(kBackdropKey);
     }
@@ -1342,7 +1341,6 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             else if (id == "lbl_link") drawWTLabel(0, m_rl.lblLinkX, m_rl.lblLinkY, m_rl.lblLink, 12.0f);
             else if (id == "title_phase") drawWTTitle(0, m_rl.titlePhaseX, m_rl.titlePhaseY, m_rl.titlePhase);
             else if (id == "title_out") drawWTTitle(1, m_rl.titleOutX, m_rl.titleOutY, m_rl.titleOut);
-            else if (id == "version_corner") ui::FLWidgets::DrawFLVersionCorner(c, m_rl.versionX, m_rl.versionY, ui::TextAlign::Right, m_rl.versionTextCol, m_rl.versionTextOverride, &m_rl.versionStyle);
             else if (id == "slot_badge") ui::FLWidgets::DrawFLSageSlotBadge(c, m_rl.slotBadge, m_rl.slotBadgeLblOverride.empty() ? m_instanceLabel : m_rl.slotBadgeLblOverride, true, m_rl.slotBadgeStyle.overridden ? &m_rl.slotBadgeStyle : nullptr);
             else if (id == "wrap_pill") drawLinkPill(m_rl.wrapPill, m_rl.wrapPillLbl, m_uiHasWrap.load(), m_rl.wrapPillStyle);
             else if (id == "unison_pill") drawLinkPill(m_rl.unisonPill, m_rl.unisonPillLbl, m_uiHasUnison.load(), m_rl.unisonPillStyle);
@@ -1380,6 +1378,7 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
             c.saveBackdrop(kCustomZKey);
         }
         for (size_t k = prefixCnt; k < zSorted.size(); ++k) drawOne(*zSorted[k]);
+        m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle);
         return;
     }
 
@@ -1426,6 +1425,7 @@ void FruityWavetablePlugin::onRender(ui::VectorCanvas& c) {
     }
 
     ui::layout::LayoutRenderer::renderExtraCustomWidgets(c, m_layoutDoc, m_themeSpec, kBuiltinIds, 0);
+    m_versionBadge.draw(c, m_rl.versionX, m_rl.versionY, m_rl.versionTextCol, m_rl.versionStyle);
 }
 
 void FruityWavetablePlugin::onTimerTick() {
@@ -1434,6 +1434,13 @@ void FruityWavetablePlugin::onTimerTick() {
 
 void FruityWavetablePlugin::onMouseDown(int x, int y, ui::MouseButton button, ui::KeyModifiers mods, bool doubleClick) {
     if (m_host && !m_inPatcher) return;
+    if (button == ui::MouseButton::Left && m_versionBadge.hit(x, y, std::max(0, m_viewportH - m_canvasH))) {
+        if (!doubleClick) {
+            m_versionBadge.toggle();
+            m_window.requestRepaint();
+        }
+        return;
+    }
     if (m_hubSlot >= 0) {
         link::FruityLinkHub::Instance().touchWavetable(m_hubSlot);
     }
@@ -1823,6 +1830,7 @@ void FruityWavetablePlugin::onFileDropped(const std::string& utf8FilePath) {
 
 ui::CursorKind FruityWavetablePlugin::onQueryCursor(int x, int y) const noexcept {
     if (m_host && !m_inPatcher) return ui::CursorKind::Arrow;
+    if (m_versionBadge.hit(x, y, std::max(0, m_viewportH - m_canvasH))) return ui::CursorKind::Hand;
     if (m_draggingParam >= 0 || m_scrubbingViewer) {
         return ui::CursorKind::SizeNS;
     }
