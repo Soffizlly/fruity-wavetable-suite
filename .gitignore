@@ -33,3 +33,4 @@ fl_sandbox/
 *.ilv
 *.tga
 *.ttf
+__pycache__/

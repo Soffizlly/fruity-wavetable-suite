@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+app="/Applications/FL Studio 2026.app"
+version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
+case "$version" in
+    26.*) ;;
+    *) echo "FL Studio 2026 is required." >&2; exit 1 ;;
+esac
+test -d "$app/Contents/Resources/FL/Plugins/Fruity"
+if /usr/bin/pgrep -x 'FL Studio' >/dev/null; then
+    echo "Close FL Studio before installing." >&2
+    exit 1
+fi
+user=$(/usr/bin/stat -f %Su /dev/console)
+case "$user" in
+    root|loginwindow|_mbsetupuser|'') echo "Sign in to macOS before installing." >&2; exit 1 ;;
+esac

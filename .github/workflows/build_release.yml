@@ -34,10 +34,16 @@ jobs:
           $dlls = Get-ChildItem build/Release -Filter "*_x64.dll"
           if ($dlls.Count -ne 5) { throw "Expected exactly five plugins" }
           Compress-Archive -Path $dlls.FullName -DestinationPath dist/FruityWavetableSuite-Win64.zip -Force
+      - name: Build Windows installers and manual archive
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          python installer/package.py dist/FruityWavetableSuite-Win64.zip dist
       - uses: actions/upload-artifact@v4
         with:
           name: FruityWavetableSuite-Win64
-          path: dist/*.zip
+          path: dist/*
 
   build-macos:
     if: github.event_name != 'workflow_dispatch' || inputs.platform != 'windows'
@@ -60,10 +66,12 @@ jobs:
           set -- build/*_x64.dylib
           test "$#" -eq 5
           zip -9 -j dist/FruityWavetableSuite-MacUniversal.zip "$@"
+      - name: Build macOS installers and manual archive
+        run: python3 installer/package.py dist/FruityWavetableSuite-MacUniversal.zip dist
       - uses: actions/upload-artifact@v4
         with:
           name: FruityWavetableSuite-MacUniversal
-          path: dist/*.zip
+          path: dist/*
 
   release:
     needs: [build-windows, build-macos]
@@ -80,14 +88,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          for archive in release_assets/*.zip; do
+          for archive in release_assets/FruityWavetableSuite-*.zip; do
             test "$(unzip -Z1 "$archive" | wc -l)" -eq 5
           done
           test -f "releases/$TAG/README.md"
+          for file in FruityWavetableBundle-Windows-x64.exe FruityWavetableBundle-macOS-Universal.pkg \
+              FruityWavetableBundle-Online-Windows-x64.exe FruityWavetableBundle-Online-macOS-Universal.zip \
+              FruityWavetableBundle-Portable-Windows-x64.zip FruityWavetableBundle-Portable-macOS-Universal.zip; do
+            test -s "release_assets/$file"
+          done
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release_assets/*.zip scripts/install_remote.ps1 scripts/install_mac.sh --clobber
+            gh release upload "$TAG" release_assets/* scripts/install_remote.ps1 scripts/install_mac.sh --clobber
           else
-            gh release create "$TAG" release_assets/*.zip scripts/install_remote.ps1 scripts/install_mac.sh \
+            gh release create "$TAG" release_assets/* scripts/install_remote.ps1 scripts/install_mac.sh \
               --title "Fruity Wavetable & Dynamics Suite $TAG" \
               --notes-file "releases/$TAG/README.md" \
               --latest

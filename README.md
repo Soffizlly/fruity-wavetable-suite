@@ -2,6 +2,8 @@
 
 Four native plugins for FL Studio on Windows x64 and macOS (Apple silicon and Intel).
 
+Created by **Soffizlly**, an independent developer with no affiliation with Image-Line.
+
 ## Plugins
 
 | Plugin | Use |
@@ -12,9 +14,37 @@ Four native plugins for FL Studio on Windows x64 and macOS (Apple silicon and In
 | **Multiband Dynamics** | Control upward and downward compression across three bands in the Mixer or Patcher. The default preset is OTT. |
 | **Fruity Wavetable** | Coming soon. |
 
-## Installation
+## Install or update
 
-Close FL Studio and download the package for your platform from the [latest release](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest). Each release includes its installation instructions and release notes.
+Close FL Studio first. These plugins require **FL Studio 2026** on Windows x64 or macOS (Apple silicon or Intel). The four current plugins are selected by default. Fruity Unison (Legacy) is optional for older projects.
+
+| Method | Windows x64 | macOS Universal |
+| --- | --- | --- |
+| **Online** | [Keep this updater](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableBundle-Online-Windows-x64.exe) | [Download the updater app](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableBundle-Online-macOS-Universal.zip) |
+| **Offline** | [Windows setup](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableBundle-Windows-x64.exe) | [Apple Installer package](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableBundle-macOS-Universal.pkg) |
+| **Manual** | [Portable ZIP](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableBundle-Portable-Windows-x64.zip) | [Portable ZIP](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest/download/FruityWavetableBundle-Portable-macOS-Universal.zip) |
+
+- **Online** — Keep the updater and open it whenever you want to install or update. On Mac, extract the ZIP and keep the app. Each launch checks the [latest GitHub release](https://github.com/Soffizlly/fruity-wavetable-suite/releases/latest), verifies the download against its SHA-256 digest and opens the installer.
+- **Offline** — Each release includes a complete setup. Save it for installation without an internet connection.
+- **Manual** — Extract the ZIP and follow its README to copy the native files and presets. See the [manual installation guide](installer/PORTABLE.md) for folder paths.
+
+Installation may require administrator authorization. The Windows executables and macOS package lack distribution signatures. The Mac updater uses an ad-hoc signature and has not been notarized.
+
+### Install the latest version from a terminal
+
+The terminal commands install the four current plugins. Run the same command again to update.
+
+**Windows PowerShell**
+
+```powershell
+irm https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_remote.ps1 | iex
+```
+
+**macOS Terminal**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Soffizlly/fruity-wavetable-suite/main/scripts/install_mac.sh | bash
+```
 
 ## Getting started with Patcher
 
@@ -23,3 +53,23 @@ Close FL Studio and download the package for your platform from the [latest rele
 3. Add **VFX Warp Distortion** or **VFX Unison**. Choose the wavetable instance in the module's **Link** menu.
 
 For Multiband Dynamics, insert the effect on a Mixer track or route audio through it in Patcher.
+
+
+## Plugin previews
+
+### Multiband Dynamics
+
+![Multiband Dynamics with the OTT preset](docs/screenshots/multiband_dynamics.png)
+
+### VFX Wavetable
+
+![VFX Wavetable in 2D Wave view](docs/screenshots/vfx_wavetable_2d.png)
+![VFX Wavetable in 3D Table view](docs/screenshots/vfx_wavetable_3d.png)
+
+### VFX Warp Distortion
+
+![VFX Warp Distortion](docs/screenshots/vfx_warp_distortion.png)
+
+### VFX Unison
+
+![VFX Unison](docs/screenshots/vfx_unison.png)

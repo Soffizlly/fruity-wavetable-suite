@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+user=$(/usr/bin/stat -f %Su /dev/console)
+case "$user" in
+    root|loginwindow|_mbsetupuser|'') exit 1 ;;
+esac
+scripts=$(dirname "$0")
+name=$(cat "$scripts/name")
+category=$(cat "$scripts/category")
+# Only the signed-in user writes to their own preset database.
+register() {
+    /usr/bin/sudo -H -u "$user" /bin/sh -eu -c '
+        db="$HOME/Documents/Image-Line/FL Studio/Presets/Plugin database"
+        name=$1
+        category=$2
+        extension=$3
+        installed="$db/Installed/$category/Fruity"
+        favorite="$db/$category"
+        case "$name" in
+            VFX*) favorite="$favorite/Patcher" ;;
+        esac
+        mkdir -p "$installed" "$favorite"
+        file=$(mktemp "$installed/.soffizlly.XXXXXXXX")
+        trap "rm -f \"$file\"" EXIT
+        cat > "$file"
+        chmod 644 "$file"
+        mv -f "$file" "$installed/$name.$extension"
+        cp -f "$installed/$name.$extension" "$favorite/$name.$extension"
+        echo "Registered $name.$extension in $installed and $favorite"
+    ' register "$name" "$category" "$1" < "$scripts/preset.$1"
+}
+register fst
+register nfo
